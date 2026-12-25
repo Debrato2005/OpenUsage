@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -137,6 +137,9 @@ jobs:
       # Includes the storage migration tests and the Codex provider-contract tests.
       - name: Test Rust workspace
         run: cargo test --locked --workspace
+      # Fixed-clock CLI bar, terminal and pace acceptance tests (Slice 6a, OU-PORT-001/004/006).
+      - name: Test CLI bar and terminal surfaces
+        run: cargo test --locked -p openusage-cli --features native-test --test slice6a_bars
       # The Pi experiment must compile and retain its qualification gates.
       - name: Test Pi qualification build
         run: |
@@ -150,10 +153,6 @@ jobs:
           cargo test --locked -p openusage-desktop --features codex-native-qualification,pi-native-qualification local_logs
       - name: Test native oracles
         run: cargo test --locked --manifest-path tests/native/backup-verifier/Cargo.toml
-
-      - name: Verify Rank retention and private sync with synthetic SQLite data
-        if: ${{ !cancelled() }}
-        run: TZ=UTC node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/*.test.mjs
 
   renderer:
     name: Renderer
@@ -207,6 +206,9 @@ jobs:
         run: bun run test:renderer --project=chromium-renderer tests/renderer/leagues.spec.ts
       - name: Build web workspace
         run: bun run build:web
+      - name: Verify Rank retention and private sync with synthetic SQLite data
+        if: ${{ !cancelled() }}
+        run: TZ=UTC node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/*.test.mjs
       - name: Check web workspace in Chromium
         if: github.event_name != 'workflow_dispatch'
         run: bun run test:web -- --project=chromium-laptop --project=chromium-phone
@@ -228,10 +230,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The real desktop binary under Xvfb with private homes and synthetic logs.
-  # A pull request that breaks startup or the first-launch local history fails here.
-  launch:
-    name: Launch journey
+  build-native-linux:
+    name: Build native Linux binaries
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -242,9 +242,7 @@ jobs:
       BUN_BINARY_SHA256: 9fd36f87e4b90b07632b987a2e4ec81ca15a62c81bf983190cea6d715be2ad74
       TAURI_DRIVER_VERSION: 2.2.0
       CARGO_TERM_COLOR: never
-      # One target for the application and the verifier, so both paths below are fixed.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/launch-evidence
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
@@ -254,6 +252,7 @@ jobs:
         run: |
           rustup toolchain install 1.99.1 --profile minimal
           echo "RUSTUP_TOOLCHAIN=1.99.1" >> "$GITHUB_ENV"
+          echo "RUST_VERSION=1.99.1" >> "$GITHUB_ENV"
       - name: Install pinned Node
         run: |
           set -euo pipefail
@@ -273,30 +272,180 @@ jobs:
           echo "$BUN_BINARY_SHA256  $RUNNER_TEMP/bun-linux-x64/bun" | sha256sum -c -
           ln -s bun "$RUNNER_TEMP/bun-linux-x64/bunx"
           echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
-      - name: Install Linux libraries, display and WebKit driver
+      - name: Install Linux build libraries
         run: |
           echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev build-essential pkg-config perl \
-            xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
+            dbus gnome-keyring libglib2.0-bin
+      - name: Cache tauri-driver
+        id: tauri-driver-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5; official ref verified
+        with:
+          path: ${{ runner.temp }}/native-tools
+          key: tauri-driver-linux-${{ env.RUST_VERSION }}-${{ env.TAURI_DRIVER_VERSION }}
       - name: Install tauri-driver
-        run: |
-          cargo install --locked --root "$RUNNER_TEMP/native-tools" tauri-driver --version "$TAURI_DRIVER_VERSION"
-          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
+        if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --root "$RUNNER_TEMP/native-tools" tauri-driver --version "$TAURI_DRIVER_VERSION"
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
       - name: Cache Rust dependencies and artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
         with:
-          key: launch-journey
+          key: build-native-linux
+      - name: Cache pinned Linux sidecars
+        id: sidecars-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5; official ref verified
+        with:
+          path: desktop/src-tauri/binaries/openusage-*
+          key: sidecars-linux-${{ hashFiles('packaging/ccusage-build.json', 'patches/**', 'scripts/build-ccusage.py', 'crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json') }}
       - name: Stage pinned sidecars
+        if: steps.sidecars-cache.outputs.cache-hit != 'true'
         run: python3 scripts/provision-ccusage.py && python3 scripts/provision-companion.py
-      - name: Build the test application
+      - name: Verify pinned Linux sidecar digests
         run: |
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          checks = [
+              (
+                  Path('desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'),
+                  json.loads(Path('packaging/ccusage-build.json').read_text())['executables']['x86_64-unknown-linux-gnu'],
+                  'sha256',
+                  'bytes',
+              ),
+              (
+                  Path('desktop/src-tauri/binaries/openusage-codex-x86_64-unknown-linux-gnu'),
+                  json.loads(Path('crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json').read_text()),
+                  'executableSha256',
+                  'executableBytes',
+              ),
+          ]
+          for path, spec, hash_key, size_key in checks:
+              if not path.is_file() or path.is_symlink():
+                  raise SystemExit(f'Missing or linked sidecar: {path}')
+              with path.open('rb') as stream:
+                  actual_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+              actual_size = path.stat().st_size
+              if actual_hash != spec[hash_key] or actual_size != spec[size_key]:
+                  raise SystemExit(f'Sidecar pin mismatch for {path}: {actual_hash} ({actual_size} bytes)')
+          PY
+      - name: Build native Linux test binaries
+        run: |
+          set -euo pipefail
           bun run build
           cargo build --locked -p openusage-desktop --features native-test
           cargo build --locked -p openusage-cli
           cargo build --locked --manifest-path tests/native/backup-verifier/Cargo.toml
+          mkdir -p "$RUNNER_TEMP/native-stage/common" "$RUNNER_TEMP/native-stage/prod" "$RUNNER_TEMP/native-stage/slices"
+          cp target/debug/openusage-desktop "$RUNNER_TEMP/native-stage/common/"
+          cp desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu "$RUNNER_TEMP/native-stage/common/"
+          cp "$RUNNER_TEMP/native-tools/bin/tauri-driver" "$RUNNER_TEMP/native-stage/common/"
+          cp target/debug/openusage \
+             target/debug/openusage-native-activity-verifier \
+             target/debug/openusage-native-tray-fixture \
+             target/debug/openusage-native-insights-fixture \
+             "$RUNNER_TEMP/native-stage/prod/"
+          cargo build --locked -p openusage-cli --features native-test
+          cargo build --locked --manifest-path tests/native/backup-verifier/Cargo.toml --features native-test
+          cp target/debug/openusage \
+             target/debug/openusage-native-activity-verifier \
+             target/debug/openusage-native-projects-fixture \
+             "$RUNNER_TEMP/native-stage/slices/"
+      - name: Run native-test desktop regression tests
+        run: cargo test --locked -p openusage-desktop --features native-test --test repair_b1_auth_required --test slice6c_hygiene --test slice8_backend
+      - name: Upload common native Linux binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
+        with:
+          name: native-linux-common
+          path: ${{ runner.temp }}/native-stage/common/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload production native journey binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
+        with:
+          name: native-linux-prod
+          path: ${{ runner.temp }}/native-stage/prod/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload slice native journey binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
+        with:
+          name: native-linux-slices
+          path: ${{ runner.temp }}/native-stage/slices/
+          if-no-files-found: error
+          retention-days: 1
+
+  # The real desktop binary under Xvfb with private homes and synthetic logs.
+  # A pull request that breaks startup or the first-launch local history fails here.
+  launch:
+    name: Launch journey
+    needs: build-native-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NODE_VERSION: 22.23.2
+      NODE_BINARY_SHA256: 3517c2df0b2f8cd7f422b4b8450ef81c6889f08eb03e281d6de9079b15e6a327
+      CARGO_TERM_COLOR: never
+      # One target for the application and the verifier, so both paths below are fixed.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/launch-evidence
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        run: |
+          set -euo pipefail
+          name="node-v$NODE_VERSION-linux-x64"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$name.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
+          (cd "$RUNNER_TEMP" && grep " $name.tar.xz\$" SHASUMS256.txt | sha256sum -c -)
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          echo "$NODE_BINARY_SHA256  $RUNNER_TEMP/$name/bin/node" | sha256sum -c -
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+      - name: Install Linux libraries, display and WebKit driver
+        run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev \
+            xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
+      - name: Download common native Linux binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        with:
+          name: native-linux-common
+          path: ${{ runner.temp }}/native-common
+      - name: Download production native journey binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        with:
+          name: native-linux-prod
+          path: ${{ github.workspace }}/target/debug
+      - name: Stage and verify downloaded binaries
+        run: |
+          set -euo pipefail
+          mkdir -p target/debug desktop/src-tauri/binaries "$RUNNER_TEMP/native-tools/bin"
+          cp "$RUNNER_TEMP/native-common/openusage-desktop" target/debug/openusage-desktop
+          cp "$RUNNER_TEMP/native-common/openusage-ccusage-x86_64-unknown-linux-gnu" desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+          cp "$RUNNER_TEMP/native-common/tauri-driver" "$RUNNER_TEMP/native-tools/bin/tauri-driver"
+          chmod 0755 target/debug/openusage-desktop \
+                     target/debug/openusage \
+                     target/debug/openusage-native-activity-verifier \
+                     target/debug/openusage-native-tray-fixture \
+                     target/debug/openusage-native-insights-fixture \
+                     "$RUNNER_TEMP/native-tools/bin/tauri-driver"
+          chmod 0555 desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          path = Path('desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu')
+          spec = json.loads(Path('packaging/ccusage-build.json').read_text())['executables']['x86_64-unknown-linux-gnu']
+          with path.open('rb') as stream:
+              actual_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+          if actual_hash != spec['sha256'] or path.stat().st_size != spec['bytes']:
+              raise SystemExit(f'Sidecar pin mismatch for {path}: {actual_hash}')
+          PY
+          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
       - name: Run Launch journeys in parallel
         env:
           OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
@@ -352,15 +501,12 @@ jobs:
 
   background-thirty-days:
     name: Background thirty days
+    needs: build-native-linux
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       NODE_VERSION: 22.23.2
       NODE_BINARY_SHA256: 3517c2df0b2f8cd7f422b4b8450ef81c6889f08eb03e281d6de9079b15e6a327
-      BUN_VERSION: 1.3.14
-      BUN_SHA256: 951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f
-      BUN_BINARY_SHA256: 9fd36f87e4b90b07632b987a2e4ec81ca15a62c81bf983190cea6d715be2ad74
-      TAURI_DRIVER_VERSION: 2.2.0
       CARGO_TERM_COLOR: never
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/background-thirty-days-evidence
@@ -369,10 +515,6 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
         with:
           persist-credentials: false
-      - name: Install pinned Rust
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal
-          echo "RUSTUP_TOOLCHAIN=1.99.1" >> "$GITHUB_ENV"
       - name: Install pinned Node
         run: |
           set -euo pipefail
@@ -383,38 +525,44 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
           echo "$NODE_BINARY_SHA256  $RUNNER_TEMP/$name/bin/node" | sha256sum -c -
           echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
-      - name: Install pinned Bun
-        run: |
-          set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/bun-linux-x64.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
-          echo "$BUN_SHA256  $RUNNER_TEMP/bun-linux-x64.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/bun-linux-x64.zip" -d "$RUNNER_TEMP"
-          echo "$BUN_BINARY_SHA256  $RUNNER_TEMP/bun-linux-x64/bun" | sha256sum -c -
-          ln -s bun "$RUNNER_TEMP/bun-linux-x64/bunx"
-          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
       - name: Install Linux libraries, display and WebKit driver
         run: |
           echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev build-essential pkg-config perl \
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev \
             xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
-      - name: Install tauri-driver
-        run: |
-          cargo install --locked --root "$RUNNER_TEMP/native-tools" tauri-driver --version "$TAURI_DRIVER_VERSION"
-          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
-      - name: Cache Rust dependencies and artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
+      - name: Download common native Linux binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
         with:
-          key: launch-journey
-      - name: Stage pinned sidecars
-        run: python3 scripts/provision-ccusage.py && python3 scripts/provision-companion.py
-      - name: Build the test application
+          name: native-linux-common
+          path: ${{ runner.temp }}/native-common
+      - name: Download production native journey binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        with:
+          name: native-linux-prod
+          path: ${{ github.workspace }}/target/debug
+      - name: Stage and verify downloaded binaries
         run: |
-          bun run build
-          cargo build --locked -p openusage-desktop --features native-test
-          cargo build --locked -p openusage-cli
+          set -euo pipefail
+          mkdir -p target/debug desktop/src-tauri/binaries "$RUNNER_TEMP/native-tools/bin"
+          cp "$RUNNER_TEMP/native-common/openusage-desktop" target/debug/openusage-desktop
+          cp "$RUNNER_TEMP/native-common/openusage-ccusage-x86_64-unknown-linux-gnu" desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+          cp "$RUNNER_TEMP/native-common/tauri-driver" "$RUNNER_TEMP/native-tools/bin/tauri-driver"
+          chmod 0755 target/debug/openusage-desktop \
+                     target/debug/openusage \
+                     "$RUNNER_TEMP/native-tools/bin/tauri-driver"
+          chmod 0555 desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          path = Path('desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu')
+          spec = json.loads(Path('packaging/ccusage-build.json').read_text())['executables']['x86_64-unknown-linux-gnu']
+          with path.open('rb') as stream:
+              actual_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+          if actual_hash != spec['sha256'] or path.stat().st_size != spec['bytes']:
+              raise SystemExit(f'Sidecar pin mismatch for {path}: {actual_hash}')
+          PY
+          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
       - name: Run background thirty-days journey
         env:
           OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
@@ -431,6 +579,123 @@ jobs:
         with:
           name: background-thirty-days-screenshots
           path: target/background-thirty-days-evidence/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Print journey evidence
+        if: failure()
+        run: find "$OPENUSAGE_NATIVE_EVIDENCE_ROOT" -name '*.json' -size -64k -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; || true
+
+  launch-slices:
+    name: Launch slice journeys
+    needs: build-native-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NODE_VERSION: 22.23.2
+      NODE_BINARY_SHA256: 3517c2df0b2f8cd7f422b4b8450ef81c6889f08eb03e281d6de9079b15e6a327
+      CARGO_TERM_COLOR: never
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/launch-slices-evidence
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        run: |
+          set -euo pipefail
+          name="node-v$NODE_VERSION-linux-x64"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$name.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
+          (cd "$RUNNER_TEMP" && grep " $name.tar.xz\$" SHASUMS256.txt | sha256sum -c -)
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          echo "$NODE_BINARY_SHA256  $RUNNER_TEMP/$name/bin/node" | sha256sum -c -
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+      - name: Install Linux libraries, display and WebKit driver
+        run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev \
+            xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
+      - name: Download common native Linux binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        with:
+          name: native-linux-common
+          path: ${{ runner.temp }}/native-common
+      - name: Download slice native journey binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        with:
+          name: native-linux-slices
+          path: ${{ github.workspace }}/target/debug
+      - name: Stage and verify downloaded binaries
+        run: |
+          set -euo pipefail
+          mkdir -p target/debug desktop/src-tauri/binaries "$RUNNER_TEMP/native-tools/bin"
+          cp "$RUNNER_TEMP/native-common/openusage-desktop" target/debug/openusage-desktop
+          cp "$RUNNER_TEMP/native-common/openusage-ccusage-x86_64-unknown-linux-gnu" desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+          cp "$RUNNER_TEMP/native-common/tauri-driver" "$RUNNER_TEMP/native-tools/bin/tauri-driver"
+          chmod 0755 target/debug/openusage-desktop \
+                     target/debug/openusage \
+                     target/debug/openusage-native-activity-verifier \
+                     target/debug/openusage-native-projects-fixture \
+                     "$RUNNER_TEMP/native-tools/bin/tauri-driver"
+          chmod 0555 desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          path = Path('desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu')
+          spec = json.loads(Path('packaging/ccusage-build.json').read_text())['executables']['x86_64-unknown-linux-gnu']
+          with path.open('rb') as stream:
+              actual_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+          if actual_hash != spec['sha256'] or path.stat().st_size != spec['bytes']:
+              raise SystemExit(f'Sidecar pin mismatch for {path}: {actual_hash}')
+          PY
+          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
+      - name: Run 5a-5d, bars and slice8a journeys in parallel
+        env:
+          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
+          OPENUSAGE_NATIVE_CLI: ${{ github.workspace }}/target/debug/openusage
+          OPENUSAGE_LOGIN_VERIFIER: ${{ github.workspace }}/target/debug/openusage-native-activity-verifier
+          OPENUSAGE_NATIVE_PROJECTS_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-projects-fixture
+          OPENUSAGE_NATIVE_CCUSAGE: ${{ github.workspace }}/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+        run: |
+          set -euo pipefail
+          export OPENUSAGE_LOGIN_VERIFIER_SHA256="$(sha256sum "$OPENUSAGE_LOGIN_VERIFIER" | cut -d' ' -f1)"
+          pids=()
+          names=()
+          run_one() {
+            local name="$1"
+            shift
+            names+=("$name")
+            mkdir -p "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/$name"
+            (OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/$name" "$@" \
+              > "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/$name/stdout.log" 2>&1) &
+            pids+=("$!")
+          }
+          run_one log-parity timeout 600 xvfb-run -n 110 node tests/native/log-parity.mjs
+          run_one cache-cost timeout 600 xvfb-run -n 111 node tests/native/cache-cost.mjs
+          run_one token-rate timeout 600 xvfb-run -n 112 node tests/native/token-rate.mjs
+          run_one agent-activity timeout 600 xvfb-run -n 113 node tests/native/agent-activity.mjs
+          run_one projects timeout 900 xvfb-run -n 114 node tests/native/projects.mjs
+          run_one bars timeout 600 xvfb-run -n 115 node tests/native/bars.mjs
+          run_one slice8a timeout 600 xvfb-run -n 116 node tests/native/slice8a.mjs
+          status=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "PASS: ${names[$i]}"
+            else
+              echo "FAIL: ${names[$i]}"
+              cat "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/${names[$i]}/stdout.log" || true
+              status=1
+            fi
+          done
+          exit "$status"
+      - name: Keep the journey screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
+        with:
+          name: launch-slices-screenshots
+          path: target/launch-slices-evidence/**/*.png
           if-no-files-found: ignore
           retention-days: 14
       - name: Print journey evidence
@@ -480,6 +745,10 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
           test "$(rustup run "$RUST_VERSION" rustc --print host-tuple)" = "$RUST_TARGET"
+      - name: Cache Rust dependencies and artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
+        with:
+          key: cli-preview-${{ matrix.target }}
       - name: Test Windows Codex process ownership with synthetic children
         if: runner.os == 'Windows'
         timeout-minutes: 5
@@ -502,10 +771,40 @@ jobs:
           TAURI_CONFIG: '{"build":{"devUrl":"http://127.0.0.1:1420"}}'
         run: rustup run "$RUST_VERSION" cargo check --locked --target "$RUST_TARGET" -p openusage-desktop --no-default-features
 
+  changes:
+    name: Detect scanner input changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scanner: ${{ steps.filter.outputs.scanner }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check scanner build inputs
+        id: filter
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          zero="0000000000000000000000000000000000000000"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" || -z "$base" || "$base" == "$zero" ]] || \
+             ! git cat-file -e "$base^{commit}" 2>/dev/null || \
+             ! git diff --quiet "$base" "${{ github.sha }}" -- \
+               packaging/ccusage-build.json patches/ scripts/build-ccusage.py \
+               crates/openusage-locallogs/ Cargo.toml Cargo.lock tests/fixtures/ .github/workflows/ci.yml; then
+            echo "scanner=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "scanner=false" >> "$GITHUB_OUTPUT"
+          fi
+
   scanner-build:
     # Rebuilds the shipped ccusage scanner from packaging/ccusage-build.json.
     # Linux must reproduce its pinned digest. Other targets report theirs until pinned.
     name: Scanner build (${{ matrix.target }})
+    needs: changes
+    if: needs.changes.outputs.scanner == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -536,6 +835,10 @@ jobs:
         run: |
           toolchain=$(python -c "import json;print(json.load(open('packaging/ccusage-build.json'))['toolchain'])")
           rustup toolchain install "$toolchain" --profile minimal --no-self-update
+      - name: Cache Rust dependencies and artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
+        with:
+          key: scanner-build-${{ matrix.target }}
       - name: Build the patched scanner
         shell: bash
         run: |

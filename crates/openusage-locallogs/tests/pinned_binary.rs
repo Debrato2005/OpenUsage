@@ -272,3 +272,154 @@ fn pinned_binary_scans_every_enabled_agent_tool_from_an_empty_folder() {
         "{scanned:?}"
     );
 }
+
+#[test]
+fn codex_fork_replay_is_deduped_by_pinned_scanner() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Ok(binary) = std::env::var("OPENUSAGE_CCUSAGE_BIN") else {
+        eprintln!("OPENUSAGE_CCUSAGE_BIN is not set; the pinned scanner did not run");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let codex_dir = root.path().join(".codex");
+    let day_dir = codex_dir.join("sessions/2026/11/05");
+    std::fs::create_dir_all(&day_dir).unwrap();
+    let parent_id = "aaaa1111-aaaa-4aaa-8aaa-111111111111";
+    let child_id = "bbbb2222-bbbb-4bbb-8bbb-222222222222";
+    let parent_event = serde_json::json!({
+        "timestamp": "2026-11-05T12:00:05.000Z",
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 10_000,
+                    "cached_input_tokens": 2_000,
+                    "output_tokens": 1_500,
+                    "reasoning_output_tokens": 300,
+                    "total_tokens": 11_500
+                },
+                "last_token_usage": {
+                    "input_tokens": 10_000,
+                    "cached_input_tokens": 2_000,
+                    "output_tokens": 1_500,
+                    "reasoning_output_tokens": 300,
+                    "total_tokens": 11_500
+                },
+                "model_context_window": 272_000
+            }
+        }
+    });
+    let child_event = serde_json::json!({
+        "timestamp": "2026-11-05T12:05:10.000Z",
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {
+                    "input_tokens": 12_000,
+                    "cached_input_tokens": 2_500,
+                    "output_tokens": 1_800,
+                    "reasoning_output_tokens": 400,
+                    "total_tokens": 13_800
+                },
+                "last_token_usage": {
+                    "input_tokens": 2_000,
+                    "cached_input_tokens": 500,
+                    "output_tokens": 300,
+                    "reasoning_output_tokens": 100,
+                    "total_tokens": 2_300
+                },
+                "model_context_window": 272_000
+            }
+        }
+    });
+    let parent_lines = [
+        serde_json::json!({
+            "timestamp": "2026-11-05T12:00:00.000Z",
+            "type": "session_meta",
+            "payload": {
+                "id": parent_id,
+                "cwd": "/home/dev/alpha",
+                "originator": "codex_cli_rs",
+                "cli_version": "0.166.0"
+            }
+        }),
+        serde_json::json!({
+            "timestamp": "2026-11-05T12:00:01.000Z",
+            "type": "turn_context",
+            "payload": { "cwd": "/home/dev/alpha", "model": "gpt-5-codex" }
+        }),
+        parent_event.clone(),
+    ];
+    let child_lines = [
+        serde_json::json!({
+            "timestamp": "2026-11-05T12:05:00.000Z",
+            "type": "session_meta",
+            "payload": {
+                "id": child_id,
+                "forked_from_id": parent_id,
+                "cwd": "/home/dev/alpha",
+                "originator": "codex_cli_rs",
+                "cli_version": "0.166.0"
+            }
+        }),
+        serde_json::json!({
+            "timestamp": "2026-11-05T12:05:01.000Z",
+            "type": "turn_context",
+            "payload": { "cwd": "/home/dev/alpha", "model": "gpt-5-codex" }
+        }),
+        parent_event,
+        child_event,
+    ];
+    let write_jsonl = |path: &Path, lines: &[serde_json::Value]| {
+        let mut text = String::new();
+        for line in lines {
+            text.push_str(&line.to_string());
+            text.push('\n');
+        }
+        std::fs::write(path, text).unwrap();
+    };
+    write_jsonl(
+        &day_dir.join(format!("rollout-2026-11-05T12-00-00-{parent_id}.jsonl")),
+        &parent_lines,
+    );
+    write_jsonl(
+        &day_dir.join(format!("rollout-2026-11-05T12-05-00-{child_id}.jsonl")),
+        &child_lines,
+    );
+    // Naive sum across both files counts the replayed parent event twice (25,300 vs 13,800).
+    let naive_sum: u64 = parent_lines
+        .iter()
+        .chain(&child_lines)
+        .filter_map(|line| line["payload"]["info"]["last_token_usage"]["total_tokens"].as_u64())
+        .sum();
+    assert_eq!(naive_sum, 25_300);
+
+    let folder = std::fs::canonicalize(&codex_dir).unwrap();
+    let empty_home = tempfile::tempdir().unwrap();
+    let rows = scan(&request(
+        Path::new(&binary),
+        &folder,
+        empty_home.path(),
+        "codex",
+    ))
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.date, "2026-11-05");
+    assert_eq!(row.tool, "codex");
+    assert_eq!(row.model, "gpt-5-codex");
+    assert_eq!(
+        (
+            row.input_tokens,
+            row.output_tokens,
+            row.cache_write_tokens,
+            row.cache_read_tokens,
+            row.total_tokens,
+        ),
+        (9_500, 1_800, 0, 2_500, 13_800)
+    );
+}

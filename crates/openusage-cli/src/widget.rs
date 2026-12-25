@@ -7,6 +7,10 @@ use crate::status::{
 };
 use crate::{CliError, Env};
 use serde::{Deserialize, Serialize};
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Read};
+
+const MAX_TRAY_BYTES: usize = 16 * 1024;
 
 pub const HELP: &str = "Usage: openusage widget [--waybar] [options]
 
@@ -58,15 +62,81 @@ struct Limit<'a> {
     mark: Option<&'static str>,
 }
 
-fn choices(env: &Env) -> TrayChoices {
-    let Some(path) = env.tray.as_deref() else {
-        return TrayChoices::default();
-    };
-    std::fs::read(path)
-        .ok()
-        .filter(|bytes| bytes.len() <= 16 * 1024)
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+fn choices_error(waybar: bool) -> CliError {
+    let message = if waybar {
+        serde_json::to_string(&Waybar {
+            text: "—".into(),
+            tooltip: "OpenUsage tray choices unavailable".into(),
+            class: "unavailable",
+            percentage: None,
+        })
         .unwrap_or_default()
+    } else {
+        "OpenUsage tray choices unavailable".into()
+    };
+    CliError {
+        code: "read_failed",
+        exit: 10,
+        message,
+    }
+}
+
+fn choices(env: &Env, waybar: bool) -> Result<TrayChoices, CliError> {
+    let Some(path) = env.tray.as_deref() else {
+        return Ok(TrayChoices::default());
+    };
+    let fail = || choices_error(waybar);
+    let before = match fs::symlink_metadata(path) {
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(TrayChoices::default()),
+        Err(_) => return Err(fail()),
+        Ok(meta) => meta,
+    };
+    if !before.is_file() || before.file_type().is_symlink() || before.len() > MAX_TRAY_BYTES as u64
+    {
+        return Err(fail());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if before.mode() & 0o077 != 0 {
+            return Err(fail());
+        }
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NOFOLLOW | O_NONBLOCK on Linux x86_64.
+        options.custom_flags(0o400000 | 0o4000);
+    }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NOFOLLOW | O_NONBLOCK on Linux aarch64.
+        options.custom_flags(0o100000 | 0o4000);
+    }
+    let mut file = options.open(path).map_err(|_| fail())?;
+    let after = file.metadata().map_err(|_| fail())?;
+    if !after.is_file() || after.len() > MAX_TRAY_BYTES as u64 {
+        return Err(fail());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if after.dev() != before.dev() || after.ino() != before.ino() || after.mode() & 0o077 != 0 {
+            return Err(fail());
+        }
+    }
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take((MAX_TRAY_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| fail())?;
+    if bytes.len() > MAX_TRAY_BYTES {
+        return Err(fail());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| fail())
 }
 
 fn short(duration: Option<u64>) -> String {
@@ -222,7 +292,7 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
     let choices = if scoped {
         TrayChoices::default()
     } else {
-        choices(env)
+        choices(env, options.waybar)?
     };
     let visible = limits(&status, &choices, scoped);
     let shown = match choices.icon.as_deref() {

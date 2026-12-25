@@ -422,6 +422,10 @@ fn native_test_step(
     window: tauri::WebviewWindow,
 ) -> Result<serde_json::Value, CommandError> {
     use tauri::Emitter;
+    if input["op"] == "syncTick" {
+        openusage_desktop::private_sync::native_sync_tick(&service);
+        return Ok(serde_json::json!({}));
+    }
     let lock = || {
         service
             .0
@@ -1912,8 +1916,9 @@ async fn start_provider_cli_login(
         return Err(CommandError::InvalidArguments);
     }
     let login_coordinator = service.2.clone();
+    let monitoring_worker = Arc::clone(&service.3);
     let service = Arc::clone(&service.0);
-    let provider = {
+    let (provider, copilot_start) = {
         let mut state = service
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?;
@@ -1922,11 +1927,29 @@ async fn start_provider_cli_login(
         if provider == openusage_storage::ProfileProvider::FixtureDevice {
             return workspace.start_device(&args.profile_id);
         }
-        if provider == openusage_storage::ProfileProvider::GithubCopilot {
-            return workspace.start_adapter_device_flow(&args.profile_id);
-        }
-        provider
+        let copilot_start = if provider == openusage_storage::ProfileProvider::GithubCopilot {
+            Some(workspace.prepare_adapter_device_flow(&args.profile_id)?)
+        } else {
+            None
+        };
+        (provider, copilot_start)
     };
+    if let Some(pending) = copilot_start {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let started = pending.start()?;
+            let result = {
+                let mut state = service
+                    .lock()
+                    .map_err(|_| CommandError::ProviderUnavailable)?;
+                let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+                workspace.finish_adapter_device_flow(&args.profile_id, started)?
+            };
+            monitoring_worker.wake();
+            Ok(result)
+        })
+        .await
+        .map_err(|_| CommandError::ProviderUnavailable)?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let Some(plan) = provider::multi::resolve_cli_login_plan(
             provider,
@@ -3181,7 +3204,10 @@ fn main() {
             commands::link_projects,
             commands::unlink_project,
             commands::export_projects,
+            commands::export_local_usage,
             commands::load_local_usage,
+            commands::load_mcp_settings,
+            commands::save_mcp_settings,
             commands::load_share_image,
             commands::save_share_image,
             bootstrap,
@@ -3249,6 +3275,10 @@ fn main() {
             commands::load_workbench,
             commands::change_workbench,
             commands::subscription_coverage,
+            commands::load_sharing_overview,
+            commands::stop_all_sharing,
+            commands::load_public_profile,
+            commands::set_public_profile,
             load_profile_quota,
             load_account_identities,
             load_roster_layout,

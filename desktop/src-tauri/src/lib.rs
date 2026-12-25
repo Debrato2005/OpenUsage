@@ -13,6 +13,8 @@ pub mod leaderboard_credentials;
 pub mod leagues;
 pub mod local_logs;
 pub mod local_usage;
+pub mod local_usage_export;
+pub mod mcp_settings;
 // Only native tests count the checks, through `alert_checks`.
 #[allow(dead_code)]
 pub mod monitoring;
@@ -27,6 +29,7 @@ pub mod restore;
 pub mod runtime;
 pub mod service;
 pub mod share;
+pub mod sharing;
 #[cfg(target_os = "linux")]
 pub mod status_icon;
 pub mod subscriptions;

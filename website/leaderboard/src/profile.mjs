@@ -15,7 +15,11 @@ export function profilePage(title, login, entries) {
 <thead><tr><th scope="col">Tool</th><th scope="col" class="value">Tokens</th><th scope="col" class="value">Estimated value</th></tr></thead><tbody>${cells}</tbody></table></div>
 </section>`;
   }).join('');
-  const content = tables || `<p class="empty results">No usage in the last ${PROFILE_DAYS} days.</p>`;
+  const totalTokens = entries.reduce((sum, entry) => sum + BigInt(entry.tokens), 0n);
+  const summary = entries.length > 0
+    ? `<p class="profile-summary">${escape(number.format(totalTokens))} tokens across ${dates.size} ${dates.size === 1 ? 'day' : 'days'} (last ${PROFILE_DAYS} days).</p>`
+    : '';
+  const content = tables ? `${summary}${tables}` : `<p class="empty results">No usage in the last ${PROFILE_DAYS} days.</p>`;
   const og = `<meta property="og:type" content="profile"><meta property="og:title" content="${escape(`@${login} on OpenUsage`)}"><meta property="og:description" content="${escape(`${title} usage summary for the last ${PROFILE_DAYS} days.`)}">`;
   return publicPage(`@${login} on OpenUsage`, `@${login}`, title, '/u/profile.css', content, 'no-store', og);
 }

@@ -6,7 +6,6 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  publicDir: false,
   plugins: [{
     name: 'period-arithmetic',
     resolveId(id) { if (id === 'virtual:periods') return '\0periods'; },

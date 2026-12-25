@@ -105,28 +105,47 @@ impl MonitoringWorker {
                     next_notification_check = now + check_interval;
                     ALERT_CHECKS.fetch_add(1, Ordering::Release);
                 }
-                let (job, next_due_wait) = workspace
+                let (device_flows, job, next_due_wait) = workspace
                     .lock()
                     .ok()
                     .map(|mut state| {
                         let Some(ws) = state.as_mut() else {
-                            return (None, None);
+                            return (Vec::new(), None, None);
                         };
                         if ws.driven_by_clock() {
-                            return (None, None);
+                            return (Vec::new(), None, None);
                         }
                         if now >= next_capture {
                             ws.consume_captures();
                             next_capture = now + capture_interval;
                         }
+                        let device_flows = ws.claim_due_device_flows(now);
                         let job = ws.next_scheduled_collection();
                         let due = job
                             .is_none()
                             .then(|| ws.next_scheduled_wait(clock::now()))
                             .flatten();
-                        (job, due)
+                        (device_flows, job, due)
                     })
-                    .unwrap_or((None, None));
+                    .unwrap_or((Vec::new(), None, None));
+                if !device_flows.is_empty() {
+                    jobs.retain(|job| !job.is_finished());
+                    for flow in device_flows {
+                        let state = workspace.clone();
+                        let completed = signal.clone();
+                        jobs.push(std::thread::spawn(move || {
+                            let outcome = flow.poll();
+                            if let Ok(mut guard) = state.lock()
+                                && let Some(ws) = guard.as_mut()
+                            {
+                                let _ = ws.apply_device_flow_poll(flow, outcome, clock::now());
+                            }
+                            crate::tray::changed();
+                            *completed.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
+                            completed.2.notify_one();
+                        }));
+                    }
+                }
                 if let Some(job) = job {
                     jobs.retain(|job| !job.is_finished());
                     let state = workspace.clone();

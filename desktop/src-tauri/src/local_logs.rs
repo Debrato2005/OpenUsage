@@ -548,7 +548,11 @@ enum MetaRead {
     Aborted,
 }
 
-fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> MetaRead {
+fn read_codex_session_meta(
+    path: &Path,
+    check: &mut impl FnMut() -> bool,
+    is_cancelled: &mut impl FnMut() -> bool,
+) -> MetaRead {
     use std::io::{BufRead, BufReader, Read};
     const MAX_LINES: usize = 64;
     const MAX_LINE_BYTES: usize = 65_536;
@@ -561,7 +565,7 @@ fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> Met
     let mut reader = BufReader::new(file);
     let mut buf = Vec::new();
     for _ in 0..MAX_LINES {
-        if !check() {
+        if is_cancelled() {
             return MetaRead::Aborted;
         }
         buf.clear();
@@ -603,9 +607,18 @@ fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> Met
 /// Keys match `ccusage`'s relative sessionId (without `.jsonl`). Collisions between `sessions/`
 /// and `archived_sessions/` or conflicting account IDs for the same `payload.id` fail closed to
 /// unattributed. Returns `None` if consent was withdrawn or the scan was cancelled.
+#[allow(dead_code)]
 fn read_codex_session_accounts(
     folder: &Path,
+    check: impl FnMut() -> bool,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    read_codex_session_accounts_inner(folder, check, || false)
+}
+
+fn read_codex_session_accounts_inner(
+    folder: &Path,
     mut check: impl FnMut() -> bool,
+    mut is_cancelled: impl FnMut() -> bool,
 ) -> Option<std::collections::BTreeMap<String, String>> {
     if !check() {
         return None;
@@ -641,7 +654,7 @@ fn read_codex_session_accounts(
             };
             for entry in rd {
                 let Ok(entry) = entry else { return unknown() };
-                if !check() {
+                if is_cancelled() {
                     return None;
                 }
                 seen += 1;
@@ -680,7 +693,7 @@ fn read_codex_session_accounts(
                 if rel_key.is_empty() || rel_key.len() > 256 {
                     return unknown();
                 }
-                match read_codex_session_meta(&path, &mut check) {
+                match read_codex_session_meta(&path, &mut check, &mut is_cancelled) {
                     MetaRead::Aborted => return None,
                     // A different path can still carry the same session ID.
                     // An unreadable or truncated header hides that conflict.
@@ -1084,10 +1097,11 @@ fn scan_source(
         return None;
     }
     let evidence = if source.tool == "codex" {
-        Some(inspect_codex_usage_evidence(
+        Some(inspect_codex_usage_evidence_inner(
             Path::new(&source.folder),
             zone,
             &mut check,
+            || cancellation.is_cancelled(),
         )?)
     } else {
         None
@@ -1143,7 +1157,10 @@ fn scan_source(
     let projects = project_days.and_then(|days| days.finish(&request, &sessions, cancellation));
     let complete = projects.is_some() == named;
     let (session_accounts, observations) = if source.tool == "codex" {
-        let accounts = read_codex_session_accounts(Path::new(&source.folder), &mut check)?;
+        let accounts =
+            read_codex_session_accounts_inner(Path::new(&source.folder), &mut check, || {
+                cancellation.is_cancelled()
+            })?;
         let evidence = evidence.as_ref()?;
         let obs = build_codex_observations(&rows, &sessions, zone, evidence);
         (accounts, obs)
@@ -1265,10 +1282,20 @@ struct CodexCounts {
 }
 
 /// Reads bounded JSONL lines. Serde skips unrelated fields without constructing message trees.
+#[allow(dead_code)]
 fn inspect_codex_usage_evidence(
     folder: &Path,
     zone: &str,
     check: &mut impl FnMut() -> bool,
+) -> Option<CodexUsageEvidence> {
+    inspect_codex_usage_evidence_inner(folder, zone, check, || false)
+}
+
+fn inspect_codex_usage_evidence_inner(
+    folder: &Path,
+    zone: &str,
+    check: &mut impl FnMut() -> bool,
+    mut is_cancelled: impl FnMut() -> bool,
 ) -> Option<CodexUsageEvidence> {
     use std::io::{BufRead, BufReader, Read};
     const MAX_LINES: usize = 10_000;
@@ -1317,7 +1344,7 @@ fn inspect_codex_usage_evidence(
                     out.complete = false;
                     return Some(out);
                 };
-                if !check() {
+                if is_cancelled() {
                     return None;
                 }
                 seen += 1;
@@ -1359,7 +1386,7 @@ fn inspect_codex_usage_evidence(
                 let mut current_model = "unknown".to_string();
                 let mut lines = 0usize;
                 loop {
-                    if !check() {
+                    if is_cancelled() {
                         return None;
                     }
                     lines += 1;
@@ -2689,5 +2716,108 @@ mod tests {
         assert_eq!(group_fingerprint(&refs).unwrap(), before);
         std::fs::write(conversations.join("b.pb"), b"more").unwrap();
         assert_ne!(group_fingerprint(&refs).unwrap(), before);
+    }
+
+    #[test]
+    fn codex_evidence_and_account_reads_do_not_recheck_consent_per_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+
+        let make_lines = |count: usize| {
+            let mut body = String::from(
+                "{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess-bulk\"}}\n\
+                 {\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5\"}}\n",
+            );
+            for _ in 2..count {
+                body.push_str("{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5\"}}\n");
+            }
+            body
+        };
+        let mut meta_body = String::new();
+        for _ in 0..59 {
+            meta_body.push_str("{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5\"}}\n");
+        }
+        meta_body.push_str(
+            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess-meta\",\"creator_account_id\":\"acct-synthetic-1\"}}\n",
+        );
+        std::fs::write(sessions.join("meta.jsonl"), meta_body).unwrap();
+
+        let mut evidence_checks_one = 0usize;
+        let evidence_one = inspect_codex_usage_evidence(dir.path(), "UTC", &mut || {
+            evidence_checks_one += 1;
+            true
+        })
+        .expect("single-file evidence read succeeds");
+        assert!(evidence_one.complete);
+
+        let mut account_checks_one = 0usize;
+        let accounts_one = read_codex_session_accounts(dir.path(), || {
+            account_checks_one += 1;
+            true
+        })
+        .expect("single-file account read succeeds");
+        assert_eq!(
+            accounts_one.get("meta").map(String::as_str),
+            Some("acct-synthetic-1")
+        );
+
+        std::fs::write(sessions.join("s1.jsonl"), make_lines(500)).unwrap();
+        std::fs::write(sessions.join("s2.jsonl"), make_lines(500)).unwrap();
+
+        let mut evidence_checks = 0usize;
+        let evidence = inspect_codex_usage_evidence(dir.path(), "UTC", &mut || {
+            evidence_checks += 1;
+            true
+        })
+        .expect("evidence read succeeds");
+        assert!(evidence.complete);
+        assert!(
+            evidence_checks <= 32,
+            "OU-NFR-017/018: inspect_codex_usage_evidence called consent check {evidence_checks} times across 3 files / 1,060 lines (must not recheck per JSONL line)"
+        );
+        assert!(
+            evidence_checks >= evidence_checks_one + 2,
+            "OU-NFR-017/018: inspect_codex_usage_evidence must check consent per file (1 file={evidence_checks_one}, 3 files={evidence_checks})"
+        );
+
+        let mut account_checks = 0usize;
+        let accounts = read_codex_session_accounts(dir.path(), || {
+            account_checks += 1;
+            true
+        })
+        .expect("account read succeeds");
+        assert_eq!(
+            accounts.get("meta").map(String::as_str),
+            Some("acct-synthetic-1")
+        );
+        assert!(
+            account_checks <= 32,
+            "OU-NFR-017/018: read_codex_session_accounts called consent check {account_checks} times across 3 files (must not recheck per JSONL line)"
+        );
+        assert!(
+            account_checks >= account_checks_one + 2,
+            "OU-NFR-017/018: read_codex_session_accounts must check consent per file (1 file={account_checks_one}, 3 files={account_checks})"
+        );
+
+        let mut evidence_withdraw_checks = 0usize;
+        let withdrawn_evidence = inspect_codex_usage_evidence(dir.path(), "UTC", &mut || {
+            evidence_withdraw_checks += 1;
+            evidence_withdraw_checks == 1
+        });
+        assert!(
+            withdrawn_evidence.is_none(),
+            "OU-NFR-017/018: inspect_codex_usage_evidence must return None when consent is withdrawn after the first file/check (calls={evidence_withdraw_checks})"
+        );
+
+        let mut account_withdraw_checks = 0usize;
+        let withdrawn_accounts = read_codex_session_accounts(dir.path(), || {
+            account_withdraw_checks += 1;
+            account_withdraw_checks == 1
+        });
+        assert!(
+            withdrawn_accounts.is_none(),
+            "OU-NFR-017/018: read_codex_session_accounts must return None when consent is withdrawn after the first file/check (calls={account_withdraw_checks})"
+        );
     }
 }

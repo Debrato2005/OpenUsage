@@ -2,9 +2,10 @@
 """Assemble the npm packages for one platform (SRS Section 16A, L-6b).
 
 The main `openusage` package holds only a launcher. The platform package holds the CLI,
-the desktop app, the pinned Codex companion, the pinned ccusage and their notices
-(OU-DIST-003). Neither package has an install script, and nothing downloads at install
-time or at run time. The script writes SHA256SUMS for every packed file and the SBOM
+the desktop app, the background tray helper, the pinned ccusage and its notice
+(OU-DIST-003). The official Codex binary is downloaded only on first sign-in after
+verification, never bundled or downloaded at install time. Neither package has an
+install script. The script writes SHA256SUMS for every packed file and the SBOM
 (OU-DIST-005).
 It never publishes: the owner publishes with npm and provenance.
 """
@@ -23,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LAUNCHER = ROOT / "packaging/npm/openusage"
 REPOSITORY = {"type": "git", "url": "git+https://github.com/Debrato2005/OpenUsage.git"}
-# Rust target: npm suffix, npm os, npm cpu, executable suffix, ccusage pin file, Codex pin file.
+# Rust target: npm suffix, npm os, npm cpu, executable suffix, ccusage pin file.
 TARGETS = {
     "x86_64-unknown-linux-gnu": (
         "linux-x64",
@@ -31,7 +32,6 @@ TARGETS = {
         "x64",
         "",
         "packaging/ccusage-build.json",
-        "crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json",
     ),
 }
 
@@ -51,11 +51,10 @@ def sha256(path: Path) -> str:
 def pins_for(target: str, pins: Path | None) -> dict:
     if pins is not None:
         return json.loads(pins.read_text())
-    *_, ccusage, codex = TARGETS[target]
+    *_, ccusage = TARGETS[target]
     return {
         # OpenUsage's own scanner build, pinned per target.
         "ccusage": json.loads((ROOT / ccusage).read_text())["executables"][target]["sha256"],
-        "codex": json.loads((ROOT / codex).read_text())["executableSha256"],
     }
 
 
@@ -96,9 +95,8 @@ def assemble(args: argparse.Namespace) -> dict:
         raise PackageError(f"{args.target} has no package yet")
     npm_name, npm_os, npm_cpu, suffix, *_ = TARGETS[args.target]
     pins = pins_for(args.target, args.pins)
-    for key, path in (("ccusage", args.ccusage), ("codex", args.codex)):
-        if sha256(path) != pins[key]:
-            raise PackageError(f"{key} does not match its pinned digest, so it is not packed")
+    if sha256(args.ccusage) != pins["ccusage"]:
+        raise PackageError("ccusage does not match its pinned digest, so it is not packed")
     version = args.version or json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())["version"]
     out = args.out
     if out.exists() and any(out.iterdir()):
@@ -109,8 +107,8 @@ def assemble(args: argparse.Namespace) -> dict:
     binaries = {
         "openusage": args.cli,
         "openusage-desktop": args.desktop,
+        "openusage-background": args.background,
         "openusage-ccusage": args.ccusage,
-        "openusage-codex": args.codex,
     }
     for name, source in binaries.items():
         destination = platform / "bin" / f"{name}{suffix}"
@@ -118,8 +116,6 @@ def assemble(args: argparse.Namespace) -> dict:
         os.chmod(destination, 0o755)
     for source, destination in (
         (ROOT / "LICENSE", platform / "LICENSE"),
-        (ROOT / "desktop/src-tauri/companion/licenses/LICENSE", platform / "licenses/codex/LICENSE"),
-        (ROOT / "desktop/src-tauri/companion/licenses/NOTICE", platform / "licenses/codex/NOTICE"),
         (ROOT / "packaging/licenses/ccusage/LICENSE", platform / "licenses/ccusage/LICENSE"),
     ):
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -168,8 +164,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--version")
     parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--desktop", type=Path, required=True)
+    parser.add_argument("--background", type=Path, required=True)
     parser.add_argument("--ccusage", type=Path, required=True)
-    parser.add_argument("--codex", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--sbom", type=Path, help="The SBOM from scripts/sbom.py, published beside the packages.")
     parser.add_argument("--pins", type=Path, help="A JSON file of test digests. Releases use the pinned source records.")

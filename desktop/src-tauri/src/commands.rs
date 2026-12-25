@@ -2,7 +2,8 @@
 use openusage_desktop::{
     Request, WorkspaceService, leaderboard, leagues, local_logs,
     local_usage::{self, projects as project_usage},
-    private_sync, projects, share, subscriptions, time_zone, weather,
+    local_usage_export, mcp_settings, private_sync, projects, share, sharing, subscriptions,
+    time_zone, weather,
     workspace::{CommandError, workbench},
 };
 use serde::Serialize;
@@ -54,7 +55,9 @@ commands! {
         leaderboard::cancel_leaderboard,
         leaderboard::open_leaderboard_login_page,
         leaderboard::confirm_leaderboard_sync,
-        leagues::league_request;
+        leagues::league_request,
+        sharing::load_public_profile,
+        sharing::set_public_profile;
     private_sync::Issue: private_sync::Issue::Unavailable =>
         private_sync::load_private_sync,
         private_sync::begin_private_sync_link,
@@ -74,6 +77,8 @@ commands! {
         local_logs::scan_local_logs,
         local_logs::save_local_log_consent,
         local_usage::load_local_usage,
+        mcp_settings::load_mcp_settings,
+        mcp_settings::save_mcp_settings,
         projects::load_project_switches,
         projects::save_project_switch,
         projects::delete_project_names,
@@ -92,7 +97,9 @@ commands! {
         time_zone::set_time_zone,
         workbench::load_workbench,
         workbench::change_workbench,
-        workbench::subscription_coverage;
+        workbench::subscription_coverage,
+        sharing::load_sharing_overview,
+        sharing::stop_all_sharing;
 }
 
 fn exports(app: &AppHandle) -> Result<PathBuf, CommandError> {
@@ -125,6 +132,19 @@ pub(crate) async fn export_projects(
     let stopped = || CommandError::StorageUnavailable;
     run(app, request, stopped, move |request, service| {
         project_usage::export_projects(request, service, &directory)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn export_local_usage(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+) -> Result<Response, CommandError> {
+    let directory = exports(&app)?;
+    let stopped = || CommandError::ExportUnavailable;
+    run(app, request, stopped, move |request, service| {
+        local_usage_export::export_local_usage(request, service, &directory)
     })
     .await
 }

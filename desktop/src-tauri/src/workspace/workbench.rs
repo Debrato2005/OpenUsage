@@ -114,6 +114,40 @@ impl Workspace {
             .is_ok_and(|profiles| !profiles.is_empty())
     }
 
+    /// Disables Community Weather opt-in on every profile.
+    pub(crate) fn disable_all_weather(&mut self) -> Result<(), CommandError> {
+        self.storage
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .disable_all_weather()
+            .map_err(failure)
+    }
+
+    pub(crate) fn record_sharing_sent(&mut self, service: &str, at_ms: u64) {
+        if let Some(storage) = self.storage.as_mut() {
+            let _ = storage.record_sharing_sent(service, at_ms);
+        }
+    }
+
+    pub(crate) fn sharing_last_sent(&self, service: &str) -> Option<u64> {
+        self.storage
+            .as_ref()
+            .and_then(|s| s.sharing_last_sent(service).ok().flatten())
+    }
+
+    pub(crate) fn clear_sharing_receipt(&mut self, service: &str) {
+        if let Some(storage) = self.storage.as_mut() {
+            let _ = storage.clear_sharing_receipt(service);
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn clear_sharing_receipts(&mut self) {
+        if let Some(storage) = self.storage.as_mut() {
+            let _ = storage.clear_sharing_receipts();
+        }
+    }
+
     /// Opted-in live windows for Community Weather, with workspace session, block and answers.
     pub(crate) fn weather_windows(
         &mut self,

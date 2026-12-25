@@ -325,6 +325,17 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
         }
         match result {
             Ok(()) => {
+                if let Ok(mut guard) = workspace.lock()
+                    && let Some(ws) = guard.as_mut()
+                    && let Ok(ms) = u64::try_from(
+                        ws.wall_time()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis(),
+                    )
+                {
+                    ws.record_sharing_sent("weather", ms.max(1));
+                }
                 for (vote, _) in batch {
                     state
                         .accepted

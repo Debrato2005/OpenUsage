@@ -5,7 +5,9 @@ mod app;
 mod board;
 mod capture;
 mod doctor;
+mod export;
 mod local_status;
+mod mcp;
 mod metrics;
 mod report;
 mod status;
@@ -177,6 +179,8 @@ Commands:
   report       Local log totals for this device, with no database
   capture      Opt-in rate-limit capture from a tool's own output
   board        Join, preview, sync, or leave the leaderboard
+  export       Export saved readings or local usage as CSV or JSON
+  mcp          Read-only stdio MCP server (desktop-only grants, disabled by default)
   doctor       Check this machine and print each fix
   app          Open the desktop app
 
@@ -206,6 +210,8 @@ Exit codes:
   16 board_busy: another leaderboard command holds the lock
   17 board_remote: authorization or a service request failed
   18 board_partial: the service changed but local cleanup or saving failed
+  19 file_exists: the export destination already exists (use --overwrite)
+  20 export_unsafe_text: CSV text begins with a spreadsheet formula prefix
 ";
 
 #[derive(Serialize)]
@@ -246,6 +252,8 @@ pub fn run(
         Some("uninstall") => uninstall::command(&args[1..], env),
         Some("doctor") => doctor::command(&args[1..], env),
         Some("board") => board::command(&args[1..], env, input, prompt),
+        Some("export") => export::command(&args[1..], env),
+        Some("mcp") => mcp::command(&args[1..], env, input, &mut std::io::stdout()),
         Some("app") => app::command(&args[1..], env),
         Some(other) => Err(CliError::usage(format!(
             "Unknown command '{other}'. Run 'openusage --help'."

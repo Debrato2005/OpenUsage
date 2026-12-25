@@ -48,7 +48,7 @@ Options:
 ";
 
 /// Quota readings stay Current for 10 minutes after observation (OU-STATE-005, OU-STATE-007).
-const QUOTA_FRESH_SECONDS: i64 = 600;
+pub(crate) const QUOTA_FRESH_SECONDS: i64 = 600;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Direction {
@@ -94,7 +94,7 @@ impl SurfaceOptions {
     }
 }
 
-fn valid_uuid(value: &str) -> bool {
+pub(crate) fn valid_uuid(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 36
         && bytes.iter().enumerate().all(|(index, &b)| {
@@ -122,7 +122,7 @@ fn valid_limit_key(value: &str) -> bool {
         && matches!(role, "primary" | "secondary")
 }
 
-fn parse_provider(value: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn parse_provider(value: &str) -> Option<(&'static str, &'static str)> {
     match value {
         "codex" => Some(("codex", "codex")),
         "claude" | "claude-code" => Some(("claude", "claude")),
@@ -324,7 +324,7 @@ fn locked(message: &str) -> CliError {
     }
 }
 
-fn connection(state: ProfileConnectionState) -> &'static str {
+pub(crate) fn connection(state: ProfileConnectionState) -> &'static str {
     match state {
         ProfileConnectionState::Connected => "connected",
         ProfileConnectionState::AuthenticationRequired => "authentication_required",
@@ -378,7 +378,7 @@ pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
         StorageError::UnsupportedSchema => CliError {
             code: "unsupported_schema",
             exit: 9,
-            message: "Open the desktop app once to update the saved data.".into(),
+            message: "Open the desktop app once to update the saved data, or update OpenUsage if it came from a newer version.".into(),
         },
         _ => locked("OpenUsage could not open the saved data."),
     })
@@ -715,16 +715,20 @@ fn text(status: &Status, now: jiff::Timestamp, options: &SurfaceOptions) -> Stri
             _ => "",
         };
         for window in &profile.quota.windows {
+            let reset = if window.reset_state == "due" {
+                "the expected reset time passed".into()
+            } else {
+                reset_text(window.resets_at_utc.as_deref(), now)
+            };
             let pace = (window.reset_state != "due")
                 .then(|| pace_details(&window.pace, options))
                 .flatten()
                 .map(|details| format!(", {details}"))
                 .unwrap_or_default();
             out.push_str(&format!(
-                "  {:<10} {}% {direction_word}, {}{pace}{freshness}\n",
+                "  {:<10} {}% {direction_word}, {reset}{pace}{freshness}\n",
                 window_name(window.duration_mins),
                 display_percent(window, options.direction),
-                reset_text(window.resets_at_utc.as_deref(), now),
             ));
         }
     }
@@ -783,12 +787,13 @@ fn line(status: &Status, options: &SurfaceOptions) -> String {
                         short_name(w.duration_mins),
                         display_percent(w, options.direction)
                     );
-                    match (w.reset_state != "due")
-                        .then(|| pace_details(&w.pace, options))
-                        .flatten()
-                    {
-                        Some(details) => format!("{base} ({details})"),
-                        None => base,
+                    if w.reset_state == "due" {
+                        format!("{base} Reset time passed")
+                    } else {
+                        match pace_details(&w.pace, options) {
+                            Some(details) => format!("{base} ({details})"),
+                            None => base,
+                        }
                     }
                 })
                 .collect();
@@ -1037,7 +1042,7 @@ mod tests {
         assert_eq!(command(&workspace, now, &[]), text);
         assert_eq!(
             command(&workspace, now, &["statusline"]),
-            "Synthetic quota 5h 63% 7d 0% Freshness unknown\n"
+            "Synthetic quota 5h 63% Reset time passed 7d 0% Freshness unknown\n"
         );
         assert_eq!(std::fs::read(&database).unwrap(), before);
         assert_eq!(std::fs::read_dir(&workspace).unwrap().count(), 1);
@@ -1068,7 +1073,7 @@ mod tests {
             );
             assert_eq!(
                 command(&workspace, now, &["statusline"]),
-                format!("Synthetic quota 5h 63% 7d 0%{mark}\n"),
+                format!("Synthetic quota 5h 63% Reset time passed 7d 0%{mark}\n"),
                 "{now}"
             );
             let text_mark = if mark.is_empty() {
@@ -1117,7 +1122,7 @@ mod tests {
         assert_eq!(command(&workspace, now, &[]), text);
         assert_eq!(
             command(&workspace, now, &["statusline"]),
-            "Synthetic quota 5h 63% 7d 0% Stale Offline (observed 2026-11-08T10:00:00.500Z)\n"
+            "Synthetic quota 5h 63% Reset time passed 7d 0% Stale Offline (observed 2026-11-08T10:00:00.500Z)\n"
         );
         assert_eq!(std::fs::read(&database).unwrap(), saved);
         assert_eq!(std::fs::read_dir(&workspace).unwrap().count(), 1);
@@ -1174,7 +1179,7 @@ mod tests {
             assert_eq!(
                 command(&workspace, now, &["statusline"]),
                 format!(
-                    "Synthetic quota 5h 63% 7d 0% {label} (observed 2026-11-08T10:00:00.500Z)\n"
+                    "Synthetic quota 5h 63% Reset time passed 7d 0% {label} (observed 2026-11-08T10:00:00.500Z)\n"
                 )
             );
             assert_eq!(std::fs::read(&database).unwrap(), saved);
@@ -1207,7 +1212,7 @@ mod tests {
             assert_eq!(
                 command(&workspace, now, &["statusline"]),
                 format!(
-                    "Synthetic quota 5h 63% 7d 0%{mark} Offline (observed 2026-11-08T10:00:00.500Z)\n"
+                    "Synthetic quota 5h 63% Reset time passed 7d 0%{mark} Offline (observed 2026-11-08T10:00:00.500Z)\n"
                 )
             );
             let text = command(&workspace, now, &["status"]);

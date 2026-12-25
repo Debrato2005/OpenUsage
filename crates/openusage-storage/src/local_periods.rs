@@ -4,8 +4,10 @@ use crate::local_logs::{valid_model, valid_version};
 use crate::{LocalLogError, LocalUsageScanSummary, Storage, activity, valid_time_zone};
 use openusage_locallogs::tools::{PeriodPolicy, tool};
 use openusage_locallogs::{AgentPeriod, AgentSession, ModelDetail, TokenDetails, UsagePeriod};
-use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
-use std::collections::{BTreeMap, BTreeSet};
+use rusqlite::{
+    Connection, OptionalExtension, Row, ToSql, TransactionBehavior, params, params_from_iter,
+};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Result<T> = std::result::Result<T, LocalLogError>;
 const MAX_COUNT: u64 = 1_000_000_000_000_000;
@@ -88,7 +90,6 @@ pub struct LocalScanDifference {
 }
 
 // Explicit trusted column lists are also used by backup and checkpoint copying.
-const METRICS: &str = "total_tokens,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,reasoning_tokens,estimated_value_micros";
 pub(crate) const TABLES: &[(&str, &str)] = &[
     ("local_usage_scopes", "tool,period_kind,time_zone"),
     (
@@ -313,8 +314,10 @@ fn read_metrics(row: &Row<'_>, start: usize) -> Result<(Option<u64>, TokenDetail
         values[6],
     ))
 }
+const MODEL_METRICS: &str = "m.total_tokens,m.input_tokens,m.output_tokens,m.cache_write_tokens,m.cache_read_tokens,m.reasoning_tokens,m.estimated_value_micros";
+
 fn read_records(connection: &Connection, schema: &str, tool_id: &str) -> Result<Vec<Record>> {
-    read_selected_records(connection, schema, tool_id, "1=1")
+    read_selected_records(connection, schema, tool_id, "1=1", &[])
 }
 
 // Only fixed predicates from this module reach the query.
@@ -323,15 +326,19 @@ fn read_selected_records(
     schema: &str,
     tool_id: &str,
     selection: &str,
+    extra_params: &[&dyn ToSql],
 ) -> Result<Vec<Record>> {
+    let mut query_params: Vec<&dyn ToSql> = Vec::with_capacity(1 + extra_params.len());
+    query_params.push(&tool_id);
+    query_params.extend_from_slice(extra_params);
     let mut statement = connection
-        .prepare(&format!(
+        .prepare_cached(&format!(
             "SELECT {} FROM {schema}.local_usage_records WHERE tool=?1 AND ({selection}) ORDER BY kind,period_key",
             TABLES[3].1
         ))
         .map_err(|_| LocalLogError::ReadFailed)?;
     let mut rows = statement
-        .query([tool_id])
+        .query(params_from_iter(query_params.iter().copied()))
         .map_err(|_| LocalLogError::ReadFailed)?;
     let mut records = Vec::new();
     while let Some(row) = rows.next().map_err(|_| LocalLogError::ReadFailed)? {
@@ -344,7 +351,7 @@ fn read_selected_records(
                 .map_err(|_| LocalLogError::ReadFailed)
         };
         let (total, details, estimate) = read_metrics(row, 9)?;
-        let mut record = Record {
+        records.push(Record {
             id: get(0)?,
             tool: get(1)?,
             key: key(&get(2)?, get(3)?)?,
@@ -357,30 +364,57 @@ fn read_selected_records(
             details,
             estimate,
             models: Vec::new(),
-        };
-        let mut models = connection.prepare(&format!("SELECT model,{METRICS} FROM {schema}.local_usage_record_models WHERE record_id=?1 ORDER BY model")).map_err(|_| LocalLogError::ReadFailed)?;
-        let mut model_rows = models
-            .query([&record.id])
-            .map_err(|_| LocalLogError::ReadFailed)?;
-        while let Some(row) = model_rows.next().map_err(|_| LocalLogError::ReadFailed)? {
-            let (total_tokens, details, estimated_value_micros) = read_metrics(row, 1)?;
-            record.models.push(ModelDetail {
-                model: row.get(0).map_err(|_| LocalLogError::ReadFailed)?,
-                total_tokens,
-                details,
-                estimated_value_micros,
-            });
-            if record.models.len() > MAX_ROWS {
-                return Err(LocalLogError::ReadFailed);
-            }
+        });
+    }
+    if records.is_empty() {
+        return Ok(records);
+    }
+    let mut models_by_record: HashMap<String, Vec<ModelDetail>> = HashMap::new();
+    let mut models = connection
+        .prepare_cached(&format!(
+            "SELECT m.record_id,m.model,{MODEL_METRICS} FROM {schema}.local_usage_record_models m JOIN {schema}.local_usage_records r ON r.id=m.record_id WHERE r.tool=?1 AND ({selection}) ORDER BY m.record_id,m.model"
+        ))
+        .map_err(|_| LocalLogError::ReadFailed)?;
+    let mut model_rows = models
+        .query(params_from_iter(query_params.iter().copied()))
+        .map_err(|_| LocalLogError::ReadFailed)?;
+    while let Some(row) = model_rows.next().map_err(|_| LocalLogError::ReadFailed)? {
+        let record_id: String = row.get(0).map_err(|_| LocalLogError::ReadFailed)?;
+        let (total_tokens, details, estimated_value_micros) = read_metrics(row, 2)?;
+        let list = models_by_record.entry(record_id).or_default();
+        list.push(ModelDetail {
+            model: row.get(1).map_err(|_| LocalLogError::ReadFailed)?,
+            total_tokens,
+            details,
+            estimated_value_micros,
+        });
+        if list.len() > MAX_ROWS {
+            return Err(LocalLogError::ReadFailed);
         }
-        if !canonical_uuid(&record.id) || !canonical_uuid(&record.scan_id) || !valid_record(&record)
+    }
+    for record in &mut records {
+        if let Some(list) = models_by_record.remove(&record.id) {
+            record.models = list;
+        }
+        if !canonical_uuid(&record.id) || !canonical_uuid(&record.scan_id) || !valid_record(record)
         {
             return Err(LocalLogError::ReadFailed);
         }
-        records.push(record);
     }
     Ok(records)
+}
+fn provenance_cached(
+    connection: &Connection,
+    schema: &str,
+    id: &str,
+    cache: &mut HashMap<String, LocalScanProvenance>,
+) -> Result<LocalScanProvenance> {
+    if let Some(saved) = cache.get(id) {
+        return Ok(saved.clone());
+    }
+    let loaded = provenance(connection, schema, id)?;
+    cache.insert(id.into(), loaded.clone());
+    Ok(loaded)
 }
 fn provenance(connection: &Connection, schema: &str, id: &str) -> Result<LocalScanProvenance> {
     let (scanner_version, normalization_version, observed_at_utc): (String, u32, String) = connection.query_row(&format!("SELECT scanner_version,normalization_version,observed_at_utc FROM {schema}.local_usage_scans WHERE id=?1"), [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|_| LocalLogError::ReadFailed)?;
@@ -472,35 +506,80 @@ impl Storage {
             })
             .transpose()
     }
+    pub(crate) fn local_tool_scopes_cached(
+        &self,
+        cache: &mut HashMap<String, LocalScanProvenance>,
+    ) -> Result<BTreeMap<String, LocalToolScope>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT s.tool,s.time_zone,r.id FROM local_usage_scopes s JOIN local_usage_scans r ON r.tool=s.tool AND r.latest=1")
+            .map_err(|_| LocalLogError::ReadFailed)?;
+        let mut rows = statement.query([]).map_err(|_| LocalLogError::ReadFailed)?;
+        let mut scopes = BTreeMap::new();
+        while let Some(row) = rows.next().map_err(|_| LocalLogError::ReadFailed)? {
+            let tool: String = row.get(0).map_err(|_| LocalLogError::ReadFailed)?;
+            let time_zone: Option<String> = row.get(1).map_err(|_| LocalLogError::ReadFailed)?;
+            let id: String = row.get(2).map_err(|_| LocalLogError::ReadFailed)?;
+            let latest_scan = provenance_cached(&self.connection, "main", &id, cache)?;
+            scopes.insert(
+                tool.clone(),
+                LocalToolScope {
+                    tool,
+                    time_zone,
+                    latest_scan,
+                },
+            );
+        }
+        Ok(scopes)
+    }
     /// Includes the explicit unplaced period. Use local_dated_periods for any dated view.
     pub fn local_periods(&self, tool_id: &str) -> Result<Vec<SavedLocalPeriod>> {
-        read_selected_records(
-            &self.connection,
-            "main",
+        let mut cache = HashMap::new();
+        self.local_periods_selected(tool_id, "kind IN ('day','unplaced')", &[], &mut cache)
+    }
+    pub(crate) fn local_periods_in_range_cached(
+        &self,
+        tool_id: &str,
+        from: &str,
+        to: &str,
+        cache: &mut HashMap<String, LocalScanProvenance>,
+    ) -> Result<Vec<SavedLocalPeriod>> {
+        self.local_periods_selected(
             tool_id,
-            "kind IN ('day','unplaced')",
-        )?
-        .into_iter()
-        .filter(|r| !matches!(r.key, LocalUsageKey::Session(_)))
-        .map(|r| {
-            let period = match r.key {
-                LocalUsageKey::Day(day) => UsagePeriod::Day(day),
-                LocalUsageKey::Unplaced => UsagePeriod::Unplaced,
-                _ => unreachable!(),
-            };
-            Ok(SavedLocalPeriod {
-                period: AgentPeriod {
-                    period,
-                    total_tokens: r.total,
-                    details: r.details,
-                    estimated_value_micros: r.estimate,
-                    models: r.models,
-                },
-                scan: provenance(&self.connection, "main", &r.scan_id)?,
-                retained: r.retained,
+            "(kind='day' AND period_key>=?2 AND period_key<=?3) OR kind='unplaced'",
+            &[&from, &to],
+            cache,
+        )
+    }
+    fn local_periods_selected(
+        &self,
+        tool_id: &str,
+        selection: &str,
+        extra_params: &[&dyn ToSql],
+        cache: &mut HashMap<String, LocalScanProvenance>,
+    ) -> Result<Vec<SavedLocalPeriod>> {
+        read_selected_records(&self.connection, "main", tool_id, selection, extra_params)?
+            .into_iter()
+            .filter(|r| !matches!(r.key, LocalUsageKey::Session(_)))
+            .map(|r| {
+                let period = match r.key {
+                    LocalUsageKey::Day(day) => UsagePeriod::Day(day),
+                    LocalUsageKey::Unplaced => UsagePeriod::Unplaced,
+                    _ => unreachable!(),
+                };
+                Ok(SavedLocalPeriod {
+                    period: AgentPeriod {
+                        period,
+                        total_tokens: r.total,
+                        details: r.details,
+                        estimated_value_micros: r.estimate,
+                        models: r.models,
+                    },
+                    scan: provenance_cached(&self.connection, "main", &r.scan_id, cache)?,
+                    retained: r.retained,
+                })
             })
-        })
-        .collect()
+            .collect()
     }
     pub fn local_dated_periods(
         &self,
@@ -511,10 +590,42 @@ impl Storage {
         if !activity::activity_date(from) || !activity::activity_date(to) || from > to {
             return Err(LocalLogError::InvalidInput);
         }
-        Ok(self.local_periods(tool_id)?.into_iter().filter(|r| matches!(&r.period.period, UsagePeriod::Day(day) if day.as_str() >= from && day.as_str() <= to)).collect())
+        let mut cache = HashMap::new();
+        self.local_periods_selected(
+            tool_id,
+            "kind='day' AND period_key>=?2 AND period_key<=?3",
+            &[&from, &to],
+            &mut cache,
+        )
     }
     pub fn grouped_local_sessions(&self, tool_id: &str) -> Result<Vec<SavedGroupedSession>> {
-        read_selected_records(&self.connection, "main", tool_id, "kind='session'")?
+        let mut cache = HashMap::new();
+        self.grouped_local_sessions_selected(tool_id, "kind='session'", &[], &mut cache)
+    }
+    pub(crate) fn grouped_local_sessions_in_window_cached(
+        &self,
+        tool_id: &str,
+        window: Option<(&str, &str)>,
+        cache: &mut HashMap<String, LocalScanProvenance>,
+    ) -> Result<Vec<SavedGroupedSession>> {
+        match window {
+            Some((start, end)) => self.grouped_local_sessions_selected(
+                tool_id,
+                "kind='session' AND ((last_activity_utc>=?2 AND last_activity_utc<?3) OR last_activity_utc IS NULL)",
+                &[&start, &end],
+                cache,
+            ),
+            None => self.grouped_local_sessions_selected(tool_id, "kind='session'", &[], cache),
+        }
+    }
+    fn grouped_local_sessions_selected(
+        &self,
+        tool_id: &str,
+        selection: &str,
+        extra_params: &[&dyn ToSql],
+        cache: &mut HashMap<String, LocalScanProvenance>,
+    ) -> Result<Vec<SavedGroupedSession>> {
+        read_selected_records(&self.connection, "main", tool_id, selection, extra_params)?
             .into_iter()
             .filter(|r| matches!(r.key, LocalUsageKey::Session(_)))
             .map(|r| {
@@ -532,14 +643,22 @@ impl Storage {
                         estimated_value_micros: r.estimate,
                         models: r.models,
                     },
-                    scan: provenance(&self.connection, "main", &r.scan_id)?,
+                    scan: provenance_cached(&self.connection, "main", &r.scan_id, cache)?,
                     retained: r.retained,
                 })
             })
             .collect()
     }
     pub fn local_scan_differences(&self, tool_id: &str) -> Result<Vec<LocalScanDifference>> {
-        read_differences(&self.connection, "main", tool_id)
+        let mut cache = HashMap::new();
+        read_differences_cached(&self.connection, "main", tool_id, &mut cache)
+    }
+    pub(crate) fn local_scan_differences_cached(
+        &self,
+        tool_id: &str,
+        cache: &mut HashMap<String, LocalScanProvenance>,
+    ) -> Result<Vec<LocalScanDifference>> {
+        read_differences_cached(&self.connection, "main", tool_id, cache)
     }
     pub fn save_grouped_local_scan(
         &mut self,
@@ -732,12 +851,13 @@ impl Storage {
         Ok(summary)
     }
 }
-fn read_differences(
+fn read_differences_cached(
     connection: &Connection,
     schema: &str,
     tool_id: &str,
+    cache: &mut HashMap<String, LocalScanProvenance>,
 ) -> Result<Vec<LocalScanDifference>> {
-    let mut statement = connection.prepare(&format!("SELECT r.kind,r.period_key,d.saved_total_tokens,d.new_total_tokens,d.scan_id,r.total_tokens FROM {schema}.local_usage_scan_differences d JOIN {schema}.local_usage_records r ON r.id=d.record_id WHERE d.tool=?1 ORDER BY r.kind,r.period_key,d.saved_total_tokens,d.new_total_tokens")).map_err(|_| LocalLogError::ReadFailed)?;
+    let mut statement = connection.prepare_cached(&format!("SELECT r.kind,r.period_key,d.saved_total_tokens,d.new_total_tokens,d.scan_id,r.total_tokens FROM {schema}.local_usage_scan_differences d JOIN {schema}.local_usage_records r ON r.id=d.record_id WHERE d.tool=?1 ORDER BY r.kind,r.period_key,d.saved_total_tokens,d.new_total_tokens")).map_err(|_| LocalLogError::ReadFailed)?;
     let mut rows = statement
         .query([tool_id])
         .map_err(|_| LocalLogError::ReadFailed)?;
@@ -756,7 +876,7 @@ fn read_differences(
             key: key(&get(0)?, get(1)?)?,
             saved_total_tokens: saved,
             new_total_tokens: new,
-            scan: provenance(connection, schema, &get(4)?)?,
+            scan: provenance_cached(connection, schema, &get(4)?, cache)?,
         });
     }
     Ok(result)
@@ -802,7 +922,8 @@ pub(crate) fn validate(
                 return Err(LocalLogError::ReadFailed);
             }
             read_records(connection, schema, &id)?;
-            read_differences(connection, schema, &id)?;
+            let mut cache = HashMap::new();
+            read_differences_cached(connection, schema, &id, &mut cache)?;
         }
         let mut scans = connection
             .prepare(&format!("SELECT id FROM {schema}.local_usage_scans"))

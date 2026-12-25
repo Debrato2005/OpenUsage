@@ -11,6 +11,10 @@ const LAUNCHER_MARKER: &str = "X-OpenUsage-Launcher=1";
 const AUTOSTART_MARKER: &str = "X-OpenUsage-Autostart=1";
 const HOOK_BACKUP_FILE: &str = ".openusage-claude-hook-backup.json";
 const HOOK_RAW_BACKUP_FILE: &str = ".openusage-settings.raw.backup";
+const APP_DIR: &str = "app.openusage.desktop";
+const INSTANCE_LOCK: &str = "instance.lock";
+const INSTANCE_SOCKET: &str = "control.sock";
+const MAX_DESKTOP_ENTRY_BYTES: usize = 64 * 1024;
 const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 const HELP: &str = "Remove OpenUsage integrations without deleting local usage data.
 
@@ -258,19 +262,62 @@ fn plan_hook_restore(
 }
 
 fn remove_if_marked(path: &Path, marker: &str) -> bool {
-    let Ok(meta) = fs::symlink_metadata(path) else {
+    let Ok(Some(bytes)) = read_optional_regular_capped(path, MAX_DESKTOP_ENTRY_BYTES) else {
         return false;
     };
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return false;
-    }
-    let Ok(text) = fs::read_to_string(path) else {
+    let Ok(text) = std::str::from_utf8(&bytes) else {
         return false;
     };
     if !text.lines().any(|line| line == marker) {
         return false;
     }
     fs::remove_file(path).is_ok()
+}
+
+#[cfg(unix)]
+fn remove_stale_instance_socket(data_dir: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::FileTypeExt;
+    let app_dir = data_dir.join(APP_DIR);
+    let socket = app_dir.join(INSTANCE_SOCKET);
+    let meta = fs::symlink_metadata(&socket).ok()?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_socket() {
+        return None;
+    }
+    let lock_path = app_dir.join(INSTANCE_LOCK);
+    let _lock = match fs::symlink_metadata(&lock_path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return None,
+        Ok(lock_meta) => {
+            if lock_meta.file_type().is_symlink() || !lock_meta.is_file() {
+                return None;
+            }
+            let mut options = OpenOptions::new();
+            options.write(true);
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                // O_NOFOLLOW | O_NONBLOCK on Linux x86_64.
+                options.custom_flags(0o400000 | 0o4000);
+            }
+            #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                // O_NOFOLLOW | O_NONBLOCK on Linux aarch64.
+                options.custom_flags(0o100000 | 0o4000);
+            }
+            let file = options.open(&lock_path).ok()?;
+            match file.try_lock() {
+                Ok(()) => Some(file),
+                Err(_) => return None,
+            }
+        }
+    };
+    let current = fs::symlink_metadata(&socket).ok()?;
+    if current.file_type().is_symlink() || !current.file_type().is_socket() {
+        return None;
+    }
+    fs::remove_file(&socket).ok()?;
+    Some(socket)
 }
 
 fn undo_claude_hook(home: &Path) -> Result<bool, ()> {
@@ -378,6 +425,10 @@ fn remove_with_dirs(
         let launcher = dir.join("applications").join(LAUNCHER_ENTRY);
         if remove_if_marked(&launcher, LAUNCHER_MARKER) {
             removed.push(launcher.to_string_lossy().into_owned());
+        }
+        #[cfg(unix)]
+        if let Some(socket) = remove_stale_instance_socket(dir) {
+            removed.push(socket.to_string_lossy().into_owned());
         }
     }
     if let Some(dir) = config_dir {

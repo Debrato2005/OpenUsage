@@ -113,6 +113,7 @@ pub enum CommandError {
     WorkspaceLocked,
     BackupUnavailable,
     ExportUnavailable,
+    ExportFileExists,
     ExportTooLarge,
     ExportUnsafeText,
     StaleSharePreview,
@@ -495,15 +496,22 @@ impl Workspace {
                 .set_time_zone(value)
                 .map_err(|_| CommandError::StorageUnavailable)?;
             // Record explicit user override so future system zone changes do not overwrite it (OU-LOG-010).
+            self.restore_preview.clear();
             let marker = self.directory.join(TIME_ZONE_CHOICE_FILE);
-            if !marker.exists() {
-                if let Ok(mut file) = secure_open(&marker, true, true) {
-                    let _ = file.write_all(b"fixed\n").and_then(|()| file.sync_all());
-                } else {
-                    let _ = std::fs::write(&marker, b"fixed\n");
+            match fs::symlink_metadata(&marker) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    let mut file = secure_open(&marker, true, true)?;
+                    file.write_all(b"fixed\n")
+                        .and_then(|()| file.sync_all())
+                        .map_err(|_| CommandError::StorageUnavailable)?;
+                }
+                Err(_) => return Err(CommandError::StorageUnavailable),
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.is_file() {
+                        return Err(CommandError::StorageUnavailable);
+                    }
                 }
             }
-            self.restore_preview.clear();
         }
         storage
             .time_zone()
@@ -581,6 +589,30 @@ impl Workspace {
             .ok_or(CommandError::WorkspaceLocked)?
             .readings_export(profile_ids, include_identifiers)
             .map_err(export_error)
+    }
+
+    pub fn local_usage_export(
+        &mut self,
+        filter: &openusage_storage::LocalUsageExportFilter,
+    ) -> Result<openusage_storage::LocalUsageExport, CommandError> {
+        self.storage
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .local_usage_export(filter)
+            .map_err(|error| match error {
+                openusage_storage::ExportError::InvalidSelection => CommandError::InvalidArguments,
+                other => export_error(other),
+            })
+    }
+
+    pub fn mcp_profile_active(&self, profile_id: &str) -> Result<bool, CommandError> {
+        let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
+        let profiles = storage
+            .list_profiles()
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        Ok(profiles
+            .iter()
+            .any(|profile| !profile.archived && profile.id == profile_id))
     }
 
     pub fn write_application_export(
@@ -833,6 +865,9 @@ impl Workspace {
         self.revoke_all_monitoring(MonitoringIssue::SourceChanged);
         self.provider.quiesce()?;
         self.activity_reviews.clear();
+        // Clear MCP grants before swapping databases so a running MCP client cannot read restored
+        // accounts under stale grants and a failed restore leaves MCP disabled (OU-DATA-027, OU-PORT-002).
+        crate::mcp_settings::clear_grants(&self.directory)?;
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
         let applied = restore::apply(storage, &self.directory, prepared)?;
         // Restored descriptive connection states never restore runtime monitoring permission.

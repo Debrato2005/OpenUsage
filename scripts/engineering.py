@@ -196,12 +196,15 @@ def plan(paths, renderer_tests=(), milestone=False):
     if any(p.startswith('website/leaderboard/') and not p.endswith('.md') for p in paths):
         commands.append({'id': 'leaderboard_tests', 'argv': ['bun', 'run', 'test:leaderboard']})
         gates.append('Leaderboard tests use a local D1 stand-in; hosted D1 and deployment remain separate')
-    if any(p.startswith('website/private-sync/') and not p.endswith('.md') for p in paths):
+    private_sync = any(p.startswith('website/private-sync/') and not p.endswith('.md') for p in paths)
+    web_app = private_sync or any(p.startswith('apps/web/') and not p.endswith('.md') for p in paths)
+    if web_app:
+        commands.append({'id': 'web_build', 'argv': ['bun', 'run', 'build:web']})
+    if private_sync:
         commands.append({'id': 'web_service_tests', 'argv': ['node', '--test', 'website/private-sync/test/*.test.mjs']})
         gates.append('Private sync tests use local SQLite; hosted Durable Objects and deployment remain separate')
-    if any(p.startswith(('apps/web/', 'website/private-sync/')) and not p.endswith('.md') for p in paths):
-        commands += [{'id': 'web_build', 'argv': ['bun', 'run', 'build:web']},
-                     {'id': 'web_browser', 'argv': ['bun', 'run', 'test:web']}]
+    if web_app:
+        commands.append({'id': 'web_browser', 'argv': ['bun', 'run', 'test:web']})
     shared_renderer = any(p in ('package.json', 'bun.lock', 'bunfig.toml', 'playwright.config.ts', 'tsconfig.json') for p in paths)
     renderer = shared_renderer or any(p.startswith(('desktop/src/', 'tests/renderer/', 'tests/contract/')) for p in paths)
     selected = set(renderer_tests)
@@ -566,7 +569,7 @@ def main():
                     for name in json.loads(config)['bundle']['externalBin']:
                         binary = tauri / (name + '-x86_64-unknown-linux-gnu')
                         if not binary.is_file() or binary.is_symlink():
-                            raise ValueError('Run bun run prepare:ccusage and bun run prepare:companion before building')
+                            raise ValueError('Run bun run prepare:ccusage before building')
                     env['TAURI_CONFIG'] = config
                 command = ['cargo', 'build' if args.release else 'run', '--locked', '-p', 'openusage-desktop']
                 if args.release:

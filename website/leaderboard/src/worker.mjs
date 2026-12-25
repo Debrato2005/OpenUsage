@@ -93,7 +93,7 @@ async function join(request, env, deps, now) {
   const hash = await sha256(token);
   // Resolve the GitHub identity, capacity, and token write in one transaction.
   const results = await env.DB.batch([
-    env.DB.prepare('INSERT INTO users (github_id, login, created_at, listed, idle_since) VALUES (?1, ?2, ?3, ?4, ?3) ON CONFLICT (github_id) DO UPDATE SET login = excluded.login')
+    env.DB.prepare('INSERT INTO users (github_id, login, created_at, listed, idle_since) VALUES (?1, ?2, ?3, ?4, ?3) ON CONFLICT (github_id) DO UPDATE SET login = excluded.login WHERE login != excluded.login')
       .bind(account.id, account.login, now.toISOString(), Number(listed)),
     env.DB.prepare(
       `INSERT INTO devices (user_id, device_id, token_hash, created_at) SELECT u.id, ?2, ?3, ?4 FROM users u
@@ -103,6 +103,9 @@ async function join(request, env, deps, now) {
     ).bind(account.id, input.deviceId, hash, now.toISOString(), MAX_DEVICES),
   ]);
   batchRows(results, 2);
+  if (results[0].meta?.changes === 1) {
+    await env.DB.prepare('UPDATE board_meta SET version = version + 1 WHERE id = 1').run();
+  }
   if (!changedOne(results[1])) refuse(409, 'too_many_devices');
   return json(200, { token, login: account.login });
 }
@@ -122,7 +125,13 @@ async function sync(request, env, now) {
      FROM devices d WHERE d.token_hash = ?1 AND d.device_id = ?2
      ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
        cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens, total_tokens = excluded.total_tokens,
-       estimated_value_micros = excluded.estimated_value_micros`,
+       estimated_value_micros = excluded.estimated_value_micros
+     WHERE input_tokens IS NOT excluded.input_tokens
+        OR output_tokens IS NOT excluded.output_tokens
+        OR cache_read_tokens IS NOT excluded.cache_read_tokens
+        OR cache_write_tokens IS NOT excluded.cache_write_tokens
+        OR total_tokens IS NOT excluded.total_tokens
+        OR estimated_value_micros IS NOT excluded.estimated_value_micros`,
   ).bind(hash, deviceId, row.date, row.tool, row.model, row.inputTokens ?? null, row.outputTokens ?? null, row.cacheReadTokens ?? null, row.cacheWriteTokens ?? null, row.totalTokens, row.estimatedValueMicros));
   const dates = [...new Set(input.rows.map(row => row.date))];
   for (const date of dates) {
@@ -132,6 +141,7 @@ async function sync(request, env, now) {
        ON CONFLICT (user_id, date) DO NOTHING`,
     ).bind(hash, date, DAY_CEILING));
   }
+  const dataMutationCount = mutations.length;
   // Record service time only in the final batch once auth and all prior chunks succeed; never use client dates.
   const uploadedAt = now.toISOString();
   mutations.push(env.DB.prepare(
@@ -140,9 +150,19 @@ async function sync(request, env, now) {
        AND (last_upload_at IS NULL OR last_upload_at < ?3)`,
   ).bind(hash, deviceId, uploadedAt));
   const chunkSize = MAX_BATCH_STATEMENTS - 1;
+  let dataChanged = false;
   for (let offset = 0; offset < mutations.length; offset += chunkSize) {
-    const statements = [authCheck(), ...mutations.slice(offset, offset + chunkSize)];
-    if (batchRows(await env.DB.batch(statements), statements.length).length !== 1) refuse(401, 'not_joined');
+    const slice = mutations.slice(offset, offset + chunkSize);
+    const statements = [authCheck(), ...slice];
+    const results = await env.DB.batch(statements);
+    if (batchRows(results, statements.length).length !== 1) refuse(401, 'not_joined');
+    const dataEnd = Math.min(slice.length, Math.max(0, dataMutationCount - offset));
+    for (let i = 0; i < dataEnd; i++) {
+      if ((results[i + 1]?.meta?.changes ?? 0) > 0) dataChanged = true;
+    }
+  }
+  if (dataChanged) {
+    await env.DB.prepare('UPDATE board_meta SET version = version + 1 WHERE id = 1').run();
   }
   return json(200, { accepted: input.rows.length });
 }
@@ -154,9 +174,10 @@ async function leave(request, env) {
     env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1').bind(hash),
     env.DB.prepare('DELETE FROM users WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?1)').bind(hash),
     ...settleLeagues(env.DB),
+    env.DB.prepare('UPDATE board_meta SET version = version + 1 WHERE id = 1'),
   ]);
   // Foreign-key cascades remove devices, days, flags and league memberships in the same transaction.
-  if (batchRows(results, 4).length !== 1) refuse(401, 'not_joined');
+  if (batchRows(results, 5).length !== 1) refuse(401, 'not_joined');
   return json(200, { left: true });
 }
 
@@ -173,8 +194,9 @@ async function leaveGitHub(request, env, deps, now) {
       WHERE u.github_id = ?1 AND d.token_hash = ?2) AS local_token_revoked`).bind(account.id, hash),
     env.DB.prepare('DELETE FROM users WHERE github_id = ?1').bind(account.id),
     ...settleLeagues(env.DB),
+    env.DB.prepare('UPDATE board_meta SET version = version + 1 WHERE id = 1'),
   ]);
-  const rows = batchRows(results, 4);
+  const rows = batchRows(results, 5);
   if (rows.length !== 1 || ![0, 1].includes(rows[0].local_token_revoked)) refuse(500, 'unavailable');
   return json(200, { left: true, login: account.login, localTokenRevoked: hash === null ? null : rows[0].local_token_revoked === 1 });
 }
@@ -229,15 +251,6 @@ const EDGES = (() => {
 })();
 const EDGE_ROWS = EDGES.slice(0, -1).map((low, index) => `(${low}, ${EDGES[index + 1]})`).join(', ');
 
-/** Counts all eligible participants for the ranked metric. It gives no login and no person total. A missing estimate is not counted. */
-function fieldQuery(metric) {
-  const column = metric === 'value' ? 'value' : 'tokens';
-  return `${rankingQuery(metric)}, edges (low, high) AS (VALUES ${EDGE_ROWS})
-    SELECT CAST(e.low AS TEXT) AS low, CAST(e.high AS TEXT) AS high, CAST(count(*) AS TEXT) AS count,
-      CAST((SELECT count(*) FROM ranked WHERE ${column} IS NOT NULL) AS TEXT) AS counted
-    FROM ranked r JOIN edges e ON r.${column} >= e.low AND r.${column} < e.high GROUP BY e.low ORDER BY e.low`;
-}
-
 /** The run from the first to the last non-empty bin. Empty bins between them stay in the run with a zero count. */
 function fieldBins(rows) {
   if (!Array.isArray(rows)) refuse(500, 'unavailable');
@@ -260,15 +273,27 @@ function fieldBins(rows) {
   return bins;
 }
 
-/** The public board and the field come from one database snapshot. */
+/** The public board and the field come from one database snapshot and one rankingQuery evaluation. */
 export async function standings(db, period, metric, now) {
-  const bind = [sinceDay(period, now), day(now)];
-  const results = await db.batch([
-    db.prepare(`${rankingQuery(metric)} SELECT ${RANK_COLUMNS} FROM ranked ORDER BY ranked.rank LIMIT ?3`).bind(...bind, RANK_LIMIT),
-    db.prepare(fieldQuery(metric)).bind(...bind),
-  ]);
-  if (!Array.isArray(results) || results.length !== 2 || results.some(result => result?.success !== true || !Array.isArray(result.results))) refuse(500, 'unavailable');
-  return { entries: results[0].results.map(rankEntry), field: fieldBins(results[1].results) };
+  const column = metric === 'value' ? 'value' : 'tokens';
+  const bind = [sinceDay(period, now), day(now), RANK_LIMIT];
+  const { results, success } = await db.prepare(
+    `${rankingQuery(metric)}, edges (low, high) AS (VALUES ${EDGE_ROWS}),
+     top_entries AS (SELECT ${RANK_COLUMNS} FROM ranked ORDER BY ranked.rank LIMIT ?3),
+     bins AS (
+       SELECT CAST(e.low AS TEXT) AS low, CAST(e.high AS TEXT) AS high, CAST(count(*) AS TEXT) AS count,
+         CAST((SELECT count(*) FROM ranked WHERE ${column} IS NOT NULL) AS TEXT) AS counted
+       FROM ranked r JOIN edges e ON r.${column} >= e.low AND r.${column} < e.high
+       GROUP BY e.low ORDER BY e.low
+     )
+     SELECT 'entry' AS kind, rank, login, tokens, value, active_days, last_active, NULL AS low, NULL AS high, NULL AS count, NULL AS counted FROM top_entries
+     UNION ALL
+     SELECT 'bin' AS kind, NULL, NULL, NULL, NULL, NULL, NULL, low, high, count, counted FROM bins`,
+  ).bind(...bind).all();
+  if (success !== true || !Array.isArray(results)) refuse(500, 'unavailable');
+  const entries = results.filter(row => row.kind === 'entry').map(rankEntry);
+  const binRows = results.filter(row => row.kind === 'bin');
+  return { entries, field: fieldBins(binRows) };
 }
 
 /** Ranks over 7 days, 30 days or all time, by tokens or estimated value (OU-BOARD-008). */
@@ -281,17 +306,29 @@ async function ownRank(request, env, period, metric, now) {
   const hash = await tokenHash(request);
   const joined = await env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1').bind(hash).first();
   if (!joined) refuse(401, 'not_joined');
-  const bind = [sinceDay(period, now), day(now)];
-  // The own rank and the field share one database snapshot.
-  const results = await env.DB.batch([
-    env.DB.prepare(`${rankingQuery(metric)}
-    SELECT CAST((SELECT count(*) FROM ranked) AS TEXT) AS participants, ${RANK_COLUMNS}
-    FROM devices a LEFT JOIN ranked r ON r.user_id = a.user_id WHERE a.token_hash = ?3`).bind(...bind, hash),
-    env.DB.prepare(fieldQuery(metric)).bind(...bind),
-  ]);
-  const found = batchRows(results, 2)[0];
+  const column = metric === 'value' ? 'value' : 'tokens';
+  const bind = [sinceDay(period, now), day(now), hash];
+  // The own rank and the field share one database snapshot and one rankingQuery evaluation.
+  const { results, success } = await env.DB.prepare(
+    `${rankingQuery(metric)}, edges (low, high) AS (VALUES ${EDGE_ROWS}),
+     own AS (
+       SELECT CAST((SELECT count(*) FROM ranked) AS TEXT) AS participants, ${RANK_COLUMNS}
+       FROM devices a LEFT JOIN ranked r ON r.user_id = a.user_id WHERE a.token_hash = ?3
+     ),
+     bins AS (
+       SELECT CAST(e.low AS TEXT) AS low, CAST(e.high AS TEXT) AS high, CAST(count(*) AS TEXT) AS count,
+         CAST((SELECT count(*) FROM ranked WHERE ${column} IS NOT NULL) AS TEXT) AS counted
+       FROM ranked r JOIN edges e ON r.${column} >= e.low AND r.${column} < e.high
+       GROUP BY e.low ORDER BY e.low
+     )
+     SELECT 'own' AS kind, participants, rank, login, tokens, value, active_days, last_active, NULL AS low, NULL AS high, NULL AS count, NULL AS counted FROM own
+     UNION ALL
+     SELECT 'bin' AS kind, NULL, NULL, NULL, NULL, NULL, NULL, NULL, low, high, count, counted FROM bins`,
+  ).bind(...bind).all();
+  if (success !== true || !Array.isArray(results)) refuse(500, 'unavailable');
+  const found = results.find(row => row.kind === 'own');
   if (!found) refuse(401, 'not_joined');
-  const field = fieldBins(results[1].results);
+  const field = fieldBins(results.filter(row => row.kind === 'bin'));
   return json(200, { title: TITLE, period, metric, snapshotAt: now.toISOString(), totalParticipants: exactNumber(found.participants), entry: found.rank === null ? null : rankEntry(found), field });
 }
 
@@ -322,10 +359,14 @@ async function setListing(request, env) {
   await device(hash, env.DB);
   const input = await body(request);
   if (!exactKeys(input, ['listed']) || typeof input.listed !== 'boolean') refuse(400, 'invalid_request');
-  const result = await env.DB.prepare(
-    'UPDATE users SET listed = ?1 WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?2)',
-  ).bind(Number(input.listed), hash).run();
-  if (!changedOne(result)) refuse(401, 'not_joined');
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE users SET listed = ?1 WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?2)',
+    ).bind(Number(input.listed), hash),
+    env.DB.prepare('UPDATE board_meta SET version = version + 1 WHERE id = 1'),
+  ]);
+  if (!Array.isArray(results) || results.length !== 2 || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
+  if (!changedOne(results[0])) refuse(401, 'not_joined');
   return json(200, { listed: input.listed });
 }
 
@@ -366,7 +407,10 @@ export const WEATHER_MIN_PEOPLE = 25;
 export const WEATHER_MIN_ANSWER = 5;
 const WEATHER_VOTES_PER_HOUR = 12;
 const MAX_VOTES = 16;
-const PROVIDERS = ['codex', 'claude', 'gemini'];
+const PROVIDERS = [
+  'codex', 'claude', 'gemini', 'antigravity', 'github-copilot', 'kiro',
+  'openrouter', 'glm', 'deepseek', 'kimi', 'minimax', 'cline',
+];
 const PLAN = /^[a-z0-9][a-z0-9 ._+-]{0,31}$/;
 /** A share this many points above the usual share for the same hour of the week is unusual. */
 const UNUSUAL_POINTS = 20;
@@ -462,7 +506,36 @@ export async function fetchGitHubUser(token) {
   return { id: user.id, login: user.login };
 }
 
-export async function handle(request, env, deps = { fetchGitHubUser }, now = new Date()) {
+async function cachedLeaderboard(request, env, period, metric, now, ctx) {
+  const cache = globalThis.caches?.default;
+  if (!cache) {
+    const { entries, field } = await standings(env.DB, period, metric, now);
+    return json(200, { title: TITLE, period, metric, entries, field }, PUBLIC_CACHE);
+  }
+  const meta = await env.DB.prepare('SELECT version FROM board_meta WHERE id = 1').first();
+  const version = meta?.version ?? 1;
+  const cacheKey = new Request(
+    new URL(`/__cache/v1/leaderboard?v=${version}&day=${day(now)}&period=${period}&metric=${metric}`, request.url),
+  );
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    return new Response(await cached.arrayBuffer(), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+        'cache-control': PUBLIC_CACHE,
+      },
+    });
+  }
+  const { entries, field } = await standings(env.DB, period, metric, now);
+  const response = json(200, { title: TITLE, period, metric, entries, field }, PUBLIC_CACHE);
+  const stored = cache.put(cacheKey, response.clone());
+  if (ctx?.waitUntil) ctx.waitUntil(stored);
+  return response;
+}
+
+export async function handle(request, env, deps = { fetchGitHubUser }, now = new Date(), ctx = null) {
   try {
     const { pathname, searchParams } = new URL(request.url);
     const route = `${request.method} ${pathname}`;
@@ -481,15 +554,21 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
     if (route === 'GET /v1/weather') return await weatherRead(env, searchParams, now);
     if (route === 'GET /leaderboard.css' || route === 'GET /u/profile.css') {
       const css = pathname === '/leaderboard.css' ? STANDINGS_CSS : PROFILE_CSS;
-      return new Response(css, { headers: { 'content-type': 'text/css; charset=utf-8', 'x-content-type-options': 'nosniff' } });
+      return new Response(css, {
+        headers: {
+          'content-type': 'text/css; charset=utf-8',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'public, max-age=3600',
+        },
+      });
     }
     const profile = /^\/u\/([^/]+)$/.exec(pathname)?.[1];
     if (request.method === 'GET' && profile && LOGIN.test(profile)) return await readProfile(env, profile, now);
     if (route === 'GET /v1/leaderboard' || route === 'GET /v1/me/rank' || route === 'GET /' || route === 'GET /leaderboard') {
       const { period, metric } = rankSelectors(searchParams);
       if (route === 'GET /v1/me/rank') return await ownRank(request, env, period, metric, now);
-      const { entries, field } = await standings(env.DB, period, metric, now);
-      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries, field }, PUBLIC_CACHE);
+      if (route === 'GET /v1/leaderboard') return await cachedLeaderboard(request, env, period, metric, now, ctx);
+      const { entries } = await standings(env.DB, period, metric, now);
       return standingsPage(TITLE, entries, period, metric);
     }
     return json(404, { error: 'not_found' });
@@ -523,18 +602,21 @@ export async function deleteIdleAccounts(db, now) {
     ...settleLeagues(db),
   ]);
   if (!Array.isArray(results) || results.length !== 4 || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
+  if ((results[1]?.meta?.changes ?? 0) > 0) {
+    await db.prepare('UPDATE board_meta SET version = version + 1 WHERE id = 1').run();
+  }
 }
 
 /** Fold complete months older than PROFILE_DAYS into monthly_days, then drop raw rows and old flags. */
 export async function foldMonthlyDays(db, now) {
-  const cutoffMonth = firstDay(PROFILE_DAYS + 1, now).slice(0, 7);
+  const cutoffDate = `${firstDay(PROFILE_DAYS + 1, now).slice(0, 7)}-01`;
   const results = await db.batch([
     db.prepare(`INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active)
       SELECT d.user_id, substr(d.date, 1, 7) AS month, sum(d.total_tokens),
         CASE WHEN count(d.estimated_value_micros) = count(*) THEN sum(d.estimated_value_micros) ELSE NULL END,
         count(*), count(d.estimated_value_micros), count(DISTINCT d.date), max(d.date)
-      FROM days d
-      WHERE substr(d.date, 1, 7) < ?1
+      FROM days d INDEXED BY days_by_date
+      WHERE d.date < ?1
         AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
       GROUP BY d.user_id, substr(d.date, 1, 7)
       ON CONFLICT (user_id, month) DO UPDATE SET
@@ -543,21 +625,23 @@ export async function foldMonthlyDays(db, now) {
         row_count = excluded.row_count,
         valued_count = excluded.valued_count,
         active_days = excluded.active_days,
-        last_active = excluded.last_active`).bind(cutoffMonth),
-    db.prepare('DELETE FROM days WHERE substr(date, 1, 7) < ?1').bind(cutoffMonth),
-    db.prepare('DELETE FROM flags WHERE substr(date, 1, 7) < ?1').bind(cutoffMonth),
+        last_active = excluded.last_active`).bind(cutoffDate),
+    db.prepare('DELETE FROM days WHERE date < ?1').bind(cutoffDate),
+    db.prepare('DELETE FROM flags WHERE date < ?1').bind(cutoffDate),
   ]);
   if (!Array.isArray(results) || results.length !== 3 || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
 }
 
 export default {
-  fetch: (request, env) => handle(request, env),
+  fetch: (request, env, ctx) => handle(request, env, undefined, undefined, ctx),
   async scheduled(controller, env) {
     const now = new Date(controller.scheduledTime);
     await pruneLimits(env.DB, now);
     await pruneLeagues(env.DB, now);
     await foldWeather(env.DB, now);
-    await deleteIdleAccounts(env.DB, now);
-    await foldMonthlyDays(env.DB, now);
+    if (now.getUTCHours() === 0) {
+      await deleteIdleAccounts(env.DB, now);
+      await foldMonthlyDays(env.DB, now);
+    }
   },
 };

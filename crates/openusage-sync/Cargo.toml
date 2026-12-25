@@ -17,3 +17,7 @@ zeroize = "=1.9.1"
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+
+[features]
+default = []
+native-test = []

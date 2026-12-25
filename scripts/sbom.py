@@ -2,8 +2,9 @@
 """Write the CycloneDX 1.5 SBOM of a Linux release (OU-SEC-016, part of OU-DIST-005).
 
 It lists the Rust crates of the CLI and the desktop app for one target, the production
-npm packages that Vite bundles into the renderer, and the pinned `ccusage` and Codex
-binaries. A crate that only runs at build time gets the scope `excluded`. The output is
+npm packages that Vite bundles into the renderer, and the pinned `ccusage` binary.
+(`openusage-background` is part of OpenUsage itself, and Codex is downloaded at first
+sign-in instead of bundled.) A crate that only runs at build time gets the scope `excluded`. The output is
 deterministic: the time comes from SOURCE_DATE_EPOCH or the HEAD commit, and the serial
 number comes from the components. It reads only lockfiles, the local Cargo cache and
 `node_modules`, and downloads nothing.
@@ -28,7 +29,6 @@ PACKAGES = ("openusage-desktop", "openusage-cli")
 LINKED_BUILD_SOURCES = {"openssl-src"}
 PINS = {
     "ccusage": ROOT / "packaging/ccusage-build.json",
-    "codex": ROOT / "crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json",
 }
 TREE_LINE = re.compile(r"^(?P<name>[A-Za-z0-9_-]+) v(?P<version>[^ |]+)(?P<marks>[^|]*)\|(?P<license>.*)$")
 
@@ -145,7 +145,6 @@ def npm_components(lock: dict, modules: Path) -> list[dict]:
 
 def binary_components(pins: dict[str, Path]) -> list[dict]:
     ccusage = json.loads(pins["ccusage"].read_text())
-    codex = json.loads(pins["codex"].read_text())
     upstream = ccusage["repository"].removeprefix("https://github.com/").removesuffix(".git")
     ccusage_ref = f"pkg:github/{upstream}@{ccusage['commit']}"
     return [
@@ -161,20 +160,6 @@ def binary_components(pins: dict[str, Path]) -> list[dict]:
             "pedigree": {"patches": [{"type": "unofficial", "diff": {"url": patch["path"]}}
                                      for patch in ccusage["patches"]]},
             "properties": [{"name": "openusage:installed-as", "value": "openusage-ccusage"}],
-        },
-        {
-            "type": "application",
-            "bom-ref": f"pkg:github/openai/codex@rust-v{codex['version']}",
-            "name": "codex",
-            "version": codex["version"],
-            "purl": f"pkg:github/openai/codex@rust-v{codex['version']}",
-            "scope": "required",
-            "hashes": [{"alg": "SHA-256", "content": codex["executableSha256"]}],
-            "licenses": [{"expression": "Apache-2.0"}],
-            "properties": [
-                {"name": "openusage:installed-as", "value": "openusage-codex"},
-                {"name": "openusage:note", "value": "The official binary. Its own dependencies are not listed here."},
-            ],
         },
     ]
 

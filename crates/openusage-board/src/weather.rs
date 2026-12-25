@@ -1,7 +1,20 @@
 //! Community Capacity Weather (WB-29, SC-041). A vote holds a group and a yes or no only.
 use serde::{Deserialize, Serialize};
 
-const PROVIDERS: [&str; 3] = ["codex", "claude", "gemini"];
+const PROVIDERS: [&str; 12] = [
+    "codex",
+    "claude",
+    "gemini",
+    "antigravity",
+    "github-copilot",
+    "kiro",
+    "openrouter",
+    "glm",
+    "deepseek",
+    "kimi",
+    "minimax",
+    "cline",
+];
 
 /// Provider, plan and window length. Plans are lower case, as the service groups them.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

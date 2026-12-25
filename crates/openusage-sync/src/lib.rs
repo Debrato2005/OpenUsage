@@ -12,7 +12,9 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use transport::{Payload, client_builder, parse_origin, secret_json};
-pub use wire::{BrowserInfo, DesktopInfo, DesktopState, RefreshClaim, SnapshotReceipt};
+pub use wire::{
+    BrowserInfo, DesktopInfo, DesktopState, PartReceipt, RefreshClaim, SnapshotReceipt,
+};
 use wire::{DesktopList, EnrollmentReply, LinkReply, ServiceToken, github_token, valid_id};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,6 +32,7 @@ pub enum Error {
     TooManyDesktops,
     WrongEpoch,
     RevisionConflict,
+    MultipartUnsupported,
     ServiceUnavailable,
     Refused,
 }
@@ -50,6 +53,9 @@ impl fmt::Display for Error {
             Self::TooManyDesktops => "The account reached the desktop limit.",
             Self::WrongEpoch => "This desktop needs a new sync key.",
             Self::RevisionConflict => "The service has a conflicting snapshot revision.",
+            Self::MultipartUnsupported => {
+                "The private sync service does not support multipart snapshots."
+            }
             Self::ServiceUnavailable => "The private sync service is unavailable.",
             Self::Refused => "The service refused the request.",
         })
@@ -119,6 +125,18 @@ impl BrowserLink {
     }
 }
 
+fn is_mode_0700(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o7777 == 0o700
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
 /// The app must run these blocking calls on an owned background worker.
 pub struct PrivateSyncClient {
     origin: Url,
@@ -127,10 +145,64 @@ pub struct PrivateSyncClient {
 
 impl PrivateSyncClient {
     pub fn from_build_config() -> Result<Option<Self>, Error> {
+        if let Some(client) = Self::native_fixture_from_env()? {
+            return Ok(Some(client));
+        }
         option_env!("OPENUSAGE_WEB_ORIGIN")
             .filter(|origin| !origin.is_empty())
             .map(Self::configured)
             .transpose()
+    }
+
+    fn native_fixture_from_env() -> Result<Option<Self>, Error> {
+        if !cfg!(all(feature = "native-test", target_os = "linux")) {
+            return Ok(None);
+        }
+        let Some(origin) = std::env::var_os("OPENUSAGE_NATIVE_WEB_ORIGIN") else {
+            return Ok(None);
+        };
+        let text = origin.to_str().ok_or(Error::InvalidOrigin)?;
+        let url = parse_origin(text)?;
+        let is_loopback = matches!(
+            url.host_str(),
+            Some("127.0.0.1") | Some("[::1]") | Some("localhost")
+        );
+        if !is_loopback {
+            return Err(Error::InvalidOrigin);
+        }
+        let root = std::env::var_os("OPENUSAGE_PRIVATE_KEYRING_FIXTURE")
+            .map(std::path::PathBuf::from)
+            .ok_or(Error::InvalidOrigin)?;
+        let root_meta = std::fs::symlink_metadata(&root).map_err(|_| Error::InvalidOrigin)?;
+        if !root.is_absolute()
+            || root.canonicalize().map_err(|_| Error::InvalidOrigin)? != root
+            || !root_meta.is_dir()
+            || !is_mode_0700(&root_meta)
+        {
+            return Err(Error::InvalidOrigin);
+        }
+        let certificate_path = root.join("board-ca.pem");
+        if certificate_path
+            .canonicalize()
+            .map_err(|_| Error::InvalidOrigin)?
+            != certificate_path
+            || !std::fs::symlink_metadata(&certificate_path)
+                .map_err(|_| Error::InvalidOrigin)?
+                .is_file()
+        {
+            return Err(Error::InvalidOrigin);
+        }
+        let certificate = std::fs::read(certificate_path).map_err(|_| Error::InvalidOrigin)?;
+        let cert =
+            reqwest::tls::Certificate::from_pem(&certificate).map_err(|_| Error::InvalidOrigin)?;
+        let client = transport::client_builder()
+            .add_root_certificate(cert)
+            .build()
+            .map_err(|_| Error::Transport)?;
+        Ok(Some(Self {
+            origin: url,
+            client,
+        }))
     }
 
     fn configured(origin: &str) -> Result<Self, Error> {
@@ -138,6 +210,10 @@ impl PrivateSyncClient {
             origin: parse_origin(origin)?,
             client: client_builder().build().map_err(|_| Error::Transport)?,
         })
+    }
+
+    pub fn origin(&self) -> &str {
+        self.origin.as_str()
     }
 
     pub fn enroll(&self, token: Zeroizing<String>) -> Result<Enrollment, Error> {
@@ -263,6 +339,53 @@ impl PrivateSyncClient {
             return Err(Error::UnexpectedResponse);
         }
         Ok(receipt)
+    }
+
+    /// Uploads one part of a v2 multipart snapshot (SRS §17). Accepts 200 or 202 and maps 404 to
+    /// `Error::MultipartUnsupported` so callers never silently fall back to shortened v1.
+    pub fn upload_part(
+        &self,
+        credential: &DesktopCredential,
+        revision: u64,
+        part_index: u16,
+        part_count: u16,
+        bytes: &[u8],
+    ) -> Result<PartReceipt, Error> {
+        if revision == 0 || !(2..=16).contains(&part_count) || part_index >= part_count {
+            return Err(Error::InvalidRequest);
+        }
+        let response = self.send(
+            Method::PUT,
+            &format!(
+                "api/desktops/{}/snapshot/parts/{part_index}",
+                credential.device_id
+            ),
+            Some(credential),
+            Some(Payload::Packet(bytes)),
+            false,
+        )?;
+        match response.status() {
+            StatusCode::OK | StatusCode::ACCEPTED => {
+                let receipt: PartReceipt = transport::parse_json(response)?;
+                if receipt.revision.get() != revision
+                    || receipt.part_index != part_index
+                    || receipt.part_count != part_count
+                {
+                    return Err(Error::UnexpectedResponse);
+                }
+                Ok(receipt)
+            }
+            StatusCode::NOT_FOUND => Err(Error::MultipartUnsupported),
+            _ => Err(transport::refusal(response)),
+        }
+    }
+
+    /// Aborts any staged multipart upload for this desktop without touching committed state.
+    pub fn abort_multipart(&self, credential: &DesktopCredential) -> Result<(), Error> {
+        self.delete(
+            credential,
+            &format!("api/desktops/{}/snapshot/parts", credential.device_id),
+        )
     }
 
     /// Takes a pending website refresh request (OU-SYNC-017). A request is returned once.

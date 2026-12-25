@@ -1,4 +1,17 @@
-import { MAX_PACKET_BYTES, SnapshotStore, validClientId } from './snapshots.mjs';
+import {
+  MAX_PACKET_BYTES,
+  MAX_PARTS,
+  SnapshotStore,
+  isSchemaCurrent,
+  validClientId,
+  validHash,
+} from './snapshots.mjs';
+
+const WEATHER_PROVIDERS = [
+  'codex', 'claude', 'gemini', 'antigravity', 'github-copilot', 'kiro',
+  'openrouter', 'glm', 'deepseek', 'kimi', 'minimax', 'cline',
+];
+const WEATHER_PLAN = /^[a-z0-9][a-z0-9 ._+-]{0,31}$/;
 
 const BROWSER_COOKIE = '__Host-ou_browser';
 const TOKEN = /^ou1\.([1-9][0-9]{0,15})\.[A-Za-z0-9_-]{43}$/;
@@ -231,8 +244,18 @@ async function desktopRoute(request, env, id, suffix, now) {
     return json(200, openBrowsers === undefined ? { keyEpoch, browsers } : { keyEpoch, browsers, openBrowsers });
   }
   if (request.method === 'GET' && suffix === '/snapshot') {
-    const { packet } = result(await withCredential(request, env, browserToken, 'browserSnapshot', [id]), 'saved');
-    return new Response(packet, { headers: { ...RESPONSE_HEADERS, 'content-type': 'application/octet-stream' } });
+    const snap = result(await withCredential(request, env, browserToken, 'browserSnapshot', [id]), 'saved');
+    if (snap.format === 2) {
+      return json(200, {
+        format: 2,
+        revision: snap.revision,
+        keyEpoch: snap.keyEpoch,
+        snapshotId: snap.snapshotId,
+        partCount: snap.partCount,
+        receivedAtMs: snap.receivedAtMs,
+      });
+    }
+    return new Response(snap.packet, { headers: { ...RESPONSE_HEADERS, 'content-type': 'application/octet-stream' } });
   }
   if (request.method === 'PUT' && suffix === '/snapshot') {
     if (!tokenAccount(desktopToken(request))) refuse(401, 'not_authorized');
@@ -241,6 +264,46 @@ async function desktopRoute(request, env, id, suffix, now) {
     const digest = await sha256Bytes(packet);
     const { revision, receivedAtMs } = result(await access('upload', [id, packet, now, digest]), 'stored', 'duplicate');
     return json(200, { revision, receivedAtMs });
+  }
+  const partPut = /^\/snapshot\/parts\/(0|[1-9][0-9]*)$/.exec(suffix);
+  if (request.method === 'PUT' && partPut) {
+    const partIndex = Number(partPut[1]);
+    if (!Number.isSafeInteger(partIndex) || partIndex < 0 || partIndex >= MAX_PARTS) refuse(400, 'invalid_snapshot');
+    result(await access('authorizeDesktop', [id]), 'authorized');
+    requireContentType(request, 'application/octet-stream');
+    const packet = await readBody(request.body, MAX_PACKET_BYTES, request.headers.get('content-length'));
+    const digest = await sha256Bytes(packet);
+    const out = result(
+      await access('uploadPart', [id, partIndex, packet, now, digest]),
+      'staged', 'staged_duplicate', 'committed',
+    );
+    if (out.status === 'staged' || out.status === 'staged_duplicate') {
+      return json(out.status === 'staged' ? 202 : 200, {
+        status: 'staged',
+        revision: out.revision,
+        partIndex: out.partIndex,
+        partCount: out.partCount,
+        receivedParts: out.receivedParts,
+      });
+    }
+    return json(200, {
+      status: 'committed',
+      revision: out.revision,
+      receivedAtMs: out.receivedAtMs,
+      partIndex: out.partIndex,
+      partCount: out.partCount,
+    });
+  }
+  if (request.method === 'DELETE' && suffix === '/snapshot/parts') {
+    result(await access('abortParts', [id]), 'aborted');
+    return empty();
+  }
+  const partGet = /^\/snapshot\/revisions\/([1-9][0-9]{0,19})\/parts\/(0|[1-9][0-9]*)$/.exec(suffix);
+  if (request.method === 'GET' && partGet) {
+    const partIndex = Number(partGet[2]);
+    if (!Number.isSafeInteger(partIndex) || partIndex < 0 || partIndex >= MAX_PARTS) refuse(404, 'not_found');
+    const { packet } = result(await withCredential(request, env, browserToken, 'browserSnapshotPart', [id, partGet[1], partIndex]), 'saved');
+    return new Response(packet, { headers: { ...RESPONSE_HEADERS, 'content-type': 'application/octet-stream' } });
   }
   if (request.method === 'POST' && suffix === '/refresh') {
     sameOrigin(request, env);
@@ -309,6 +372,43 @@ async function publicBoard(url, env, fetchUpstream) {
   });
   if (!upstream.ok || upstream.headers.get('content-type')?.split(';')[0] !== 'application/json') refuse(503, 'unavailable');
   const bytes = await readBody(upstream.body, MAX_BOARD_BYTES);
+  const cacheControl = upstream.headers.get('cache-control') ?? 'no-store';
+  return new Response(bytes, {
+    headers: {
+      'cache-control': cacheControl,
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+      'content-type': 'application/json',
+    },
+  });
+}
+
+async function publicWeather(url, env, fetchUpstream) {
+  const origin = URL.parse(env.BOARD_ORIGIN ?? '');
+  if (origin?.protocol !== 'https:' || origin.origin !== env.BOARD_ORIGIN) refuse(503, 'unavailable');
+  const { searchParams } = url;
+  const keys = [...searchParams.keys()];
+  if (keys.length !== 3 || new Set(keys).size !== 3) refuse(400, 'invalid_request');
+  const provider = searchParams.get('provider');
+  const plan = searchParams.get('plan');
+  const minutesRaw = searchParams.get('minutes');
+  if (
+    !WEATHER_PROVIDERS.includes(provider)
+    || typeof plan !== 'string' || !WEATHER_PLAN.test(plan)
+    || typeof minutesRaw !== 'string' || !/^\d{1,5}$/.test(minutesRaw)
+  ) {
+    refuse(400, 'invalid_request');
+  }
+  const minutes = Number(minutesRaw);
+  if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 44_640) refuse(400, 'invalid_request');
+  const target = new URL('/v1/weather', origin);
+  target.search = new URLSearchParams({ provider, plan, minutes: minutesRaw });
+  const send = env.BOARD ? (input, init) => env.BOARD.fetch(input, init) : fetchUpstream;
+  const upstream = await send(target, {
+    headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5_000),
+  });
+  if (!upstream.ok || upstream.headers.get('content-type')?.split(';')[0] !== 'application/json') refuse(503, 'unavailable');
+  const bytes = await readBody(upstream.body, MAX_BOARD_BYTES);
   return new Response(bytes, { headers: { ...RESPONSE_HEADERS, 'content-type': 'application/json' } });
 }
 
@@ -329,6 +429,10 @@ export async function handle(request, env, fetchUpstream = fetch, now = Date.now
     const { pathname, search, origin } = url;
     if (!pathname.startsWith('/api/')) return await staticAsset(request, url, env);
     if (request.method === 'GET' && pathname === '/api/public/leaderboard') return await publicBoard(url, env, fetchUpstream);
+    if (pathname === '/api/public/weather') {
+      if (request.method !== 'GET') refuse(405, 'method_not_allowed');
+      return await publicWeather(url, env, fetchUpstream);
+    }
     if (search) refuse(404, 'not_found');
     const configured = URL.parse(env.WEB_ORIGIN ?? '');
     if (configured?.protocol !== 'https:' || configured.origin !== env.WEB_ORIGIN || !env.PRIVATE_WORKSPACES) refuse(503, 'unavailable');
@@ -390,15 +494,20 @@ export class Workspace {
   #dispatch(operation, [hash, ...args]) {
     if (!this.#store) {
       const { storage } = this.#state;
-      const initialized = operation === 'register' || [...storage.sql.exec(
-        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
-      )].length > 0;
-      if (!initialized) return { response: NOT_AUTHORIZED, alarm: undefined };
-      const nowMs = operation === 'register' ? (args[1] ?? Date.now())
-        : operation === 'upload' ? args[2]
-        : operation === 'issueLink' ? args[3]
-        : Date.now();
-      this.#store = new SnapshotStore(storage, nowMs);
+      if (isSchemaCurrent(storage)) {
+        this.#store = new SnapshotStore(storage, Date.now(), true);
+      } else {
+        const initialized = operation === 'register' || [...storage.sql.exec(
+          "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
+        )].length > 0;
+        if (!initialized) return { response: NOT_AUTHORIZED, alarm: undefined };
+        const nowMs = operation === 'register' ? (args[1] ?? Date.now())
+          : operation === 'upload' ? args[2]
+          : operation === 'uploadPart' ? args[3]
+          : operation === 'issueLink' ? args[3]
+          : Date.now();
+        this.#store = new SnapshotStore(storage, nowMs, false);
+      }
     }
 
     const store = this.#store;
@@ -416,6 +525,9 @@ export class Workspace {
         }) : undefined;
         return done({ status: registered ? 'registered' : 'too_many_desktops' }, alarm);
       }
+      case 'authorizeDesktop': {
+        return done(store.authorizeDesktop(args[0], hash) ? { status: 'authorized' } : NOT_AUTHORIZED);
+      }
       case 'upload': {
         const receipt = store.acceptSnapshot(args[0], hash, args[1], args[2], args[3] ?? null);
         if (receipt.status === 'stored') this.#notify(args[0]);
@@ -423,6 +535,17 @@ export class Workspace {
           ? this.#scheduleAlarm()
           : undefined;
         return done(receipt, alarm);
+      }
+      case 'uploadPart': {
+        const receipt = store.acceptSnapshotPart(args[0], hash, args[1], args[2], args[3], args[4]);
+        if (receipt.status === 'committed' && !receipt.duplicate) this.#notify(args[0]);
+        const alarm = receipt.status === 'staged' || receipt.status === 'staged_duplicate' || receipt.status === 'committed'
+          ? this.#scheduleAlarm()
+          : undefined;
+        return done(receipt, alarm);
+      }
+      case 'abortParts': {
+        return done(store.abortSnapshotParts(args[0], hash));
       }
       case 'desktopState': {
         const state = loaded(store.desktopState(args[0], hash));
@@ -443,6 +566,7 @@ export class Workspace {
       case 'redeemLink': return done(store.redeemLink(hash, ...args));
       case 'browserState': return done(loaded(store.browserState(hash)));
       case 'browserSnapshot': return done(store.browserSnapshot(args[0], hash));
+      case 'browserSnapshotPart': return done(store.browserSnapshotPart(args[0], hash, args[1], args[2]));
       case 'revokeDesktop': return done(this.#revoked(store.revokeDesktop(args[0], hash)));
       case 'revokeBrowser': return done(this.#revoked(store.revokeBrowser(hash)));
       case 'revokeBrowserFromDesktop': return done(this.#revoked(store.revokeBrowserFromDesktop(args[0], hash, args[1])));
@@ -492,17 +616,18 @@ export class Workspace {
       return undefined;
     }
     if (!Array.isArray(sockets)) return undefined;
-    const open = new Set();
+    const hashes = new Set();
     for (const socket of sockets) {
       if (typeof socket?.readyState === 'number' && socket.readyState !== 1) continue;
       try {
-        const view = this.#store?.browserState(socket.deserializeAttachment());
-        if (view?.desktops.some(row => row.desktopId === desktopId)) open.add(view.browserId);
+        const hash = socket.deserializeAttachment();
+        if (validHash(hash)) hashes.add(hash);
       } catch {
         // Ignore sockets closing or unreadable during counting.
       }
     }
-    return open.size;
+    if (hashes.size === 0) return 0;
+    return this.#store?.openBrowserCount(desktopId, [...hashes]) ?? 0;
   }
 
   #notify(desktopId) {
@@ -529,14 +654,18 @@ export class Workspace {
     this.#alarmAt = undefined;
     this.#alarmPending = undefined;
     if (!this.#store) {
-      const initialized = [...this.#state.storage.sql.exec(
-        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
-      )].length > 0;
-      if (!initialized) {
-        await this.#state.storage.deleteAll();
-        return;
+      if (isSchemaCurrent(this.#state.storage)) {
+        this.#store = new SnapshotStore(this.#state.storage, now, true);
+      } else {
+        const initialized = [...this.#state.storage.sql.exec(
+          "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
+        )].length > 0;
+        if (!initialized) {
+          await this.#state.storage.deleteAll();
+          return;
+        }
+        this.#store = new SnapshotStore(this.#state.storage, now, false);
       }
-      this.#store = new SnapshotStore(this.#state.storage, now);
     }
     const empty = this.#store.prune(now);
     if (empty) {
