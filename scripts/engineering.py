@@ -38,8 +38,17 @@ SIGNALS = {'permission': r'permission denied|operation not permitted',
            'connection': r'connection refused|ENOTFOUND|EAI_AGAIN'}
 
 
+def tool_home(root):
+    # Git worktrees have no private tools, so they use the main checkout's pinned compiler and caches.
+    if (root / '.tools/rust').exists() or not (root / '.git').is_file():
+        return root
+    main = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()).parent
+    return main if (main / '.tools/rust').is_dir() else root
+
+
 def environment(root):
     env = os.environ.copy()
+    root = tool_home(root)
     if any(storage.linked(root / path) for path in ('.tools', '.tools/build-target', '.tools/cargo-home')):
         raise ValueError('Shared build directories must not be links')
     local = root / '.tools/rust/install/bin'
@@ -47,7 +56,9 @@ def environment(root):
         env['PATH'] = str(local) + os.pathsep + env.get('PATH', '')
     env.update(CARGO_TARGET_DIR=str(root / '.tools/build-target'),
                CARGO_HOME=str(root / '.tools/cargo-home'),
-               CARGO_INCREMENTAL='0', CARGO_BUILD_JOBS='1')
+               CARGO_INCREMENTAL='0')
+    # One compiler job can need over 1 GB, so the default stays far below the processor count.
+    env.setdefault('CARGO_BUILD_JOBS', str(min(4, os.cpu_count() or 1)))
     browsers = root / '.tools/playwright-runtime/browsers'
     if browsers.is_dir() and 'PLAYWRIGHT_BROWSERS_PATH' not in env:
         if storage.linked(browsers.parent) or storage.linked(browsers):
@@ -62,6 +73,35 @@ def git(root, *args):
     if result.returncode:
         raise ValueError('Git check failed; check the selected reference and repository')
     return result.stdout.decode('utf-8', errors='strict')
+
+
+def refresh_sources(root, main):
+    # Worktrees share one Cargo target, and Cargo compares file times only. New times make it rebuild
+    # this tree. An unchanged vendor/ keeps the marker's time, because new times there rebuild GTK and Tauri.
+    vendor_marker = None
+    dirty = bool(git(root, 'status', '--porcelain', '--', 'vendor').strip())
+    try:
+        vendor = git(root, 'rev-parse', '--verify', 'HEAD:vendor').strip()
+    except ValueError:
+        vendor = ''
+    if vendor or dirty:
+        target = main / '.tools/build-target'
+        target.mkdir(parents=True, exist_ok=True)
+        record = target / '.vendor-tree'
+        if storage.linked(record):
+            raise ValueError('Shared vendor marker must not be a link')
+        current = record.read_text(encoding='utf-8').strip() if record.is_file() else None
+        expected = f'{vendor}:dirty' if dirty else vendor
+        if dirty or current != expected:
+            record.write_text(expected + '\n', encoding='utf-8')
+        st = record.stat()
+        vendor_marker = (st.st_atime_ns, st.st_mtime_ns)
+    for path in git(root, 'ls-files', '-z').split('\0'):
+        if path and (root / path).is_file() and not (root / path).is_symlink():
+            if path.startswith('vendor/') and vendor_marker is not None:
+                os.utime(root / path, ns=vendor_marker)
+            else:
+                os.utime(root / path, None)
 
 
 def doctor(root):
@@ -348,8 +388,11 @@ def verify(root, args):
     if result['trackedIgnoredFiles']:
         raise ValueError('Tracked ignored artifacts require review before verification')
     if not args.run:
-        return result
+        return dict(result, status='plan_only')
     env = environment(root)
+    tools = tool_home(root)
+    if (tools / '.git/worktrees').is_dir():
+        refresh_sources(root, tools)
     deadline = time.monotonic() + args.timeout
     with verification_signals() as interruption, storage.diagnostic_run(
             root, 'engineering', count=3, max_bytes=16 * 1024**2) as directory:
@@ -365,12 +408,12 @@ def verify(root, args):
             remaining = deadline - time.monotonic()
             step_env = env
             if command['id'] in ('desktop_launch', 'desktop_storage'):
-                step_env = dict(env, OPENUSAGE_NATIVE_BINARY=str(root / '.tools/build-target/debug/openusage-desktop'),
+                step_env = dict(env, OPENUSAGE_NATIVE_BINARY=str(tools / '.tools/build-target/debug/openusage-desktop'),
                                 OPENUSAGE_NATIVE_SOURCE_ROOT=str(root),
                                 OPENUSAGE_NATIVE_EVIDENCE=str(directory / command['id']))
                 for key, path in [('TAURI_DRIVER', 'native-tools/bin/tauri-driver'),
                                   ('OPENUSAGE_SECRET_SERVICE_SDK', 'secret-service-sdk')]:
-                    local = root / '.tools' / path
+                    local = tools / '.tools' / path
                     if local.exists():
                         step_env.setdefault(key, str(local))
             outcome = execute(command['argv'], root, step_env, remaining, interruption) if remaining > 0 else {'status': 'timeout', 'elapsedSeconds': 0}
@@ -498,7 +541,7 @@ def main():
     check.add_argument('--desktop', action='store_true', help='Only build and exercise the Linux Tauri application')
     check.add_argument('--milestone', action='store_true')
     check.add_argument('--run', action='store_true')
-    check.add_argument('--timeout', type=int, default=600)
+    check.add_argument('--timeout', type=int, default=2400)
     audit = commands.add_parser('trace')
     audit.add_argument('path', type=Path)
     args = parser.parse_args()

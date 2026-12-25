@@ -381,6 +381,104 @@ class EngineeringTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             engineering.verify(self.root, args)
 
+    def test_tool_home_resolves_worktree_to_main_checkout(self):
+        git = self.repository()
+        main_rust = self.root / '.tools/rust'
+        main_rust.mkdir(parents=True)
+        worktree = self.root.parent / (self.root.name + '-wt')
+        self.addCleanup(lambda: subprocess.run(['git', 'worktree', 'remove', '--force', str(worktree)],
+                                               cwd=self.root, capture_output=True) if worktree.exists() else None)
+        git('worktree', 'add', '-b', 'synthetic-wt', str(worktree))
+        self.assertEqual(engineering.tool_home(self.root), self.root)
+        self.assertEqual(engineering.tool_home(worktree), self.root)
+        (worktree / '.tools/rust').mkdir(parents=True)
+        self.assertEqual(engineering.tool_home(worktree), worktree)
+
+    def test_cargo_build_jobs_defaults_and_honors_override(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('CARGO_BUILD_JOBS', None)
+            with patch.object(os, 'cpu_count', return_value=12):
+                self.assertEqual(engineering.environment(self.root)['CARGO_BUILD_JOBS'], '4')
+            with patch.object(os, 'cpu_count', return_value=2):
+                self.assertEqual(engineering.environment(self.root)['CARGO_BUILD_JOBS'], '2')
+            with patch.object(os, 'cpu_count', return_value=None):
+                self.assertEqual(engineering.environment(self.root)['CARGO_BUILD_JOBS'], '1')
+            os.environ['CARGO_BUILD_JOBS'] = '7'
+            with patch.object(os, 'cpu_count', return_value=12):
+                self.assertEqual(engineering.environment(self.root)['CARGO_BUILD_JOBS'], '7')
+
+    def test_verify_plan_only_status(self):
+        self.repository()
+        args = type('Args', (), {'base': None, 'staged': False, 'renderer_test': [],
+                                 'milestone': False, 'run': False, 'timeout': 10})()
+        result = engineering.verify(self.root, args)
+        self.assertEqual(result['status'], 'plan_only')
+
+    def test_refresh_sources_vendor_tree_marker_preserves_and_invalidates(self):
+        git = self.repository()
+        vendor_file = self.root / 'vendor/crate/lib.rs'
+        vendor_file.parent.mkdir(parents=True)
+        vendor_file.write_text('pub fn v() -> u8 { 1 }\n')
+        git('add', 'vendor/crate/lib.rs')
+        git('-c', 'core.hooksPath=', 'commit', '-m', 'Add synthetic vendor')
+        tree_v1 = git('rev-parse', '--verify', 'HEAD:vendor')
+        other = self.root / 'AGENTS.md'
+
+        main_tools = self.root / 'main-host'
+        record = main_tools / '.tools/build-target/.vendor-tree'
+        old_ns = 1_700_000_000_000_000_000
+
+        # First run creates marker with tree SHA and aligns vendor file mtime.
+        engineering.refresh_sources(self.root, main_tools)
+        self.assertEqual(record.read_text(encoding='utf-8').strip(), tree_v1)
+
+        # Backdate marker and files; clean unchanged vendor preserves marker mtime.
+        os.utime(record, ns=(old_ns, old_ns))
+        os.utime(other, ns=(old_ns, old_ns))
+        engineering.refresh_sources(self.root, main_tools)
+        self.assertEqual(record.stat().st_mtime_ns, old_ns)
+        self.assertEqual(vendor_file.stat().st_mtime_ns, old_ns)
+        self.assertGreater(other.stat().st_mtime_ns, old_ns)
+
+        # Dirty vendor invalidates marker so Cargo rebuilds dirty vendor.
+        vendor_file.write_text('pub fn v() -> u8 { 2 }\n')
+        engineering.refresh_sources(self.root, main_tools)
+        self.assertEqual(record.read_text(encoding='utf-8').strip(), f'{tree_v1}:dirty')
+        dirty_ns = record.stat().st_mtime_ns
+        self.assertGreater(dirty_ns, old_ns)
+        self.assertEqual(vendor_file.stat().st_mtime_ns, dirty_ns)
+
+        # Returning to clean tree_v1 after dirty run invalidates marker again.
+        os.utime(record, ns=(old_ns, old_ns))
+        git('checkout', '--', 'vendor/crate/lib.rs')
+        engineering.refresh_sources(self.root, main_tools)
+        self.assertEqual(record.read_text(encoding='utf-8').strip(), tree_v1)
+        self.assertGreater(record.stat().st_mtime_ns, old_ns)
+        self.assertEqual(vendor_file.stat().st_mtime_ns, record.stat().st_mtime_ns)
+
+        # New committed vendor tree invalidates marker and updates to new SHA.
+        os.utime(record, ns=(old_ns, old_ns))
+        vendor_file.write_text('pub fn v() -> u8 { 3 }\n')
+        git('add', 'vendor/crate/lib.rs')
+        git('-c', 'core.hooksPath=', 'commit', '-m', 'Update synthetic vendor')
+        tree_v2 = git('rev-parse', '--verify', 'HEAD:vendor')
+        self.assertNotEqual(tree_v1, tree_v2)
+        engineering.refresh_sources(self.root, main_tools)
+        self.assertEqual(record.read_text(encoding='utf-8').strip(), tree_v2)
+        self.assertGreater(record.stat().st_mtime_ns, old_ns)
+        self.assertEqual(vendor_file.stat().st_mtime_ns, record.stat().st_mtime_ns)
+
+    def test_acceptance_script_syntax_and_journey_timeouts(self):
+        script = SCRIPTS.parent / 'tests/acceptance.sh'
+        result = subprocess.run(['bash', '-n', str(script)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        content = script.read_text(encoding='utf-8')
+        self.assertIn('case $journey in monitoring|background) limit=1200 ;; *) limit=300 ;; esac', content)
+        self.assertIn('OPENUSAGE_GROUP_TIMEOUT:-${limit:-300}', content)
+        self.assertIn('tail -n 5 "$evidence/$name.log"', content)
+        self.assertIn('tail -n 40 "$evidence/$name.log"', content)
+        self.assertIn('Log: $evidence/$name.log', content)
+
 
 if __name__ == '__main__':
     unittest.main()

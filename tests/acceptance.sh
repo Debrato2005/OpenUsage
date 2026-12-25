@@ -88,10 +88,16 @@ mkdir -p "$evidence"
 chmod 700 "$evidence"
 
 export OPENUSAGE_ACCEPTANCE_COMMIT=$candidate
-export TZ=UTC LC_ALL=C.UTF-8 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-1}
+export TZ=UTC LC_ALL=C.UTF-8 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 export CARGO_HOME=$trusted/.tools/cargo-home
 # Never share the main target: one crate name from two trees overwrites the other.
 export CARGO_TARGET_DIR=${OPENUSAGE_CANDIDATE_TARGET:-$trusted/.tools/build-target-candidate}
+# New file times on vendor/ rebuild GTK and Tauri. While its tree is the one this target last built, it
+# keeps the time of that record. Any other tree gets a new record, so Cargo rebuilds it.
+vendor=$(git -C "$trusted" rev-parse "$candidate:vendor") record=$CARGO_TARGET_DIR/.vendor-tree
+mkdir -p "$CARGO_TARGET_DIR"
+if [[ $(cat "$record" 2>/dev/null) != "$vendor" ]]; then echo "$vendor" > "$record"; fi
+find "$cand/vendor" -type f -exec touch -r "$record" {} +
 export OPENUSAGE_NATIVE_FIXTURE_ROOT=$root/n
 mkdir -m 700 "$OPENUSAGE_NATIVE_FIXTURE_ROOT"
 if [[ -d $trusted/.tools/playwright-runtime/browsers ]]; then
@@ -106,9 +112,16 @@ check() {
   local name=$1; shift
   printf '\nRunning %s: %s\n' "$name" "$*"
   local rc=0
-  timeout -k 10s "${OPENUSAGE_GROUP_TIMEOUT:-300}s" "$@" > "$evidence/$name.log" 2>&1 || rc=$?
-  tail -n 5 "$evidence/$name.log"
-  if (( rc == 0 )); then echo PASS; else echo "FAIL (exit $rc)"; status=1; fi
+  timeout -k 10s "${OPENUSAGE_GROUP_TIMEOUT:-${limit:-300}}s" "$@" > "$evidence/$name.log" 2>&1 || rc=$?
+  if (( rc == 0 )); then
+    tail -n 5 "$evidence/$name.log"
+    echo PASS
+  else
+    tail -n 40 "$evidence/$name.log"
+    echo "Log: $evidence/$name.log"
+    echo "FAIL (exit $rc)"
+    status=1
+  fi
   results+=("$name=$rc")
 }
 has() { local g; for g in "${groups[@]}"; do [[ $g == "$1" ]] && return 0; done; return 1; }
@@ -208,6 +221,8 @@ if [[ -n $journeys ]]; then
     display=$((display + 1))
     mkdir -m 700 "$evidence/native-$journey"
     export OPENUSAGE_NATIVE_DISPLAY=$display OPENUSAGE_NATIVE_EVIDENCE=$evidence/native-$journey
+    # These two wait for real five-minute reads.
+    case $journey in monitoring|background) limit=1200 ;; *) limit=300 ;; esac
     check "native-$journey" ${run:+"$run"} node "tests/native/$journey.mjs"
   done
 fi
