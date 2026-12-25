@@ -258,6 +258,7 @@ test('OU-SCALE-002 OU-SYNC-008 SRS §17 AT-138: multipart upload commits atomica
   assert.equal((await fx.request(`${base}/refresh`, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, now: NOW })).status, 202);
   assert.deepEqual(await (await fx.request(`${base}/refresh/claim`, { method: 'POST', token: desktop.token, now: NOW + 1_000 })).json(), { requested: true });
   assert.equal((await fx.request(`${base}/refresh/result`, { method: 'POST', token: desktop.token, json: { ran: true }, now: NOW + 1_000 })).status, 204);
+  fx.wsEvents.length = 0;
   const expectedRefreshAck = { requestedAtMs: NOW, claimedAtMs: NOW + 1_000, result: 'ran' };
 
   // 2. Build a 3-part v2 revision 2.
