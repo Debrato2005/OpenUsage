@@ -69,6 +69,52 @@ The offline, wake, expired sign-in, XDG, renderer, runner and `test_executable` 
 - **Linux sleep/wake & expired sign-in (`connections.rs`, `reset_notifications.rs`, `subscriptions.rs`, `monitoring/virtual_time.rs`):** Use `self.wall_time()` in `dispatch_next_reset_notification` and `create_subscription`, drain notification dispatch on `wake`/`settle` (and on `O::AuthRequired`), record `OperationalFailureKind::AuthenticationRequired` in `O::AuthRequired` using the same `ActivitySourceKind` (`TestFixture` on virtual clock for non-Claude/Gemini adapters, `OfficialArtifact` otherwise) as `commit_cli_quota`, and replace an existing Secret Service item in `protect_credential` when `ProfileVault::save` returns `VaultError::InvalidKey` on reconnect.
 - **Wayland renderer choice (`desktop/src-tauri/src/main.rs`):** On Linux when `WAYLAND_DISPLAY` is set and `WEBKIT_DISABLE_DMABUF_RENDERER` is unset, probe under `OPENUSAGE_NATIVE_GPU_ROOT` (under `#[cfg(feature = "native-test")]` only, else `/`) for NVIDIA (`dev/nvidia0`, `sys/module/nvidia`, `sys/class/drm/*/device/vendor == 0x10de`) or absence of any readable `dev/dri/renderD*` node, setting `WEBKIT_DISABLE_DMABUF_RENDERER=1` when either holds.
 
+## December 25 · Slice 10a-2 tests, key board and Overview
+
+Written by Claude Opus 5.6 (`high`) from [SC-061](srs-clarifications.md#sc-061-slice-10a-2-what-the-tests-fix), the SRS and the files of Prototype 4. Linux x86_64, synthetic data, private temporary homes, no network. The product code is that of `main` at `4a9e5c59`.
+
+Run them with `bash tests/acceptance.sh slice10a2 native=token-rate,cache-cost,projects,agent-activity`.
+
+[machine-overview.spec.ts](../tests/renderer/machine-overview.spec.ts) has 57 cases, run in Chromium and WebKit. 53 fail in both browsers and 4 pass. A case that needs a missing picture or control stops there after five seconds.
+
+| Requirement | Fail | Why they fail today |
+|---|---|---|
+| SC-061 points 1 and 6, the key board | 9 of 9 | The pictures of Prototype 4 do not exist under their names, there are no dark keys, and the caption names no key |
+| SC-061 points 1 and 2, the ten views | 7 of 8 | Pictures such as Race, Review, One day, Agents and Blocks are missing, as is the choice of colours |
+| SC-056, SC-058, OU-DATA rules for missing values, what is left | 6 of 6 | No Forecast, Weather or Plans picture. History does not say "No reading". A limit in the rack is not named in words |
+| Racks and numbers, audit item H4 | 3 of 4 | The racks and numbers leave on Left. A model without a token count gets the rank "8 of 8" |
+| The year and its replay | 10 of 10 | No replay, day sliders, record buttons or Dates dialog. A press on the strip draws a new range and does not move the shown days |
+| Phone | 4 of 5 | The pages are at the top, there is no heading or menu, and the parts are in another order |
+| AT-44, OU-DATA-024 (finding B4), errors, first run, loading | 6 of 7 | An Offline account loses its place in "Least left now". The error bar is above the views. The first run lists no tools. The loading board has another size than the first picture |
+| AT-85, OU-UI-012, OU-UI-013 | 8 of 8 | The pictures to check are missing, "Dates" has no visible focus, and the new parts do not exist |
+
+**Guards that pass today:** table heads stay in view, a press on a row filters every number, the chosen view stays in sight on a phone, and no page has a "New screens" button.
+
+**How the board is checked.** [board-watch.ts](../tests/renderer/board-watch.ts) reads the picture that `Field.show` receives and counts the paint calls of each canvas. The rules ran against the pictures of today's app at 1280 and 390 pixels in a temporary probe. They found no false fault in Total, Parts, Days, Map, Year or Left, and the keys matched the exact totals. That probe also found mistakes in the first draft, now corrected: Total and Race cannot add up to one total, and words hidden by an ellipsis cover nothing.
+
+**Speed, [first-open.mjs](../tests/tools/first-open.mjs).** `--views` also steps through the ten views and compares frames with `8f3aa3de`. Unchanged code takes 61% of the old time for the first Overview (435 ms against 718 ms), so `--max-ratio 0.5` fails. The view changes are equal: 16.8 ms at the 95th percentile and 2 frames above 34 ms in both builds. The longest task is 85 ms against 80 ms, and the target is 50 ms. The check takes about four minutes with both builds. **This build must reach the 50% limit** ([why](srs-clarifications.md#sc-061-slice-10a-2-what-the-tests-fix)).
+
+**Old cases changed, for the reviewer.**
+
+- `workbench.spec.ts` no longer asks for square corners (SC-061 point 1). It still checks the heights.
+- `ledger.spec.ts` "a long list" waits for the year, and takes the number of sessions from the same reads as the page. Before, it could read the first 100.
+- `stage.spec.ts`: the strip case ends with Escape in place of the range chip, and fails until the build adds that. The other cases use the new names. A case that said the racks leave on Left is gone.
+- `navigation.ts` knows the old and the new name of each picture, so `art`, `ledger`, `local-usage`, `overview-value`, `workbench` and the native journeys run on both.
+- `audit`, `outside` and `unnamed` moved from `machine-foundation.spec.ts` to `machine-checks.ts`. `outside` now accepts an ellipsis on the board.
+- The synthetic limits of `workbench.spec.ts` moved to `workbench-fixture.ts`.
+
+**All renderer cases on this branch:** 969 of 1,078 pass. Of the 109 failures, 106 are the red list, two are the strip case above, and one is `activity-history.spec.ts:264`. That one is a known product defect at `profiles.tsx:177-183`, planned for 10a-3.
+
+NATIVE_RESULT
+
+**Not verified:** no build has passed the red cases, so checks after the first failure in a case are untested. WebKitGTK timing, Windows, macOS and a real phone are open. The owner judges the look.
+
+**For the implementer.**
+
+- The names and rules are in [SC-061, Slice 10a-2](srs-clarifications.md#sc-061-slice-10a-2-what-the-tests-fix).
+- No test covers these audit items: remove `recharts` when nothing uses it, and do not sort a model without a token count as zero (`entity.tsx:28`).
+- The error bar, first run and loading board also have cases in `machine-foundation.spec.ts`, which stay frozen.
+
 ## December 25 · Slice 10a-1 build accepted
 
 Claude Opus 5.5 (`medium`, rule 14 stand-in for `gemini-4-neon`) reviewed build `3df96f0b` against freeze `8896ed20`. The frozen check passed and the product diff holds no inline test or bypass. The trusted run `20261224T234638Z-3df96f0bf8ca` passed `slice10a1` 94 of 94 in both browsers, and `first-open` (ratio 0.64, script 341,936 against 436,372 bytes gzip). Details are in [implementation status](implementation-status.md#december-25--slice-10a-1-accepted-locally).
