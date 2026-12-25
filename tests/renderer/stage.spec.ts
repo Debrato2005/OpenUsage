@@ -63,7 +63,9 @@ test('each squares view names its exact values beside the canvas', async ({ page
   for (const [scene, option] of [['total', undefined], ['parts', 'Model'], ['parts', 'Type'], ['days', 'Squares'], ['map', 'Model'], ['map', 'Project'], ['map', 'Tool']] as const) {
     await openScene(page, scene, option);
     await expect.poll(async () => (await cells(page)).reduce((sum, text) => sum + value(text), 0n), { message: `${scene} ${option ?? ''}` }).toBe(all);
-    expect(Number(await page.locator('[data-stage]').getAttribute('data-stage-squares'))).toBeGreaterThan(100);
+    // Total writes 6.9B in keys, and those four Prototype 4 characters have 54 (SC-061). Every other picture counts tokens.
+    if (scene === 'total') await expect(page.locator('[data-stage]')).toHaveAttribute('data-stage-squares', '54');
+    else expect(Number(await page.locator('[data-stage]').getAttribute('data-stage-squares')), `${scene} ${option ?? ''}`).toBeGreaterThan(100);
   }
   // A day with no saved usage is Not available, never zero.
   await openScene(page, 'days');
