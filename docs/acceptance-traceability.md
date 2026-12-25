@@ -4,6 +4,37 @@ Updated December 25, 2026. Native startup, encrypted persistence, backups, resto
 
 > **Settled archive:** Older settled slices (`0–5`, `6a`, `7a`, CI/refresh/baseline repairs, `SRS 3.5 case map`, `Coordinated build matrix`, settled `Evidence log` rows, and `Workbench acceptance proposal`) live verbatim in [archive/acceptance-traceability-settled.md](archive/acceptance-traceability-settled.md). Append new slice entries at the top below. Search any ID across active + archive with `python3 scripts/srs-lookup.py <ID>`.
 
+## December 26 · Post-10b repair path table
+
+Step 1 on `2706c08f`, under [SC-070](srs-clarifications.md#sc-070-refresh-proof-unpriced-models-and-a-failed-presentation-read). Synthetic data and private temporary homes. Run `bash tests/acceptance.sh post10b web native=slice8-sync` under the shared lock. Repairs are [renderer cases](../tests/renderer/post10b-repairs.spec.ts).
+
+| Route or entry point | Requirement | Covering test |
+|---|---|---|
+| Website → Refresh → `requestRefresh`, first use, after a reload, and after a revocation and a new link | OU-SYNC-017/018/019, AT-108 | [Workspace](../apps/web/test/workspace.spec.mjs) “each Refresh carries a new proof”: exact body, key, desktop, epoch, time, fresh nonce, no key in any request, key not extractable. “a browser that links again” proves with epoch 2 and the new key |
+| `POST /api/desktops/:id/refresh` → `requestRefresh` | OU-SYNC-018, AT-108 | [Worker](../website/private-sync/test/worker.test.mjs) “takes a refresh only with a proof”: ten refused bodies, allowance, rate limit, replacement, storage without the key |
+| `POST …/refresh/claim` → `claimRefresh` | OU-SYNC-018 | Same case and “a linked browser asks its desktop”: unchanged proof, once. [Multipart](../website/private-sync/test/slice8-multipart.test.mjs) beside a partial upload |
+| Service storage from before this change | OU-SYNC-018 | Worker “storage from before the proof”: new requests work and an old one without a proof is never handed over |
+| `openusage-sync` claim client | OU-SYNC-017/018 | [actual_worker_accepts_native_tls…](../crates/openusage-sync/src/tests.rs) reads a claim that has a proof |
+| Desktop poll → `poll_refresh`, by the timer or a tick | OU-SYNC-018, OU-SYNC-020, AT-108 | [refresh_proof](../desktop/src-tauri/tests/refresh_proof.rs): twelve forged, changed, old, revoked or foreign claims, then a real one, a replay, and a replay after a restart |
+| Installed app: browser request, claim, collection and log scan | OU-SYNC-017/018/021, AT-107/108 | [slice8-sync](../tests/native/slice8-sync.mjs): a proved request runs and scans within 390 s. A claim that the service makes up scans nothing |
+| Overview → Days → Models → Estimated value: ranks in Bars, Share, River and Race | OU-STATE-002, OU-COST-001, AT-115 | Repairs “never has a price”: Not available, no share, measured zero stays, Incomplete, and Tokens unchanged. This is the only place that shows the chart |
+| Race replay | OU-STATE-002 | Repairs “the replay never gives”: last, middle and first day |
+| Models outside the first three → Other | OU-COST-001 | Repairs “Other is Not available” in Bars and Race |
+| A day without prices: key name, tip, detail panel and total | OU-STATE-002, OU-DES-007 | Repairs “a day without any price” in Bars, Share and River |
+| First masked read of any page → `modeFor` → `load_surfaces` fails once | OU-PROJ-003, SC-067 | Repairs “one failed read”: checks text, `aria-label` and `title` in each frame of Overview and Accounts |
+| `load_surfaces` fails longer, then answers | OU-PROJ-003, SC-067 | Repairs “a longer failure ends hidden”, without Settings |
+| Mode off after a failed read | SC-067 | Repairs “with the mode off”: names return |
+| Settings → Tray switch, panel and widgets | SC-067 | Kept: `slice6b-surfaces` presentation case. These read the mode with each state and do not use `modeFor` |
+| Overview → Days at 320 and 390 px, 90 days and 1 year, and at 1100 px, 90 days | OU-ACC-007, SC-061 | Repairs “Days with many bars”: Columns, Ring, Fingerprint, exact total, keys inside the board, next view opens |
+| Sessions, Map and public profile, which share `fitted()` | SC-061 | Kept: `machine-overview`, `stage`, `slice10b-screens`. Long ranges there have no new case |
+
+**Step 1 evidence.** Linux x86_64, synthetic data, 26 December 2026. RED on `2706c08f`, each at the named fault:
+
+- Service 4 of 32 and website 8 of 72 (two cases in four browser projects). The desktop refreshes on a claim without a proof, in `refresh_proof` and in the installed app.
+- Renderer 6 of 12 in Chromium and the same 6 in WebKit: four for prices and two for names. The five Days cases and the mode-off case are GREEN.
+
+Trial fixes in a temporary copy turned every case GREEN: service 32, website 72, `openusage-sync` 3, `refresh_proof` 1 and both `slice8-sync` journeys. The 12 renderer cases passed in Chromium and in WebKit. A trial website that picks the oldest saved key fails “a browser that links again”. Without `b210e171` all five Days cases fail. A trial desktop that forgets proofs at a restart fails `refresh_proof`. The trial fixes are not in the repository. Hosted service, macOS, Windows and a real phone are not checked.
+
 ## December 25 · Slice 10b path table
 
 Step 1 on `1618d85e`. [Screens](../tests/renderer/slice10b-screens.spec.ts) and [Versions](../tests/renderer/slice10b-versions.spec.ts) add synthetic renderer cases under [SC-069](srs-clarifications.md#sc-069-slice-10b-screen-review). Run `bash tests/acceptance.sh slice10b slice10b-versions native=slice8-sharing` under the shared lock. Keep the frozen `slice10a1 slice10a2 slice10a3 slice6b web` groups alongside these. Names below refer to specs under `tests/renderer` unless linked elsewhere.

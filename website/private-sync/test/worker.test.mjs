@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import test from 'node:test';
 import { handle, Workspace } from '../src/worker.mjs';
 import { sqliteFixture } from './support/sqlite.mjs';
+import { sealRefresh } from '../../../tests/support/refresh-proof.mjs';
 
 const ORIGIN = 'https://workspace.invalid';
 const NOW = Date.UTC(2026, 10, 26);
@@ -11,6 +12,7 @@ const GITHUB = 'gho_' + 'a'.repeat(36);
 const SECOND = 'gho_' + 'b'.repeat(36);
 const DENIED = 'gho_' + 'c'.repeat(36);
 const SYNTHETIC_ROOT = Buffer.alloc(32, 7);
+const proofFor = (desktop, atMs = NOW) => sealRefresh({ desktopId: desktop.desktopId, epoch: 1, key: SYNTHETIC_ROOT, atMs });
 
 function fixture(t, githubHeaders) {
   const accounts = new Map();
@@ -336,13 +338,14 @@ test('a linked browser asks its desktop to refresh, and the desktop claims it on
   const desktop = await enroll(), stranger = await enroll(SECOND);
   const browser = await link(desktop);
   const route = path(desktop) + '/refresh';
-  const ask = (opts = {}) => request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, ...opts });
+  const proof = proofFor(desktop);
+  const ask = (opts = {}) => request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, json: { proof }, ...opts });
 
   assert.equal((await request(route + '/claim', { method: 'POST', token: desktop.token })).status, 200);
   assert.deepEqual(await (await request(route + '/claim', { method: 'POST', token: desktop.token })).json(), { requested: false });
   assert.equal((await ask({ origin: 'https://else.invalid' })).status, 403);
-  assert.equal((await request(route, { method: 'POST', origin: ORIGIN })).status, 401);
-  assert.equal((await request(path(stranger) + '/refresh', { method: 'POST', cookie: browser.cookie, origin: ORIGIN })).status, 401);
+  assert.equal((await ask({ cookie: undefined })).status, 401);
+  assert.equal((await request(path(stranger) + '/refresh', { method: 'POST', cookie: browser.cookie, origin: ORIGIN, json: { proof: proofFor(stranger) } })).status, 401);
 
   const asked = await ask();
   assert.equal(asked.status, 202);
@@ -353,7 +356,7 @@ test('a linked browser asks its desktop to refresh, and the desktop claims it on
 
   assert.equal((await request(route + '/claim', { method: 'POST', token: stranger.token })).status, 401);
   const claim = await request(route + '/claim', { method: 'POST', token: desktop.token, now: NOW + 1_000 });
-  assert.deepEqual(await claim.json(), { requested: true });
+  assert.deepEqual(await claim.json(), { requested: true, proof });
   assert.deepEqual(await (await request(route + '/claim', { method: 'POST', token: desktop.token })).json(), { requested: false });
   assert.equal((await request(route + '/result', { method: 'POST', token: desktop.token, json: { ran: 'yes' } })).status, 400);
   assert.equal((await request(route + '/result', { method: 'POST', token: desktop.token, json: { ran: true } })).status, 204);
@@ -361,6 +364,71 @@ test('a linked browser asks its desktop to refresh, and the desktop claims it on
   session = await (await request('/api/browsers/session', { cookie: browser.cookie })).json();
   assert.deepEqual(session.desktops[0].refresh, { requestedAtMs: NOW, claimedAtMs: NOW + 1_000, result: 'ran' });
   assert.equal((await ask({ now: NOW + 60_000 })).status, 202);
+});
+
+test('AT-108 OU-SYNC-018 the service takes a refresh only with a proof, relays it unchanged and hands it over once', async t => {
+  const { accounts, request, enroll, link } = fixture(t);
+  const desktop = await enroll();
+  const browser = await link(desktop);
+  const route = path(desktop) + '/refresh';
+  const ask = (opts = {}) => request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, ...opts });
+  const claim = async now => (await request(route + '/claim', { method: 'POST', token: desktop.token, now })).json();
+  const first = proofFor(desktop), second = proofFor(desktop, NOW + 60_000);
+
+  const refused = [];
+  const type = { 'content-type': 'application/json' };
+  assert.equal((await ask()).status, 415, 'a body without its type is refused as on every other JSON route');
+  assert.equal((await ask({ headers: type })).status, 400, 'an empty body');
+  for (const json of [{}, { proof: null }, { proof: 1 }, { proof: '' }, { proof: first.slice(1) }, { proof: first + 'A' },
+    { proof: '+' + first.slice(1) }, { proof: first, requestedAtMs: NOW }]) {
+    const { status } = await ask({ json });
+    if (status !== 400) refused.push([json, status]);
+  }
+  assert.deepEqual(refused, [], 'every request without exactly one well-formed proof is refused with 400');
+  assert.deepEqual(await claim(NOW), { requested: false }, 'a refused request reaches no desktop');
+
+  // A refused request also leaves the allowance of the minute, and a rate-limited one leaves the waiting proof.
+  assert.equal((await ask({ json: { proof: first } })).status, 202);
+  assert.equal((await ask({ json: { proof: second }, now: NOW + 30_000 })).status, 429);
+  assert.deepEqual(await claim(NOW + 31_000), { requested: true, proof: first });
+  assert.deepEqual(await claim(NOW + 32_000), { requested: false });
+
+  // The newest request replaces one that no desktop took.
+  assert.equal((await ask({ json: { proof: first }, now: NOW + 60_000 })).status, 202);
+  assert.equal((await ask({ json: { proof: second }, now: NOW + 120_000 })).status, 202);
+  assert.deepEqual(await claim(NOW + 121_000), { requested: true, proof: second });
+
+  const { db } = accounts.get('101');
+  const stored = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all()
+    .map(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all())).join('\n');
+  for (const form of ['hex', 'base64', 'base64url']) assert.equal(stored.includes(SYNTHETIC_ROOT.toString(form)), false);
+});
+
+test('OU-SYNC-018 storage from before the proof takes new requests and never hands over an old one without a proof', async t => {
+  const { request, enroll, link, env } = fixture(t);
+  const { db, state } = sqliteFixture(t);
+  let workspace = new Workspace(state);
+  env.PRIVATE_WORKSPACES.getByName = () => workspace;
+  const desktop = await enroll();
+  const browser = await link(desktop);
+  // The table and the version of 2706c08f, with one request that no desktop took.
+  db.exec(`DROP TABLE refresh_requests;
+    CREATE TABLE refresh_requests (
+      desktop_id TEXT PRIMARY KEY NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
+      requested_at_ms INTEGER NOT NULL,
+      claimed_at_ms INTEGER,
+      result TEXT CHECK (result IN ('ran', 'deferred'))
+    ) STRICT;
+    UPDATE schema_meta SET version = 2 WHERE id = 1;`);
+  db.prepare('INSERT INTO refresh_requests (desktop_id, requested_at_ms) VALUES (?, ?)').run(desktop.desktopId, NOW);
+  workspace = new Workspace(state);
+
+  const route = path(desktop) + '/refresh';
+  const claim = async now => (await request(route + '/claim', { method: 'POST', token: desktop.token, now })).json();
+  assert.deepEqual(await claim(NOW + 1_000), { requested: false });
+  const proof = proofFor(desktop, NOW + 61_000);
+  assert.equal((await request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, json: { proof }, now: NOW + 61_000 })).status, 202);
+  assert.deepEqual(await claim(NOW + 62_000), { requested: true, proof });
 });
 
 test('DO alarm accepts alarmInfo object, deletes 91-day-old snapshots, and schedules next alarm', async t => {

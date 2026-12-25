@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 slice10b slice10b-versions dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 slice10b slice10b-versions post10b dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|slice6b|slice6c|slice7b|slice8a|slice8b|slice10a1|slice10a2|slice10a3|slice10b|slice10b-versions|dispatch) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|slice6b|slice6c|slice7b|slice8a|slice8b|slice10a1|slice10a2|slice10a3|slice10b|slice10b-versions|post10b|dispatch) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 slice10b slice10b-versions dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 slice10b slice10b-versions post10b dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -217,6 +217,14 @@ if has slice10b; then
 fi
 if has slice10b-versions; then
   check slice10b-versions bun run test:renderer tests/renderer/slice10b-versions.spec.ts --workers=1 --output="$evidence/10b-versions"
+fi
+if has post10b; then
+  check post10b-build bun run build
+  check post10b-web-build bun run build:web
+  check post10b-workers node --test website/private-sync/test/worker.test.mjs website/private-sync/test/slice8-multipart.test.mjs
+  check post10b-sync cargo test --offline --locked -p openusage-sync
+  check post10b-desktop cargo test --offline --locked -p openusage-desktop --features native-test --test refresh_proof
+  check post10b bun run test:renderer tests/renderer/post10b-repairs.spec.ts --workers=2 --output="$evidence/post10b"
 fi
 if has renderer; then
   check renderer bun run test:renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts tests/renderer/catalog-consent.spec.ts --workers=1 --output="$evidence/renderer-results"

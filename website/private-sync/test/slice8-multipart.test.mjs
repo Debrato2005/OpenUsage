@@ -256,8 +256,9 @@ test('OU-SCALE-002 OU-SYNC-008 SRS §17 AT-138: multipart upload commits atomica
   fx.wsEvents.length = 0;
 
   // Record a completed refresh acknowledgement on v1 rev 1 so we prove partial uploads never alter it (OU-SYNC-008).
-  assert.equal((await fx.request(`${base}/refresh`, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, now: NOW })).status, 202);
-  assert.deepEqual(await (await fx.request(`${base}/refresh/claim`, { method: 'POST', token: desktop.token, now: NOW + 1_000 })).json(), { requested: true });
+  const proof = 'A'.repeat(48); // The service relays a proof without reading it (SC-070).
+  assert.equal((await fx.request(`${base}/refresh`, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, json: { proof }, now: NOW })).status, 202);
+  assert.deepEqual(await (await fx.request(`${base}/refresh/claim`, { method: 'POST', token: desktop.token, now: NOW + 1_000 })).json(), { requested: true, proof });
   assert.equal((await fx.request(`${base}/refresh/result`, { method: 'POST', token: desktop.token, json: { ran: true }, now: NOW + 1_000 })).status, 204);
   fx.wsEvents.length = 0;
   const expectedRefreshAck = { requestedAtMs: NOW, claimedAtMs: NOW + 1_000, result: 'ran' };
