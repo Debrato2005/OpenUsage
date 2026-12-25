@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mockIpc } from './explore-fixture';
-import { atRest, openScene } from './navigation';
+import { atRest, openDates, openScene, shownDays } from './navigation';
 import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. The fixture answers every range from one set of daily model rows.
@@ -170,11 +170,10 @@ test('the tool control and the dates of the strip scope the records', async ({ p
   expect(await column(page, 'Tokens')).toBe(BigInt(usage.tools.find(t => t.tool === 'codex')!.totalTokens));
   await page.getByRole('group', { name: 'Tool', exact: true }).getByRole('button', { name: /All/ }).click();
   const days = [...new Set(usage.buckets.map(b => b.startDate))].sort(), since = days[0]!, until = days[2]!;
-  await page.locator('.deck-dates summary').click();
-  const dates = page.getByRole('form', { name: 'Dates', exact: true });
-  await dates.getByLabel('To', { exact: true }).fill(until);
-  await dates.getByLabel('From', { exact: true }).fill(since);
-  await dates.getByRole('button', { name: 'Apply', exact: true }).click();
+  const dates = await openDates(page);
+  await dates.to.fill(until);
+  await dates.from.fill(since);
+  await dates.apply.click();
   await expect(page.locator('[data-year-strip]')).toHaveAttribute('data-year-strip', `${since}:${until}`);
   const all = total(await read(page, { since, until, period: 'day' }));
   await expect.poll(() => column(page, 'Tokens')).toBe(all);
@@ -221,11 +220,14 @@ test('a long list draws 200 rows and adds more on request', async ({ page }) => 
   await open(page, { many: true });
   await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '1 year', exact: true }).click();
   const count = async () => Number((await ledger(page).locator('[data-ledger-where] b').textContent())!.split(' ')[0]!.replaceAll(',', ''));
-  await expect.poll(count).toBeGreaterThan(200);
-  const usage = await count();
+  await expect(shownDays(page)).toHaveAttribute('data-year-strip', /^2025-/);
+  const year = await read(page, { days: 365, period: 'day' }), sessions = new Set(year.sessions.map(session => session.tool + session.key));
+  for (const date of new Set(year.buckets.map(bucket => bucket.startDate))) for (const session of (await read(page, { since: date, until: date, period: 'day' })).sessions) sessions.add(session.tool + session.key);
+  expect(sessions.size).toBeGreaterThan(400);
+  await expect.poll(count).toBe(sessions.size);
   await expect(ledger(page).locator('[data-local-session]')).toHaveCount(200);
   await ledger(page).locator('[data-report-more]').click();
-  await expect(ledger(page).locator('[data-local-session]')).toHaveCount(Math.min(400, usage));
+  await expect(ledger(page).locator('[data-local-session]')).toHaveCount(400);
 });
 
 for (const [width, height] of [[1538, 938], [1100, 720], [620, 900]] as const) test(`the records fit one screen at ${width} by ${height}`, async ({ page }) => {
@@ -233,7 +235,7 @@ for (const [width, height] of [[1538, 938], [1100, 720], [620, 900]] as const) t
   await rows(page).first().getByRole('rowheader').click();
   await expect(page.locator('[data-overview] [data-entity-dock]')).toBeVisible();
   for (const [scene, part] of [['table', '.ledger-table'], ['sessions', '.ledger-stage']] as const) {
-    await openScene(page, scene);
+    await openScene(page, scene, scene === 'sessions' ? 'Timeline' : undefined);
     expect(await page.evaluate(() => [document.scrollingElement!.scrollHeight <= innerHeight, document.scrollingElement!.scrollWidth <= innerWidth])).toEqual([true, true]);
     const { top, bottom, size } = await page.evaluate(part => { const b = document.querySelector(`[data-ledger] ${part}`)!.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, size: b.height }; }, part);
     expect(top).toBeGreaterThanOrEqual(0); expect(bottom).toBeLessThanOrEqual(height); expect(size).toBeGreaterThan(40);

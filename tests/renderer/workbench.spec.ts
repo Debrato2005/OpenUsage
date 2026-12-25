@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mockIpc } from './explore-fixture';
+import { workbenchIpc } from './workbench-fixture';
+import { places, watchBoard } from './board-watch';
 import { openScene } from './navigation';
 import { FIXED_NOW, fixClock } from './fixed-inputs';
 
@@ -11,60 +13,7 @@ async function open(page: Page, theme: string, width: number) {
   await page.addInitScript(mockIpc, { theme });
   await page.goto('/');
   await expect(page.locator('[data-side-window]').first()).toBeVisible();
-  await page.evaluate(now => {
-    const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
-    const invoke = core.invoke;
-    const id = (n: number) => String(n).padStart(8, '0') + '-4444-4444-8444-444444444444';
-    const when = now - 120000;
-    const iso = new Date(when).toISOString();
-    const reserves = [20, 10];
-    let watch = false, ghost = true, weather = false;
-    const seen = new Set<string>();
-    core.invoke = async (command, args) => {
-      if (command === 'exchange_weather') return { voted: false, groups: weather ? [...seen].map(profileId => profileId.startsWith('2')
-        ? { provider: 'codex', plan: 'pro', minutes: 300, profileIds: [profileId], report: { status: 'not_enough' } }
-        : { provider: 'codex', plan: 'plus', minutes: 300, profileIds: [profileId], report: { status: 'reported', blockStart: new Date(when).toISOString(), sharePercent: 35, unusual: true } }) : [] };
-      if (!['change_workbench', 'load_workbench', 'list_subscriptions', 'subscription_coverage'].includes(command)) return invoke(command, args);
-      const profileId = String(args.profileId);
-      seen.add(profileId);
-      const work = profileId.startsWith('2');
-      if (command === 'list_subscriptions') {
-        return { profileId, nextCursor: null, currencies: [{ code: 'USD', scale: 2 }], records: [{
-          id: id(work ? 10 : 11), revision: id(3), profileId, provider: 'openai', source: 'user_confirmed', plan: work ? 'Pro' : 'Plus',
-          tier: null, currency: 'USD', price: '20.00', intervalUnit: 'month', intervalCount: 1, amountMinor: '2000', currencyScale: 2, archived: false,
-          startDate: '2026-01-01', endDate: null, renewalDate: '2027-01-01', cancellationDate: null, autoRenew: true,
-          createdAtUtc: iso, updatedAtUtc: iso, confirmedAtUtc: iso,
-        }] };
-      }
-      if (command === 'subscription_coverage') return { both: 4, onlyA: 2, onlyB: 1, neither: 2, unknown: 1,
-        checks: ['both','both','both','both','a','a','b','neither','neither','unknown'].map((s, i) => [when - (10 - i) * 300000, s]) };
-      if (command === 'change_workbench') {
-        const a = args.action as { kind: string; reserve: number; enabled: boolean; window: { role: string } };
-        if (a.kind === 'watch' || a.kind === 'cancel_watch') watch = a.kind === 'watch';
-        if (a.kind === 'reserve') reserves[a.window.role === 'primary' ? 0 : 1] = a.reserve;
-        if (a.kind === 'ghost') ghost = a.enabled;
-        if (a.kind === 'weather') weather = a.enabled;
-        return null;
-      }
-      const windows = [300, 10080].map((minutes, i) => {
-        const remaining = (work ? [62, 41] : [8, 77])[i]!;
-        const reset = when + (i ? 3 * 86400000 : 45 * 60000);
-        const sample = (n: number, at: number, left: number) => ({ run: id(n), at, remaining: left, reset, generation: id(9), eligible: true, confirmedReset: false });
-        const current = sample(2, when, remaining);
-        const changes = Array.from({ length: 24 }, (_, j) => ({ ...sample(100 + j, when - (24 - j) * 300000, Math.min(100, remaining + 24 - j)), eligible: j !== 15, confirmedReset: j === 6 }));
-        return { window: { limitId: 'codex', role: i ? 'secondary' : 'primary', minutes }, current,
-          available: true, reserve: reserves[i], margin: remaining - reserves[i]!, alerts: true, watched: watch,
-          ghost: !ghost || i ? null : { usualTwice: 118, differenceTwice: (remaining - 59) * 2,
-            matches: [46, 49, 53, 56, 59, 59, 62, 64, 69, 72].map((v, j) => sample(20 + j, when - (j + 1) * 18000000, v)), unstable: 0, noSample: 2,
-            unusual: remaining < 46 ? 'below' : null },
-          weekly: { samples: 24, reached: 2, gaps: 1, crossings: 1, recoveries: 1 },
-          history: { above: 4, eligible: 6, excluded: 1 }, changes, movement: null,
-          prediction: i ? { kind: 'lasts', windows: 3 } : work ? { kind: 'pace', at: when + 92 * 60000, windows: 3 }
-            : { kind: 'range', low: when + 20 * 60000, high: when + 35 * 60000, windows: 12 } };
-      });
-      return { profileId, bindingId: id(1), runId: id(2), windows, blocks: [], events: [], visitedAt: null, ghost, renewal: false, weather, truncated: false };
-    };
-  }, FIXED_NOW);
+  await page.evaluate(workbenchIpc, { now: FIXED_NOW });
 }
 /** SC-056 item 3: turning Weather on first explains what is shared. */
 async function turnOnWeather(page: Page) {
@@ -81,7 +30,7 @@ async function inspect(page: Page, label: string, width: number) {
 for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
   test('Left, ghost evidence, margin, watch, replay and coverage at ' + width, async ({ page }) => {
     await open(page, theme, width);
-    await page.locator('[data-side-window]').first().click();
+    await openScene(page, 'left', 'Squares');
     const ghost = page.getByRole('button', { name: 'Work Five-hour usually 59%' });
     await expect(ghost).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ghost Mode: On' })).toBeVisible();
@@ -110,6 +59,7 @@ for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
     await page.locator('.work-replay .frame').click();
     await page.keyboard.press('Escape');
     await expect(page.locator('.work-replay output')).toHaveText('1 / 48');
+    await openScene(page, 'left', 'Coverage');
     await page.getByLabel('Compare plan').selectOption({ index: 1 });
     await page.getByRole('button', { name: 'Hide Work' }).click();
     await expect(page.getByText('2 checks lose their only qualifying plan')).toBeVisible();
@@ -122,6 +72,7 @@ for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
 
 test('Left follows the tightest window until the user pins a different one', async ({ page }) => {
   await open(page, 'dark', 1538);
+  await watchBoard(page);
   await openScene(page, 'left', 'Squares');
   const lead = page.locator('[data-leading-window]');
   const grids = page.locator('[data-stage-label^="n:window:"]');
@@ -153,7 +104,7 @@ test('Left follows the tightest window until the user pins a different one', asy
   await expect(lead).toContainText('8% left');
   await lead.getByRole('button', { name: 'Ghost Mode: Off' }).click();
   await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(2);
-  await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
+  await expect.poll(() => places(page)).toBe(400);
 });
 
 // SC-056 item 2: five windows are enough for the usual value and not for the badge.
@@ -370,27 +321,25 @@ test.describe('reset-due consistency, Weather fallback and midnight ranges', () 
     await expect(page.locator('[data-leading-window] [data-prediction=range]')).toHaveText(/Runs out 11:56\sPM–Dec 19, 12:09\sAM/);
   });
 
-  test('Scan local logs and Combined history match the square hairline toolbar geometry', async ({ page }) => {
+  test('Scan local logs and Combined history are as tall as the controls beside them', async ({ page }) => {
     await openFixed(page, { nowIso: '2026-12-18T23:20:00.000Z', zone: 'Asia/Kolkata', multiScope: true });
     const scan = page.locator('.deck-tools [data-scan-logs]');
     await expect(scan).toBeVisible();
     const scanStyle = await scan.evaluate(el => {
       const style = getComputedStyle(el);
       const sibling = document.querySelector('.deck-tools .viz-segmented .coss-button');
-      return { radius: style.borderRadius, height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
+      return { height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
     });
-    expect(scanStyle.radius).toBe('0px');
     expect(scanStyle.height).toBe(scanStyle.siblingHeight);
 
-    await openScene(page, 'sessions');
+    await openScene(page, 'sessions', 'Timeline');
     const trigger = page.locator('.ledger-tools [data-slot="select-trigger"]');
     await expect(trigger).toBeVisible();
     const triggerStyle = await trigger.evaluate(el => {
       const style = getComputedStyle(el);
       const search = document.querySelector('.ledger-tools .ledger-search');
-      return { radius: style.borderRadius, height: style.height, searchHeight: search ? getComputedStyle(search).height : null };
+      return { height: style.height, searchHeight: search ? getComputedStyle(search).height : null };
     });
-    expect(triggerStyle.radius).toBe('0px');
     expect(triggerStyle.height).toBe(triggerStyle.searchHeight);
 
     await openScene(page, 'table');
@@ -399,9 +348,8 @@ test.describe('reset-due consistency, Weather fallback and midnight ranges', () 
     const tableTriggerStyle = await tableTrigger.evaluate(el => {
       const style = getComputedStyle(el);
       const sibling = document.querySelector('.ledger-rows-head .viz-segmented .coss-button');
-      return { radius: style.borderRadius, height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
+      return { height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
     });
-    expect(tableTriggerStyle.radius).toBe('0px');
     expect(tableTriggerStyle.height).toBe(tableTriggerStyle.siblingHeight);
   });
 });

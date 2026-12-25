@@ -154,10 +154,6 @@ jobs:
       - name: Test native oracles
         run: cargo test --locked --manifest-path tests/native/backup-verifier/Cargo.toml
 
-      - name: Verify Rank retention and private sync with synthetic SQLite data
-        if: ${{ !cancelled() }}
-        run: TZ=UTC node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/*.test.mjs
-
   renderer:
     name: Renderer
     runs-on: ubuntu-24.04
@@ -210,6 +206,9 @@ jobs:
         run: bun run test:renderer --project=chromium-renderer tests/renderer/leagues.spec.ts
       - name: Build web workspace
         run: bun run build:web
+      - name: Verify Rank retention and private sync with synthetic SQLite data
+        if: ${{ !cancelled() }}
+        run: TZ=UTC node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/*.test.mjs
       - name: Check web workspace in Chromium
         if: github.event_name != 'workflow_dispatch'
         run: bun run test:web -- --project=chromium-laptop --project=chromium-phone

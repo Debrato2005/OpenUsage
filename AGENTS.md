@@ -29,9 +29,9 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 
 ## Working here
 
-- Usage limits are tight. Save tokens by cutting waste, never tests or quality. Each slice or repair uses three threads: tests, review and build ([steps](docs/session-handoff.md#steps-for-each-slice)). Start each from a short brief. No subagents, parallel sessions or polling unless asked. Launching or continuing the next step's thread is the standing exception.
+- Usage limits are tight. Follow [Rule 12](docs/engineering-practices.md#cost-and-size): quality first, and run the launch gate before you start or continue a thread. Each slice or repair uses three threads: tests, review and build ([steps](docs/session-handoff.md#steps-for-each-slice)). Start each from a short brief. No subagents, parallel sessions or polling unless asked. Launching or continuing the next step's thread is the standing exception.
 - Find code, callers and references with `rg`, then read the line ranges you need.
-- Use one Cargo command at a time on the shared target, with deadlines and no automatic retries.
+- Use one Cargo command at a time on the shared target, with deadlines and no automatic retries. Make at most one heavy-lock request per thread (chain commands inside it) and leave none queued when the turn ends.
 - Commit finished work locally without asking: on `main`, or on the build branch in a worktree. Stage exact paths, because other agents may edit this tree. Preserve secret checks, and never discard changes you didn't make.
 - Fix the cause at the point every affected path shares, not only the path the last review named. After three failed attempts at one defect, counted across threads and branches, stop and report.
 - [docs/artifact-retention.md](docs/artifact-retention.md) and `scripts/storage.py` govern cleanup. Protect source, history, active work, credentials, databases, backups and unique evidence. Remove a worktree only when it is clean and integrated and its unique work is preserved.

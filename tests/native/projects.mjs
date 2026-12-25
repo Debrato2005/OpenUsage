@@ -137,22 +137,13 @@ async function turnOff(d, tool) {
   await waitFor(async () => !await isOn(d, tool), tool + ' projects off', 8000);
 }
 
-const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 async function show(d, from, to) {
   await d.navigate('accounts');
   await d.navigate('overview');
   // Overview draws its views again when new usage arrives.
   await waitFor(() => d.execute('return !!document.querySelector("[data-scene=table]");'), 'the Table view', 8000);
   await d.openScene('table');
-  await d.click('.deck-dates summary');
-  for (const [index, value] of [from, to].entries()) {
-    await d.execute('const input=document.querySelectorAll(".deck-dates[open] input")[arguments[0]];' +
-      'Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,arguments[1]);' +
-      'input.dispatchEvent(new Event("input",{bubbles:true}));return true;', [index, value]);
-  }
-  await d.click('.deck-dates button[type=submit]');
-  const range = 'Remove ' + (from === to ? day(from) : day(from) + ' – ' + day(to));
-  await waitFor(() => d.execute('return document.querySelector("[data-range-chip]")?.getAttribute("aria-label")===arguments[0]', [range]), range);
+  await d.chooseDates(from, to);
   // A page without a project breakdown can leave the button out.
   await page(d, `return press(control(document.querySelector('[role=group][aria-label=Table]'), 'button', 'Projects'));`);
 }
@@ -213,8 +204,7 @@ async function nowhere(d, f, words, from = D17, to = D18) {
   await show(d, from, to);
   assert.deepEqual((await listed(d)).filter(([name]) => name !== UNKNOWN), []);
   for (const [scene, option] of [['parts', 'Project'], ['map', 'Project'], ['sessions', 'Timeline'], ['table']]) {
-    await d.openScene(scene);
-    if (option) await page(d, `return press([...document.querySelectorAll('.stage-options button')].find(b => b.textContent === arguments[0]));`, option);
+    await d.openScene(scene, option);
     clean(await d.execute('return document.documentElement.outerHTML;'), 'Overview, ' + scene);
   }
   for (const directory of [f.dirs.data, f.dirs.config, f.dirs.cache, f.dirs.state]) assert.deepEqual(await carrying(directory, words), []);

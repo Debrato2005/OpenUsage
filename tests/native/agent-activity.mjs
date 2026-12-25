@@ -135,11 +135,16 @@ function call(session, extra = {}, end = 'PostToolUse') {
 }
 const id = n => `7777777${n}-dddd-4ddd-8ddd-777777777777`;
 
-// Overview, region "Agent activity". Each session is a list item. Its subagents are list items inside it.
+// Overview, region "Agent activity". Prototype 4 shows it in Sessions, Agents (SC-061). Without saved usage there is
+// no Sessions view, and the region stands on the Overview itself. Each session is a list item. Its subagents are list items inside it.
 const rows = d => d.execute(`
   const region = [...document.querySelectorAll('section, [role=region]')].find(n => n.getClientRects().length &&
     (n.getAttribute('aria-label') || (n.getAttribute('aria-labelledby') ?? '').split(/\\s+/).map(i => document.getElementById(i)?.textContent ?? '').join(' ')).trim() === 'Agent activity');
-  if (!region) return null;
+  if (!region) {
+    const tab = document.querySelector('[data-overview] [data-scene=sessions]'), agents = [...document.querySelectorAll('[data-overview] .stage-options button')].find(b => b.textContent.trim() === 'Agents');
+    if (agents) { if (agents.getAttribute('aria-pressed') !== 'true') agents.click(); } else if (tab && tab.getAttribute('aria-pressed') !== 'true') tab.click();
+    return null;
+  }
   const items = [...region.querySelectorAll('li, [role=listitem]')], parent = n => n.parentElement.closest('li, [role=listitem]');
   const own = n => { const copy = n.cloneNode(true); copy.querySelectorAll('ul, ol, [role=list]').forEach(x => x.remove());
     copy.style.cssText = 'position:absolute'; region.append(copy); const words = copy.innerText; copy.remove(); return words.replace(/\\s+/g, ' ').trim(); };

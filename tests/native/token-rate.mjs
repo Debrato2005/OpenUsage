@@ -52,22 +52,10 @@ async function scanned(d) {
     return scan.state === 'idle' && !!scan.lastScanAtUtc;
   }, 'private log scan', 30000);
 }
-const label = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 async function show(d, from, to, tool = 'All tools') {
   await d.navigate('overview');
   await d.openScene('parts', 'Waffle');
-  const summary = '.deck-dates summary';
-  await waitFor(() => d.execute('return !!document.querySelector(arguments[0])?.getClientRects().length', [summary]), 'Dates control');
-  await d.click(summary);
-  for (const [index, value] of [from, to].entries()) {
-    await d.execute('const input=document.querySelectorAll(".deck-dates[open] input")[arguments[0]];' +
-      'Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,arguments[1]);' +
-      'input.dispatchEvent(new Event("input",{bubbles:true}));return true;', [index, value]);
-  }
-  await d.click('.deck-dates button[type=submit]');
-  const range = from === to ? label(from) : label(from) + ' – ' + label(to);
-  await waitFor(() => d.execute('const chip=document.querySelector("[data-range-chip]");' +
-    'return !!chip?.getClientRects().length && chip.getAttribute("aria-label")===arguments[0]', ['Remove ' + range]), range);
+  await d.chooseDates(from, to);
   if (tool === null) return;
   await waitFor(() => d.execute(`const button=[...document.querySelectorAll('[aria-label="Token types for"] button, [aria-label="Token types for"] [role=radio]')]
     .find(n => n.textContent.trim() === arguments[0]); if (!button) return false; button.click(); return true;`, [tool]), 'Token types for ' + tool);

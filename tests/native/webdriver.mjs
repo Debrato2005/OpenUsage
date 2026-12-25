@@ -39,6 +39,12 @@ async function unusedPort() {
   return port;
 }
 
+const renamedPictures = {
+  parts: { Model: ['Models'], Tool: ['Tools'], Project: ['Projects'], Type: ['Token types'], Weekday: ['Weekdays'] },
+  days: { Squares: ['Columns'] }, map: { Model: ['Models'], Project: ['Projects'], Tool: ['Tools'] },
+  week: { Squares: ['Hours'] }, year: { Squares: ['Calendar'] }, left: { Squares: ['Now'], Plan: ['Plan', 'Forecast'] },
+};
+
 export class NativeDriver {
   constructor(application, environment, logPath) {
     this.application = application;
@@ -224,9 +230,24 @@ export class NativeDriver {
     await this.click(`[data-scene="${scene}"]`);
     await waitFor(async () => this.execute('return document.querySelector(arguments[0])?.getAttribute("aria-pressed")==="true";', [`[data-scene="${scene}"]`]), `open ${scene} view`);
     if (!option) return;
-    const choose = 'const node=[...document.querySelectorAll(".stage-options button")].find(node=>node.textContent===arguments[0]);';
-    await this.execute(`${choose}node.click();return true;`, [option]);
-    await waitFor(async () => this.execute(`${choose}return node?.getAttribute("aria-pressed")==="true";`, [option]), `open ${scene}, ${option}`);
+    // Prototype 4 renames some pictures (SC-061). The new name comes first.
+    const names = [...renamedPictures[scene]?.[option] ?? [], option];
+    const choose = 'const all=[...document.querySelectorAll(".stage-options [role=group][aria-label=\'Show as\'] button")];const node=arguments[0].map(name=>all.find(node=>node.textContent.trim()===name)).find(Boolean);';
+    await waitFor(async () => this.execute(`${choose}if(!node)return false;node.click();return true;`, [names]), `${scene}, ${option}`);
+    await waitFor(async () => this.execute(`${choose}return node?.getAttribute("aria-pressed")==="true";`, [names]), `open ${scene}, ${option}`);
+  }
+
+  // Asks the Overview for exact days, and waits until its numbers count them.
+  async chooseDates(from, to) {
+    const visible = 'const seen=node=>!!node?.getClientRects().length;';
+    const key = `${visible}const node=[...document.querySelectorAll("[data-overview] :is(summary,button)")].find(node=>seen(node)&&node.textContent.trim()==="Dates");`;
+    await waitFor(async () => this.execute(`${key}node?.click();return !!node;`), 'Dates control');
+    const form = `${visible}const form=[...document.querySelectorAll("dialog,form,[role=dialog]")].find(node=>seen(node)&&(node.getAttribute("aria-label")||(node.getAttribute("aria-labelledby")??"").split(" ").map(id=>document.getElementById(id)?.textContent??"").join(" ")).trim()==="Dates");`;
+    await waitFor(async () => this.execute(`${form}return form?.querySelectorAll("input[type=date]").length===2;`), 'Dates');
+    for (const [index, value] of [from, to].entries()) await this.execute(`${form}const input=form.querySelectorAll("input[type=date]")[arguments[0]];` +
+      'Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,arguments[1]);input.dispatchEvent(new Event("input",{bubbles:true}));return true;', [index, value]);
+    await waitFor(async () => this.execute(`${form}const node=[...form.querySelectorAll("button")].find(node=>node.textContent.trim()==="Apply");if(!node||node.disabled)return false;node.click();return true;`), 'Apply');
+    await waitFor(async () => this.execute('return document.querySelector("[data-year-strip]")?.dataset.yearStrip===arguments[0];', [`${from}:${to}`]), `${from} to ${to}`);
   }
 
   async readProfileQuota(profileId) {

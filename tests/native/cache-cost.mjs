@@ -50,22 +50,6 @@ async function overview(d) {
   await d.openScene('parts', 'Waffle');
 }
 
-async function selectDates(d, from, to) {
-  const summary = '.deck-dates summary';
-  await waitFor(() => d.execute('return !!document.querySelector(arguments[0])?.getClientRects().length', [summary]), 'Dates control');
-  await d.click(summary);
-  for (const [index, value] of [from, to].entries()) {
-    await d.execute('const input=document.querySelectorAll(".deck-dates[open] input")[arguments[0]];' +
-      'Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,arguments[1]);' +
-      'input.dispatchEvent(new Event("input",{bubbles:true}));return true;', [index, value]);
-  }
-  await d.click('.deck-dates button[type=submit]');
-  const label = date => 'Dec ' + date.slice(-2);
-  const range = from === to ? label(from) : label(from) + ' – ' + label(to);
-  await waitFor(() => d.execute('const chip=document.querySelector("[data-range-chip]");' +
-    'return !!chip?.getClientRects().length && chip.getAttribute("aria-label")===arguments[0]', ['Remove ' + range]), range);
-}
-
 async function rendered(d, section, expected, row = '') {
   const selector = '[data-usage-breakdown="' + section + '"]' + row;
   let text;
@@ -79,7 +63,7 @@ async function rendered(d, section, expected, row = '') {
 
 async function cache(d, expected) {
   await overview(d);
-  await selectDates(d, ...days);
+  await d.chooseDates(...days);
   return rendered(d, 'cache', expected);
 }
 
@@ -104,7 +88,7 @@ for (const [tool, rows, uncached, writes] of [
       ['Output', 12], ...(tool === 'codex' ? [['Reasoning', 4]] : [])]) {
       assert.match(text, new RegExp(label + '\\s+' + count + '\\b', 'i'));
     }
-    await selectDates(d, days[1], days[1]);
+    await d.chooseDates(days[1], days[1]);
     await rendered(d, 'cache', /input cache hit rate\s+10%/i);
   }, prepare(tool, rows));
 }
@@ -141,7 +125,7 @@ await journey('mixed-missing-reads', async d => {
   const text = await cache(d, /(?:reads?\s*[:–—-]?\s*(?:are\s+)?(?:missing|unavailable|unknown)|(?:missing|unavailable|unknown)\s+(?:cache\s+)?reads?)/i);
   assert.match(text, /input cache hit rate/i);
   assert.doesNotMatch(text, /\d\s*%|(?:uncached input|cache reads?)\s+\d/i);
-  await selectDates(d, days[0], days[0]);
+  await d.chooseDates(days[0], days[0]);
   await rendered(d, 'cache', /input cache hit rate\s+90%/i);
 }, prepare('codex', [[10, 9], [90, undefined]]));
 
@@ -213,7 +197,7 @@ await journey('effective-prices', async (d, restart) => {
   const today = (await usage(d, days[1])).cost.channels.find(c => c.channel === 'direct');
   assert.equal(today.equivalentApi.find(x => x.currency === 'USD').micros, '3250000');
   await overview(d);
-  await selectDates(d, ...days);
+  await d.chooseDates(...days);
   for (const [key, label, value] of [['price', /subscription price/i, '20'], ['balance', /balance/i, '7'],
     ['metered', /metered usage/i, '9']]) {
     assert.match(await costRow(d, key, amount('USD', value)), label);
@@ -225,7 +209,7 @@ await journey('effective-prices', async (d, restart) => {
   const text = await rendered(d, 'cost', /equivalent API value/i);
   assert.doesNotMatch(text, /paid|saved on (a )?subscription/i);
   assert.doesNotMatch(text, /\b(?:combined|(?:grand\s+)?total)\b(?:\s+(?:api|cost|value|equivalent|currencies|total))*\s*[:=]?\s*(?:USD|EUR|[$€]|\d)/i);
-  await selectDates(d, days[1], days[1]);
+  await d.chooseDates(days[1], days[1]);
   await channelCost(d, 'direct', '0.5', '3.25', '0.75');
 });
 
@@ -237,7 +221,7 @@ await journey('partial-price', async (d, restart) => {
   assert.deepEqual(c.equivalentApi, [money('USD', '2000000')]);
   assert.deepEqual([c.pricedTokens, c.unpricedTokens, c.estimatedCacheSavings], ['850000', '250000', null]);
   await overview(d);
-  await selectDates(d, ...days);
+  await d.chooseDates(...days);
   const text = (await costRow(d, 'direct', amount('USD', '2'))).replaceAll(',', '');
   assert.match(text, /\bdirect\b/i);
   assert.match(text, /equivalent API value/i);
@@ -269,7 +253,7 @@ await journey('bundled-model-days', async d => {
     assert.deepEqual(day.scannerEstimates, [money('USD', '4250150')]);
   }
   await overview(d);
-  await selectDates(d, ...days);
+  await d.chooseDates(...days);
   await costRow(d, 'unknown', amount('USD', '8.5003'));
   const scanner = await costRow(d, 'scanner', amount('USD', '8.5003'));
   assert.equal(scanner.match(/USD/g)?.length, 1);
@@ -293,7 +277,7 @@ await journey('scanner-currencies', async d => {
   assert.deepEqual([channel.pricedTokens, channel.unpricedTokens], ['2200000', '1100000']);
   assert.deepEqual(channel.equivalentApi, [money('USD', '2200000')]);
   await overview(d);
-  await selectDates(d, ...days);
+  await d.chooseDates(...days);
   const scanner = await costRow(d, 'scanner', amount('EUR', '0.9'));
   assert.match(scanner, amount('USD', '3.75'));
   assert.equal(scanner.match(/(?:EUR|USD)\s+\d/g)?.length, 2);

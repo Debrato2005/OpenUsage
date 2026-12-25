@@ -28,13 +28,25 @@ DOC_ORDER = (
 HEADING_RE = re.compile(r"^(#{1,4})\s+(.*)$")
 MAX_SECTION_LINES = 40
 MAX_LINE_CHARS = 320
+# Requirements and live owner decisions are the spec, so a cut line would hide part of it.
+FULL_TEXT_DOCS = {"docs/SRS.md", "docs/srs-clarifications.md"}
 
 
 def truncate_line(line: str, max_chars: int = MAX_LINE_CHARS) -> str:
     clean = line.rstrip("\r\n")
     if len(clean) <= max_chars:
         return clean
-    return clean[: max_chars - 1] + "…"
+    return f"{clean[:max_chars]} [CUT: {len(clean) - max_chars} more characters, read this line in the file]"
+
+
+def show(line: str, rel: str) -> str:
+    return line.rstrip("\r\n") if rel in FULL_TEXT_DOCS else truncate_line(line)
+
+
+def id_pattern(query_id: str) -> str:
+    """AT-042 and AT-42 name the same case."""
+    m = re.fullmatch(r"(.*?-)0*(\d+)", query_id)
+    return re.escape(m.group(1)) + "0*" + m.group(2) if m else re.escape(query_id)
 
 
 def existing_docs(root: Path) -> List[Path]:
@@ -86,7 +98,7 @@ def lookup_id_in_file(
     max_hits: int,
 ) -> List[str]:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    pat = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(query_id) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
+    pat = re.compile(r"(?<![A-Za-z0-9_])" + id_pattern(query_id) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
     rel = rel_label(path, root)
     output: List[str] = []
     covered_until = -1
@@ -105,7 +117,7 @@ def lookup_id_in_file(
             slice_end = min(end, i + MAX_SECTION_LINES)
             output.append(f"--- {rel}:{i + 1} ---")
             for k in range(i, slice_end):
-                output.append(f"{k + 1}: {truncate_line(lines[k])}")
+                output.append(f"{k + 1}: {show(lines[k], rel)}")
             if end > slice_end:
                 output.append(f"... ({end - slice_end} more lines in section; read {rel}:{slice_end + 1}-{end})")
             covered_until = end - 1
@@ -114,12 +126,12 @@ def lookup_id_in_file(
             hdr = find_table_header(lines, i)
             output.append(f"--- {rel}:{i + 1} ---")
             if hdr and hdr[0] not in printed_headers and hdr[0] != i:
-                output.append(f"{hdr[0] + 1}: {truncate_line(hdr[1])}")
+                output.append(f"{hdr[0] + 1}: {show(hdr[1], rel)}")
                 printed_headers.add(hdr[0])
-            output.append(f"{i + 1}: {truncate_line(line)}")
+            output.append(f"{i + 1}: {show(line, rel)}")
             hits += 1
         else:
-            output.append(f"{rel}:{i + 1}: {truncate_line(line)}")
+            output.append(f"{rel}:{i + 1}: {show(line, rel)}")
             hits += 1
 
         if hits >= max_hits:
