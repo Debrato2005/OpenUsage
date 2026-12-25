@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 slice10b slice10b-versions dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|slice6b|slice6c|slice7b|slice8a|slice8b|slice10a1|slice10a2|slice10a3|dispatch) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|slice6b|slice6c|slice7b|slice8a|slice8b|slice10a1|slice10a2|slice10a3|slice10b|slice10b-versions|dispatch) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a slice6b slice6c slice7b slice8a slice8b slice10a1 slice10a2 slice10a3 slice10b slice10b-versions dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -209,6 +209,13 @@ if has slice10a2; then
 fi
 if has slice10a3; then
   check slice10a3 bun run test:renderer tests/renderer/machine-accounts.spec.ts tests/renderer/machine-rank.spec.ts tests/renderer/machine-settings.spec.ts tests/renderer/machine-missing.spec.ts tests/renderer/machine-foundation.spec.ts tests/renderer/activity-history.spec.ts --workers=2 --output="$evidence/10a3"
+fi
+if has slice10b; then
+  check slice10b bun run test:renderer tests/renderer/slice10b-screens.spec.ts tests/renderer/diagnostics.spec.ts --workers=2 --output="$evidence/10b"
+  check slice10b-speed node tests/tools/first-open.mjs --views --max-ratio 0.5
+fi
+if has slice10b-versions; then
+  check slice10b-versions bun run test:renderer tests/renderer/slice10b-versions.spec.ts --workers=1 --output="$evidence/10b-versions"
 fi
 if has renderer; then
   check renderer bun run test:renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts tests/renderer/catalog-consent.spec.ts --workers=1 --output="$evidence/renderer-results"
