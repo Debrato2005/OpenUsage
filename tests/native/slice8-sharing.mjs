@@ -441,7 +441,13 @@ await journey('public-profile-controls-and-device-id', async (driver, restart) =
     assert.equal(enabled.public, true);
     assert.equal(enabled.url, `${servers2.board.origin}/u/synthetic-user`);
     assert.ok(enabled.preview, 'preview data contract must be populated after Rank sync');
-    assert.deepEqual(Object.keys(enabled.preview).sort(), ['activeDays', 'estimatedValueMicros', 'lastActive', 'login', 'totalTokens']);
+    assert.deepEqual(Object.keys(enabled.preview).sort(), ['activeDays', 'days', 'estimatedValueMicros', 'lastActive', 'login', 'totalTokens', 'windowEnd']);
+    assert.equal(enabled.preview.windowEnd, START.slice(0, 10));
+    assert.deepEqual(enabled.preview.days, [
+      { date: '2026-12-17', totalTokens: '5000' },
+      { date: '2026-12-18', totalTokens: '7500' },
+    ]);
+    assert.deepEqual((await read(driver, 'load_public_profile')).preview, enabled.preview);
     assert.equal(enabled.preview.login, 'synthetic-user');
     assert.equal(enabled.preview.totalTokens, '12500');
     assert.equal(enabled.preview.activeDays, '2');
