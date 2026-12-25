@@ -89,7 +89,7 @@ export function around(s: Scope, u: Unit, bars: Bar[], { hub, clock }: Around): 
     }
     if (!rings.length) unit = larger(unit);
   }
-  const size = side(c), targets: Target[] = [], bed: NonNullable<Layout['bed']> = [], lines: Line[] = [], labels: Label[] = [], hits: Hit[] = [], high = peakOf(bars);
+  const size = side(c), targets: Target[] = [], bed: NonNullable<Layout['bed']> = [], lines: Line[] = [], labels: Label[] = [], hits: Hit[] = [], high = peakOf(bars), amount = (bar: Bar) => bar.parts.length ? u.compact(bar.total) : '—';
   bars.forEach((bar, j) => {
     const keys = filled(s, bar, unit, most); let i = 0;
     for (const [r, m] of rings) for (let e = 0; e < m; e++, i++) {
@@ -97,9 +97,9 @@ export function around(s: Scope, u: Unit, bars: Bar[], { hub, clock }: Around): 
       bed.push(spot);
       if (keys[i]) targets.push({ id: `${bar.id},${i}`, ...spot, ...keys[i]! });
     }
-    hits.push({ area: { cx, cy, r0: r0 - 3, r1: R + 3, a0: j * A - quarter + .012, a1: (j + 1) * A - quarter - .012 }, hub: [u.compact(bar.total), bar.axis, (j + .5) * A], tip: () => tipOf(bar, u), run: bar.run });
+    hits.push({ area: { cx, cy, r0: r0 - 3, r1: R + 3, a0: j * A - quarter + .012, a1: (j + 1) * A - quarter - .012 }, hub: [amount(bar), bar.axis, (j + .5) * A], tip: () => tipOf(bar, u), run: bar.run });
   });
-  const knob = Math.max(24, (r0 - c * .2 - (ph ? 4 : 8)) * 2), rest: [string, string, number] = hub.text ? [...hub.text, 0] : [u.compact(bars[high]!.total), bars[high]!.axis, (high + .5) * A];
+  const knob = Math.max(24, (r0 - c * .2 - (ph ? 4 : 8)) * 2), rest: [string, string, number] = hub.text ? [...hub.text, 0] : [amount(bars[high]!), bars[high]!.axis, (high + .5) * A];
   labels.push({ id: hub.id, x: cx, y: cy, ax: .5, ay: .5, look: 'hub', width: knob, height: knob, ...(hub.name ? { name: hub.name } : {}), ...(hub.run ? { run: hub.run } : {}), node: over => <Hub size={knob} show={over?.hub ?? rest} /> });
   if (clock) for (let hour = 0; hour < 24; hour++) {
     const a = hour / 24 * Math.PI * 2 - quarter, main = hour % 6 === 0, from = R + (ph ? 4 : 6), long = main ? 0 : hour % 3 ? 3 : 6, away = R + (ph ? 11 : 15);

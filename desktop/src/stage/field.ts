@@ -1,5 +1,3 @@
-import { prefersReducedMotion } from '../viz';
-
 /** One key. Its brightness is `a`: a dim key is a deep shade of its own colour, never a see-through one.
  * A wide target is a bar from x - s / 2, and a round one is a circle or a bar with round ends. */
 export type Target = { id?: string; x: number; y: number; s: number; w?: number; ink: string; a?: number; rot?: number; hollow?: boolean; outline?: string; round?: boolean; hit?: number; group?: string; key?: string | null; tool?: string | null;
@@ -24,6 +22,7 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] 
 const css = (c: Rgb, alpha = 1) => alpha >= 1 ? `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})` : `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${alpha})`;
 const same = (a: Paint, b: Paint) => a.ink === b.ink && a.b === b.b && a.split === b.split && a.at === b.at && a.edge === b.edge && a.hollow === b.hollow;
 const QUARTER = Math.PI / 2;
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function grouped<T>(list: T[], name: (item: T) => string) { const out = new Map<string, T[]>(); for (const item of list) { const own = out.get(name(item)); if (own) own.push(item); else out.set(name(item), [item]); } return out; }
 
 /** The board. Lit keys fly on springs between the pictures, and each one lands on a dark key. */
@@ -51,7 +50,7 @@ export class Field {
 
   show(picture: Picture, how: How) {
     if (!this.w) return;
-    const now = performance.now(), quick = prefersReducedMotion(), targets = picture.targets.flatMap((t, i) => t ? [{ t, id: t.id ?? `#${i}` }] : []);
+    const now = performance.now(), quick = still(), targets = picture.targets.flatMap((t, i) => t ? [{ t, id: t.id ?? `#${i}` }] : []);
     this.layBed(picture.bed ?? [], how === 'view' && !quick && !this.first, now);
     this.lines = picture.lines; this.draw = quick || how !== 'view' ? 1 : -.45;
     const reach = quick || how === 'flow' ? 0 : this.first ? 700 : 320;
@@ -105,12 +104,12 @@ export class Field {
   /** A pan moves every key with the hand, so nothing lags behind it. */
   shift(dx: number) { for (const key of this.keys) key.x += dx; this.wake(); }
   /** Dims every key that fails the test. Null lights them all. */
-  light(test: Test) { this.test = test; this.relight(prefersReducedMotion()); this.wake(); }
+  light(test: Test) { this.test = test; this.relight(still()); this.wake(); }
   /** The part under the pointer gets an edge. */
   point(area: Area | null) { if (this.hot !== area) { this.hot = area; this.wake(); } }
   /** A press pushes the keys around it, and their springs bring them back. */
   push(x: number, y: number) {
-    if (prefersReducedMotion()) return;
+    if (still()) return;
     const reach = Math.min(190, this.w * .24);
     for (const key of this.keys) { const dx = key.x - x, dy = key.y - y, d = Math.hypot(dx, dy); if (d < reach) { const f = (1 - d / reach) ** 2 * 520 / (d + 6); key.vx += dx * f; key.vy += dy * f; key.rest = false; } }
     this.wake();

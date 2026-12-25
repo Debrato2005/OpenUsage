@@ -5,7 +5,7 @@ import { allTools, localLogToolNames, localLogToolTints, type LocalLogTool } fro
 import { apportion } from '../report/groups';
 import { compactCount } from '../usage-format';
 import { TipRow, TipTitle } from '../viz';
-import { calendar, milestones, type Day, type Milestone } from './calendar';
+import { calendar, milestones, recordName, type Day } from './calendar';
 import { addDays, at, span, weekdayOf } from './facts';
 import type { Place, Target } from './field';
 import { pixels } from './glyphs';
@@ -36,7 +36,7 @@ export function finger(s: Scope): Layout {
       if (tool) targets.push({ id: `${k},${i}`, ...spot, ink: pinned ?? tint(tool), a: (dim ? .4 : 1) * bright[Math.min(4, Math.floor((i + 1) / full * 4.999))]!, key: `tool:${tool}`, tool });
     });
     const name = g.from === g.to ? dayName(g.from) : range(g.from, g.to);
-    hits.push({ area: { cx, cy, r0, r1: R + 4, a0: j * wide * A - quarter, a1: (j + 1) * wide * A - quarter, twist }, quiet: true, hub: [compactCount(g.total), g.from === g.to ? monthDay(g.from) : range(g.from, g.to), (j + .5) * wide * A], run: () => s.unfold?.(g.from, g.to), tip: () => <><TipTitle>{name}</TipTitle>{g.tools.size ? toolRows(g.tools, unitOf(s)) : null}<TipRow strong={g.tools.size > 1} name="Tokens" value={g.own.every(d => d.total === null) ? na : exact.format(g.total)} /></> });
+    hits.push({ area: { cx, cy, r0, r1: R + 4, a0: j * wide * A - quarter, a1: (j + 1) * wide * A - quarter, twist }, quiet: true, hub: [g.own.every(d => d.total === null) ? '—' : compactCount(g.total), g.from === g.to ? monthDay(g.from) : range(g.from, g.to), (j + .5) * wide * A], run: () => s.unfold?.(g.from, g.to), tip: () => <><TipTitle>{name}</TipTitle>{g.tools.size ? toolRows(g.tools, unitOf(s)) : null}<TipRow strong={g.tools.size > 1} name="Tokens" value={g.own.every(d => d.total === null) ? na : exact.format(g.total)} /></> });
   });
   const all = sum(days.map(d => d.total ?? 0n)), day = days[focus], knob = Math.max(40, (r0 - (ph ? 6 : 10)) * 2), rest: [string, string, number] = day ? [day.total === null ? '—' : compactCount(day.total), monthDay(day.date), (Math.floor(focus / per) + .5) * wide * A] : [compactCount(all), `${days.length} days`, 0], absent = days.filter(d => d.total === null).length;
   return { targets, bed, lines: [], hits, sort: 'finger', labels: [{ id: 'hub', x: cx, y: cy, ax: .5, ay: .5, look: 'hub', width: knob, height: knob, node: over => <Hub size={knob} show={over?.hub ?? rest} /> }],
@@ -86,7 +86,6 @@ export function yearRecords(s: Scope): Layout {
   return board(s, first, last, cells, entry, { summary: 'Records of the year', rows: list.map(e => [e.name, `${e.big}, ${e.note}`]), extra: <Button className="stage-key" variant="outline" onClick={() => s.unfold?.(entry.from, entry.to)}>Open {entry.from === entry.to ? 'day' : 'days'}</Button>,
     side: { kind: 'list', at: 'start', width: 222, node: <>{['Bests', 'Firsts'].map(group => { const own = list.filter(e => e.group === group); return own.length ? <div key={group}><h2>{group}</h2><div className="side-list">{own.map(e => <button key={e.name} type="button" aria-pressed={e === entry} onClick={() => s.put?.({ record: list.indexOf(e) })}><span>{e.name}</span><b>{e.name === 'Longest streak' ? days(span(e.from, e.to)) : e.group === 'Firsts' ? e.note : e.big}</b></button>)}</div></div> : null; })}</> } });
 }
-export const recordName = (m: Milestone) => Object.hasOwn(localLogToolNames, m.name) ? `First ${localLogToolNames[m.name as LocalLogTool]}` : m.name;
 /** The steps that the shown period reached, one after the other. */
 export function periodRecords(s: Scope): Layout {
   const { w, h, view } = s, all = daysOf(s), list = milestones(all), found = list.findIndex(m => m.name + m.date === s.spot?.moment), index = found < 0 ? list.length - 1 : found, m = list[index];

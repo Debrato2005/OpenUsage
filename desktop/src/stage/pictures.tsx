@@ -66,8 +66,8 @@ export function parts(s: Scope, by: By): Layout {
   const list = s.hold(`groups:${by}`, found).map(g => found.find(f => f.key === g.key) ?? { ...g, parts: new Map() });
   for (const g of found) if (!list.some(x => x.key === g.key)) list.push(g);
   const lane = (g: Group): Lane => {
-    const ink = by === 'model' ? isOther(g) || g.key.startsWith('unit:') ? 'other' : s.ink(g.key) : null, plain = by === 'project' && !g.key.startsWith('unit:') && !g.key.endsWith(':') ? g.name.slice(short) : g.name;
-    return { id: `${by}:${g.key}`, key: g.key, name: plain, tokens: tokensOf(g), parts: allTools.flatMap(tool => { const v = g.parts.get(tool); return v ? [{ key: g.key, name: localLogToolNames[tool], tool, tokens: v, ink: ink ?? (s.pin?.startsWith('model:') ? s.ink(s.pin) : tint(tool)) }] : []; }), ...(prior && pinnable(g) ? { prior: prior.get(g.key) ?? 0n } : {}) };
+    const ink = by === 'model' ? isOther(g) || g.key.startsWith('unit:') ? 'other' : s.ink(g.key) : null, before = prior?.get(g.key), plain = by === 'project' && !g.key.startsWith('unit:') && !g.key.endsWith(':') ? g.name.slice(short) : g.name;
+    return { id: `${by}:${g.key}`, key: g.key, name: plain, tokens: tokensOf(g), parts: allTools.flatMap(tool => { const v = g.parts.get(tool); return v ? [{ key: g.key, name: localLogToolNames[tool], tool, tokens: v, ink: ink ?? (s.pin?.startsWith('model:') ? s.ink(s.pin) : tint(tool)) }] : []; }), ...(before !== undefined && pinnable(g) ? { prior: before } : {}) };
   };
   const rows = list.map(lane);
   if (by !== 'weekday') rows.sort((a, b) => Number(a.key.startsWith('unit:')) - Number(b.key.startsWith('unit:')) || (b.tokens > a.tokens ? 1 : b.tokens < a.tokens ? -1 : 0));
@@ -150,7 +150,7 @@ export function map(s: Scope, row: MapRow): Layout {
       const x = l + cw * j + (cw - wide * pitch) / 2, v = line.get(k) ?? 0n, count = keysFor(v, unit);
       rack(bed, x, y, wide, deep, pitch);
       for (let q = 0; q < count; q++) targets.push({ id: `${key}:${k}:${q}`, x: x + (q % wide + .5) * pitch, y: y + (deep - Math.floor(q / wide) - .5) * pitch, s: size, ink, ...(known ? { key, tool: about!.tool } : {}) });
-      hits.push({ area: { x: x - 2, y: y - 2, w: wide * pitch + 4, h: deep * pitch + 4 }, run: known ? () => s.toggle(key) : undefined, tip: () => <><TipTitle>{about?.name ?? name}, {cellName(k)}</TipTitle>{unknown && <TipRow name={absent} value="" />}<TipRow {...(about ? { ink } : {})} name={u.Word} value={u.exact(v)} />{total > 0n && <TipRow name="Share of row" value={percentText(v, total)} />}</> });
+      hits.push({ area: { x: x - 2, y: y - 2, w: wide * pitch + 4, h: deep * pitch + 4 }, run: known ? () => s.toggle(key) : undefined, tip: () => <><TipTitle>{about?.name ?? name}, {cellName(k)}</TipTitle>{unknown && <TipRow name={absent} value="" />}<TipRow {...(about ? { ink } : {})} name={u.Word} value={line.has(k) ? u.exact(v) : u.value ? na : 'No saved usage'} />{line.has(k) && <TipRow name="Share of row" value={percentText(v, total)} />}</> });
     });
   });
   const stride = Math.max(1, Math.ceil((column === 'weekday' ? 28 : 46) / cw));
@@ -183,7 +183,7 @@ export function clock(s: Scope): Layout {
   const bars = cells.map((cell, k): Bar => ({ id: String(k), name: `${hourName(k)} to ${hourName((k + 1) % 24)}`, axis: hourName(k), parts: cellParts(cell), total: cellTotal(cell) })), peak = bars[peakOf(bars)]!;
   const open = () => s.open({ label: 'Busiest hour details', title: peak.axis, content: <dl className="detail-rows"><dt>{u.Word}</dt><dd>{u.exact(peak.total)}, {percentText(peak.total, all)} of the hours reported</dd>{peak.parts.map(p => <span className="detail-row-pair" key={p.key}><dt>{p.name}</dt><dd>{u.exact(p.tokens)}</dd></span>)}{source(s.view)}</dl> });
   const picture = around(s, u, bars, { clock: true, hub: { id: 'peak', name: `Busiest hour ${peak.axis}: ${u.exact(peak.total)} ${u.word}`, run: open } }), ph = phone(w), edge = ph ? 10 : 22;
-  const quads = ([['Night', 0, 1, 0], ['Morning', 6, 1, 1], ['Afternoon', 12, 0, 1], ['Evening', 18, 0, 0]] as const).map(([name, from, ax, ay]): Label => { const v = sum(bars.slice(from, from + 6).map(b => b.total)); return { id: `q:${name}`, x: ax ? w - edge : edge, y: ay ? h - edge : edge, ax, ay, look: 'quad', node: <><b>{name}</b><small>{ph ? '' : `${u.compact(v)}, `}{all > 0n ? percentText(v, all) : na}</small></> }; });
+  const quads = ([['Night', 0, 1, 0], ['Morning', 6, 1, 1], ['Afternoon', 12, 0, 1], ['Evening', 18, 0, 0]] as const).map(([name, from, ax, ay]): Label => { const v = sum(bars.slice(from, from + 6).map(b => b.total)); return { id: `q:${name}`, x: ax ? w - edge : edge, y: ay ? h - edge : edge, ax, ay, look: 'quad', node: <><b>{name}</b><small>{v > 0n ? `${ph ? '' : `${u.compact(v)}, `}${percentText(v, all)}` : na}</small></> }; });
   return { ...picture, labels: [...picture.labels, ...quads], amounts: amountsOf(cells), caption, summary: `${u.Word} by hour of the day`, head: ['Hour', u.Word], rows: bars.map(b => [b.axis, b.total > 0n ? u.exact(b.total) : na]) };
 }
 /** The hours of the week as a grid, with the sum of each hour above it. */
@@ -203,11 +203,12 @@ export function week(s: Scope): Layout {
     if (v === busiest && v > 0n && !labels.some(q => q.id === 'peak')) { const text = u.compact(v), half = text.length * 3.4 + 6; labels.push({ id: 'peak', x: Math.max(half, Math.min(x + m * p / 2, w - half - 2)), y: base - Math.ceil(count / m) * p - 18, ax: .5, look: 'tag', node: <b>{text}</b> }); }
   });
   rack(bed, x0, y0, 24, 7, pitch);
+  const daily = short.map((_, d) => sum(cells.slice(d * 24, d * 24 + 24).map(cellTotal)));
   short.forEach((day, d) => {
     // Where a row is lower than a line of text, only every second or third row has its words.
     const named = d % Math.max(1, Math.ceil(11.5 / pitch)) === 0;
     if (named) labels.push({ id: `w${d}`, x: x0 - 9, y: y0 + (d + .5) * pitch, ax: 1, ay: .5, look: 'axis', node: day, focus: `weekday:${d}` });
-    if (!ph && named) labels.push({ id: `s${d}`, x: x0 + 24 * pitch + 10, y: y0 + (d + .5) * pitch, ay: .5, look: 'axis', node: u.compact(sum(cells.slice(d * 24, d * 24 + 24).map(cellTotal))) });
+    if (!ph && named && daily[d]! > 0n) labels.push({ id: `s${d}`, x: x0 + 24 * pitch + 10, y: y0 + (d + .5) * pitch, ay: .5, look: 'axis', node: u.compact(daily[d]!) });
     for (let k = 0; k < 24; k++) {
       const cell = cells[d * 24 + k]!, v = cellTotal(cell), x = x0 + k * pitch, y = y0 + d * pitch, lead = leader(cell);
       if (lead) targets.push({ id: `${d},${k}`, x: x + pitch / 2, y: y + pitch / 2, s: size, ink: plain ? one : pinned ?? tint(lead), a: level(ratio(v, most)), ...(v === most ? { outline: 'peak' } : {}), ...(plain ? { key: 'day' } : { key: `tool:${lead}`, tool: lead }) });
@@ -215,7 +216,7 @@ export function week(s: Scope): Layout {
     }
   });
   for (let k = 0; k < 24; k += pitch * 3 < 33 ? 6 : 3) labels.push({ id: `x${k}`, x: x0 + (k + .5) * pitch, y: y0 + 7 * pitch + 6, ax: .5, look: 'axis', node: hourName(k) });
-  return { targets, bed, lines: [], labels, hits, caption, amounts: amountsOf(cells), unit: <>{rampOf(s, tools, most, u)}<i className="unit-key" />{u.compact(unit)} above</>, summary: `${u.Word} by weekday and hour`, head: ['Weekday', u.Word], rows: short.map((d, i) => [d, u.exact(sum(cells.slice(i * 24, i * 24 + 24).map(cellTotal)))]) };
+  return { targets, bed, lines: [], labels, hits, caption, amounts: amountsOf(cells), unit: <>{rampOf(s, tools, most, u)}<i className="unit-key" />{u.compact(unit)} above</>, summary: `${u.Word} by weekday and hour`, head: ['Weekday', u.Word], rows: short.map((d, i) => [d, daily[i]! > 0n ? u.exact(daily[i]!) : na]) };
 }
 
 /** The totals of each day of the year after the tool filter and the pin. A pinned model or project comes from the day facts. */
