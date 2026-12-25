@@ -75,15 +75,102 @@ impl PrivateSnapshot {
         revision: u64,
         input: SnapshotInput<'_>,
     ) -> Result<Self, SnapshotError> {
+        Self::project_with_paces(device_id, revision, input, &[])
+    }
+
+    /// Projects a snapshot and attaches Rust-computed `pace` objects to quota windows.
+    /// `pace` is excluded from `content_digest` so time-based staleness never triggers
+    /// spurious change-only uploads when underlying readings are unchanged.
+    pub(crate) fn project_with_paces(
+        device_id: Uuid,
+        revision: u64,
+        input: SnapshotInput<'_>,
+        paces: &[std::collections::BTreeMap<(usize, &'static str), crate::pace::WindowPace>],
+    ) -> Result<Self, SnapshotError> {
         if !sync_id(device_id) || revision == 0 {
             return Err(SnapshotError::InvalidInput);
         }
         let mut value = projection::snapshot(device_id, revision, input)?;
+        if let Some(profiles) = value
+            .get_mut("profiles")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for (profile_index, profile_val) in profiles.iter_mut().enumerate() {
+                let Some(profile_paces) = paces.get(profile_index) else {
+                    continue;
+                };
+                if let Some(limits) = profile_val
+                    .get_mut("quota")
+                    .and_then(|q| q.get_mut("limits"))
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for (limit_index, limit_val) in limits.iter_mut().enumerate() {
+                        for field in ["primary", "secondary"] {
+                            if let Some(pace) = profile_paces.get(&(limit_index, field))
+                                && let Some(window_obj) = limit_val
+                                    .get_mut(field)
+                                    .and_then(serde_json::Value::as_object_mut)
+                            {
+                                window_obj.insert(
+                                    "pace".to_owned(),
+                                    serde_json::json!({
+                                        "state": pace.state.as_str(),
+                                        "evenPaceBp": pace.even_pace_bp,
+                                        "rateBpPerHour": pace.rate_bp_per_hour,
+                                        "projectedUsedBp": pace.projected_used_bp,
+                                    }),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let mut output = SnapshotBytes::with_limit(MAX_PLAINTEXT);
         serde_json::to_writer(&mut output, &value).map_err(|_| SnapshotError::TooLarge)?;
         if let Some(object) = value.as_object_mut() {
             object.remove("capturedAtUtc");
             object.remove("revision");
+            if let Some(local_usage) = object
+                .get_mut("localUsage")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                local_usage.remove("fromDate");
+                local_usage.remove("toDate");
+                if let Some(grouped) = local_usage
+                    .get_mut("grouped")
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for group in grouped {
+                        if let Some(group_obj) = group.as_object_mut() {
+                            group_obj.remove("window");
+                        }
+                    }
+                }
+            }
+            if let Some(profiles) = object
+                .get_mut("profiles")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for profile_val in profiles {
+                    if let Some(limits) = profile_val
+                        .get_mut("quota")
+                        .and_then(|q| q.get_mut("limits"))
+                        .and_then(serde_json::Value::as_array_mut)
+                    {
+                        for limit_val in limits {
+                            for field in ["primary", "secondary"] {
+                                if let Some(window_obj) = limit_val
+                                    .get_mut(field)
+                                    .and_then(serde_json::Value::as_object_mut)
+                                {
+                                    window_obj.remove("pace");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         let mut digest_bytes = Zeroizing::new(Vec::new());
         serde_json::to_writer(&mut *digest_bytes, &value)

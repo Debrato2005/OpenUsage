@@ -3,13 +3,16 @@ use super::{
     LocalSyncError, PrivateSnapshot, SharedSource, SnapshotActivity, SnapshotError, SnapshotInput,
     SnapshotLeague, SnapshotLocalUsage, SnapshotProfile, sync_id,
 };
-use crate::{LogConsent, Storage, SubscriptionRecord};
+use crate::{
+    LogConsent, ProfileConnectionState, QuotaWindowRole, Storage, SubscriptionRecord,
+    pace::{Bounds, PaceInput, WindowPace, window_pace},
+};
 use sha2::{Digest, Sha256};
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 use uuid::Uuid;
 
-/// The most recent local usage days that a snapshot carries.
-const LOCAL_DAYS: [i64; 3] = [365, 90, 30];
+/// Local usage days carried by every snapshot (never silently shortened; OU-SCALE-002 / SRS §17).
+const LOCAL_DAYS: [i64; 1] = [365];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BuildError {
@@ -177,6 +180,72 @@ impl Storage {
                     .records,
             );
         }
+        let captured_ms = captured_at_utc
+            .parse::<jiff::Timestamp>()
+            .map_err(|_| BuildError::Invalid)?
+            .as_millisecond();
+        let mut paces: Vec<BTreeMap<(usize, &'static str), WindowPace>> =
+            Vec::with_capacity(profiles.len());
+        for (index, profile) in profiles.iter().enumerate() {
+            let mut profile_paces = BTreeMap::new();
+            if let Some(view) = &quotas[index] {
+                let saved = &view.reading;
+                let observed_ms = saved
+                    .commit
+                    .observed_at_utc
+                    .parse::<jiff::Timestamp>()
+                    .map_err(|_| BuildError::Invalid)?
+                    .as_millisecond();
+                let offline = profile.connection_state == ProfileConnectionState::Offline;
+                let age_fresh =
+                    !offline && captured_ms >= observed_ms && captured_ms - observed_ms <= 600_000;
+                let complete = view.audit.reading_status().is_some();
+                for (limit_index, limit) in saved.limits.iter().enumerate() {
+                    for (role, field, window) in [
+                        (QuotaWindowRole::Primary, "primary", &limit.primary),
+                        (QuotaWindowRole::Secondary, "secondary", &limit.secondary),
+                    ] {
+                        let Some(w) = window.as_ref() else {
+                            continue;
+                        };
+                        let bounds = match (w.resets_at_unix, w.window_duration_mins) {
+                            (Some(reset_sec), Some(mins)) if mins > 0 => {
+                                let end_ms = reset_sec.checked_mul(1_000);
+                                let span_ms =
+                                    i64::try_from(mins).ok().and_then(|m| m.checked_mul(60_000));
+                                match (end_ms, span_ms.and_then(|s| end_ms?.checked_sub(s))) {
+                                    (Some(end_ms), Some(start_ms)) if end_ms > start_ms => {
+                                        Bounds::Fixed { start_ms, end_ms }
+                                    }
+                                    _ => Bounds::Unknown,
+                                }
+                            }
+                            _ => Bounds::Unknown,
+                        };
+                        let points = self
+                            .window_pace_points(
+                                saved,
+                                &limit.limit_id,
+                                role,
+                                w.window_duration_mins,
+                                w.resets_at_unix,
+                            )
+                            .map_err(|_| BuildError::ReadFailed)?;
+                        let reset_due = w
+                            .resets_at_unix
+                            .is_some_and(|r| r.saturating_mul(1_000) <= captured_ms);
+                        let pace = window_pace(&PaceInput {
+                            bounds,
+                            points,
+                            fresh: age_fresh && !reset_due,
+                            complete,
+                        });
+                        profile_paces.insert((limit_index, field), pace);
+                    }
+                }
+            }
+            paces.push(profile_paces);
+        }
         let snapshot_profiles = profiles
             .iter()
             .enumerate()
@@ -245,7 +314,7 @@ impl Storage {
                 .iter()
                 .map(|(id, source)| (*id, source.as_str()))
                 .collect();
-            let projected = PrivateSnapshot::project(
+            let projected = PrivateSnapshot::project_with_paces(
                 device_id,
                 revision,
                 SnapshotInput {
@@ -259,6 +328,7 @@ impl Storage {
                     }),
                     leagues,
                 },
+                &paces,
             );
             let digest = match &projected {
                 Ok(snapshot) => {

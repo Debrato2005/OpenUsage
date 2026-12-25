@@ -154,7 +154,8 @@ fn today_tools(storage: &Storage, now: jiff::Timestamp) -> Result<Vec<TrayTool>,
     }
     let mut tools = BTreeMap::new();
     for day in days.keys() {
-        for group in storage.local_usage_read(day, day).map_err(failed)?.grouped {
+        let read = storage.local_usage_read(day, day).map_err(failed)?;
+        for group in read.grouped {
             let Some(zone) = group.scope.time_zone.clone() else {
                 continue;
             };
@@ -171,6 +172,41 @@ fn today_tools(storage: &Storage, now: jiff::Timestamp) -> Result<Vec<TrayTool>,
                     date: day.clone(),
                     time_zone: zone,
                     tokens: total.total_tokens.to_string(),
+                },
+            );
+        }
+        let mut legacy_totals: BTreeMap<String, (String, u128)> = BTreeMap::new();
+        for entry in read.legacy {
+            if entry.source.consent != openusage_storage::LogConsent::Granted {
+                continue;
+            }
+            let Some(zone) = entry.source.time_zone.clone() else {
+                continue;
+            };
+            if &date(&zone)? != day || tools.contains_key(&entry.source.tool) {
+                continue;
+            }
+            let sum: u128 = entry
+                .days
+                .iter()
+                .filter(|d| d.counts.local_date == *day)
+                .map(|d| u128::from(d.counts.total_tokens))
+                .sum();
+            if sum > 0 {
+                let slot = legacy_totals
+                    .entry(entry.source.tool)
+                    .or_insert_with(|| (zone, 0));
+                slot.1 = slot.1.saturating_add(sum);
+            }
+        }
+        for (tool, (time_zone, total)) in legacy_totals {
+            tools.insert(
+                tool.clone(),
+                TrayTool {
+                    tool,
+                    date: day.clone(),
+                    time_zone,
+                    tokens: total.to_string(),
                 },
             );
         }
