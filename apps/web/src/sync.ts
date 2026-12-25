@@ -1,4 +1,4 @@
-import { counter, desktopId, openPacket, record, type Snapshot } from './snapshot';
+import { counter, desktopId, manifest, openPacket, openParts, readLimited, record, type Snapshot } from './snapshot';
 
 interface BrowserKey {
   id: string;
@@ -124,6 +124,21 @@ function isDesktop(value: unknown): value is Desktop {
       && value.receivedAtMs >= 0 && value.receivedAtMs <= 8_640_000_000_000_000);
 }
 
+async function readSnapshot({ key }: BrowserKey, id: string, epoch: string, expected: string) {
+  const path = `/api/desktops/${id}/snapshot`;
+  const response = await request(path);
+  if (response.status === 401 || response.status === 404) return null;
+  if (!response.ok) throw new Error('Snapshot unavailable');
+  if (!response.headers.get('content-type')?.startsWith('application/json')) return openPacket(response.body, key, id, epoch);
+  const json: unknown = JSON.parse(new TextDecoder().decode(await readLimited(response.body, 4096)));
+  const parts = manifest(json, epoch, expected);
+  return openParts(async index => {
+    const part = await request(`${path}/revisions/${expected}/parts/${index}`);
+    if (!part.ok) throw new Error('Snapshot part unavailable');
+    return part.body;
+  }, key, id, parts);
+}
+
 export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promise<WorkspaceDevice[]> {
   const saved = await keys();
   if (!saved.length) throw new Unlinked();
@@ -144,10 +159,9 @@ export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promi
     if (past?.revision === desktop.revision && past.status === 'ready') return { ...past, refresh: desktop.refresh ?? null };
     if (key.revision && BigInt(desktop.revision) < BigInt(key.revision)) return { ...desktop, status: 'unavailable' };
     try {
-      const result = await request(`/api/desktops/${desktop.desktopId}/snapshot`);
-      if (result.status === 401 || result.status === 404) return { ...desktop, status: 'unavailable' };
-      if (!result.ok) throw new Error('Snapshot unavailable');
-      const { revision, snapshot } = await openPacket(result.body, key.key, desktop.desktopId, desktop.keyEpoch);
+      const opened = await readSnapshot(key, desktop.desktopId, desktop.keyEpoch, desktop.revision);
+      if (!opened) return { ...desktop, status: 'unavailable' };
+      const { revision, snapshot } = opened;
       if (revision !== desktop.revision) throw new Error('Snapshot changed while reading');
       await remember(key, revision);
       return { ...desktop, snapshot, status: 'ready' };

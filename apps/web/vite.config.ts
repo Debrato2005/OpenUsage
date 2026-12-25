@@ -31,6 +31,8 @@ export default defineConfig({
       }
     },
   }],
+  // The shared theme names its textures from the root of the desktop app.
+  resolve: { alias: { '/textures': fileURLToPath(new URL('../../desktop/public/textures', import.meta.url)) } },
   build: { target: 'es2022', assetsInlineLimit: 0 },
   preview: { host: '127.0.0.1', port: 1421, strictPort: true },
 });

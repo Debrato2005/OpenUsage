@@ -6,8 +6,9 @@ const steps = ['', '-high', '-low', '-mid'];
 export function resolver() {
   const style = getComputedStyle(document.documentElement);
   return (ink: string): Rgb => {
-    const [slot, step] = ink.split(':'), hex = style.getPropertyValue(names[ink] ?? `--lit-${slot}${steps[Number(step ?? 0)] ?? ''}`).trim();
-    const value = parseInt(hex.slice(1), 16);
+    const [slot, step] = ink.split(':'), hex = style.getPropertyValue(names[ink] ?? `--lit-${slot}${steps[Number(step ?? 0)] ?? ''}`).trim().slice(1);
+    // The build writes #ffffff as #fff.
+    const value = parseInt(hex.length === 3 ? hex.replace(/./g, '$&$&') : hex, 16);
     return Number.isNaN(value) ? [233, 226, 211] : [value >> 16 & 255, value >> 8 & 255, value & 255];
   };
 }
