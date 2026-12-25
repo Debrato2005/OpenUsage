@@ -226,17 +226,16 @@ impl Workspace {
         &mut self,
         sink: &crate::notifications::NotificationSink,
     ) -> bool {
-        let Some(storage) = self.storage.as_mut() else {
+        let Some(now) = crate::restore::timestamp(self.wall_time()) else {
             return false;
         };
-        let Some(now) = crate::restore::timestamp(std::time::SystemTime::now()) else {
+        let Some(storage) = self.storage.as_mut() else {
             return false;
         };
         let event = match storage.claim_notification(&now) {
             Ok(Some(event)) => event,
             Ok(None) => {
-                self.dispatch_workbench(&now, sink);
-                return false;
+                return self.dispatch_workbench(&now, sink);
             }
             Err(_) => return false,
         };
@@ -273,6 +272,15 @@ impl Workspace {
         };
         let _ = storage.complete_notification(&event_id, &attempt_id, completion);
         true
+    }
+
+    pub(crate) fn drain_notifications(&mut self) {
+        let sink = crate::notifications::NotificationSink::default();
+        for _ in 0..16 {
+            if !self.dispatch_next_reset_notification(&sink) {
+                break;
+            }
+        }
     }
 }
 

@@ -76,8 +76,10 @@ impl Workspace {
                 continue;
             };
             let reading = view.reading;
+            let offline = profile.connection_state == ProfileConnectionState::Offline;
             let freshness = match reading.commit.observed_at_utc.parse::<jiff::Timestamp>() {
                 Ok(observed) if observed > now => Some("unknown"),
+                Ok(_) if offline => Some("stale"),
                 Ok(observed)
                     if now.duration_since(observed)
                         < jiff::SignedDuration::from_secs(FRESH_SECONDS) =>

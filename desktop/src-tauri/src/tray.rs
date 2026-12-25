@@ -528,7 +528,10 @@ impl TrayService {
 
     fn summary(&self) -> Option<TraySummary> {
         let state = self.0.service.0.lock().ok()?;
-        state.as_ref()?.tray_summary(jiff::Timestamp::now()).ok()
+        let ws = state.as_ref()?;
+        let now =
+            jiff::Timestamp::try_from(ws.wall_time()).unwrap_or_else(|_| jiff::Timestamp::now());
+        ws.tray_summary(now).ok()
     }
 
     pub fn state(&self, start_at_login: Option<bool>) -> TrayState {
