@@ -60,7 +60,7 @@ test.describe('Sharing (OU-SEC-023, OU-LEAGUE-004, AT-133)', () => {
   });
 
   test('a list that does not load is an error with another try, not a quiet Off', async ({ page }) => {
-    await open(page, 'sharing', { errors: { load_sharing_overview: 'sharing_unavailable' } });
+    await open(page, 'sharing', { errors: { load_sharing_overview: 'storage_unavailable' } });
     await expect(pane(page, 'sharing').getByRole('alert')).toBeVisible();
     await expect(state(pane(page, 'sharing'), 'Off')).toHaveCount(0);
     await expect(pane(page, 'sharing')).not.toContainText('Nothing is shared');
@@ -120,13 +120,11 @@ test.describe('Sharing (OU-SEC-023, OU-LEAGUE-004, AT-133)', () => {
     await weather.click();
     await expect(weather).toHaveAttribute('aria-checked', 'false');
     await isState(row(page, 'weather'), 'Off');
-    const off = await votes();
-    expect(off.length).toBeGreaterThan(0);
-    expect(off.every(([id, on]) => accountIds.includes(id as typeof accountIds[number]) && on === false)).toBe(true);
+    const everyone = (on: boolean) => accountIds.map(id => [id, on]).sort();
+    await expect.poll(async () => (await votes()).sort()).toEqual(everyone(false));
     await weather.click();
     await expect(weather).toHaveAttribute('aria-checked', 'true');
-    expect((await votes()).slice(off.length).every(([, on]) => on === true)).toBe(true);
-    expect((await votes()).length).toBeGreaterThan(off.length);
+    await expect.poll(async () => (await votes()).slice(accountIds.length).sort()).toEqual(everyone(true));
   });
 });
 

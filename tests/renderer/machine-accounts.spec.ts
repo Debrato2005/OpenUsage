@@ -12,6 +12,10 @@ const card = (page: Page, id: string) => accounts(page).getByRole('listitem').fi
 const selected = (page: Page) => page.locator('[data-account-inspector] [data-profile-id]:not([hidden])');
 const facts = (page: Page) => selected(page).locator('.inspector-facts-actions').getByRole('button', { name: 'Reading details', exact: true });
 const signIn = /^(Sign in|Reconnect)$/;
+/** The lights that are on in the shared dials and light bars. */
+const lit = async (root: Locator) => await root.locator('.dial-tick[data-lit]').count()
+  + await root.locator('.leds i').evaluateAll(bars => bars.filter(bar => bar.getBoundingClientRect().width > 0).length)
+  + await root.locator('.led-steps i').evaluateAll(steps => steps.filter(step => { const light = getComputedStyle(step, '::after'); return light.content !== 'none' && Number(light.opacity) > 0; }).length);
 async function open(page: Page, scenario: Scenario = {}) {
   await openMachine(page, scenario);
   await navigate(page, 'accounts');
@@ -320,8 +324,10 @@ test.describe('Shared look, words and motion', () => {
   test('the shared dials and light bars draw the limits', async ({ page }) => {
     await open(page);
     await expect(card(page, work).locator('.leds, .led-steps, .dial').first()).toBeVisible();
+    await expect.poll(() => lit(card(page, work))).toBeGreaterThan(0);
     await open(page, { readings: false });
-    await expect(card(page, work).locator('.dial-tick[data-lit]')).toHaveCount(0);
+    await expect(row(page, work).locator('.account-row-usable')).toHaveText('Not available');
+    await expect.poll(() => lit(card(page, work))).toBe(0);
   });
 
   test('the keyboard shows where it is, and reduced motion moves nothing', async ({ page }) => {

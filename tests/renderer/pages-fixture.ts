@@ -53,7 +53,7 @@ export function pagesIpc({ pages, services, board, site, profileUrl, lastSent, e
     load_sharing_overview: overview,
     stop_all_sharing: args => {
       if (args.confirmed !== true) throw 'invalid_arguments';
-      if (pages.stop === 'fails') throw 'sharing_unavailable';
+      if (pages.stop === 'fails') throw 'storage_unavailable';
       const left = pages.stop?.left ?? [];
       for (const id of services) if (!left.includes(id)) on[id] = false;
       return { stopped: left.length === 0, ...overview() };
@@ -61,18 +61,20 @@ export function pagesIpc({ pages, services, board, site, profileUrl, lastSent, e
     load_public_profile: publicProfile,
     set_public_profile: args => {
       if (member !== 'joined') throw 'not_joined';
-      if (profile.fails) throw 'service_unavailable';
+      if (profile.fails) throw 'remote_unavailable';
       on.public_profile = args.public === true;
       return publicProfile();
     },
     load_mcp_settings: () => grants,
     save_mcp_settings: args => {
       if (args.confirmed !== true) throw 'invalid_arguments';
-      if (mcp.fails) throw 'mcp_settings_unavailable';
+      if (mcp.fails) throw 'storage_unavailable';
       return grants = { enabled: args.enabled, accounts: args.accounts, fields: args.fields };
     },
     export_local_usage: args => {
-      if (args.previewOnly ? args.overwrite === true : args.confirmed !== true) throw 'invalid_arguments';
+      const known = ['format', 'since', 'until', 'fileName', 'previewOnly', 'overwrite', 'confirmed'];
+      if (Object.keys(args).some(key => !known.includes(key))) throw 'invalid_arguments';
+      if (args.previewOnly ? args.confirmed !== false || args.overwrite === true : args.confirmed !== true) throw 'invalid_arguments';
       const fileName = String(args.fileName ?? `openusage-local-usage-2026-12-20.${args.format}`);
       if (args.previewOnly) {
         const reply = { preview: true, fileName, directory: downloads, format: args.format, period: { since: args.since ?? null, until: args.until ?? null }, fields: exportColumns, fileExists: fileThere, rowCount: 384, redactions: { projectNamesIncluded: false, pathsIncluded: false, secretsIncluded: false }, unencryptedWarning: true };

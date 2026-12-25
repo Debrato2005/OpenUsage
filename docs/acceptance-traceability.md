@@ -36,6 +36,17 @@ Four files hold 97 cases, run in Chromium and WebKit. On `main` 58 fail and 39 p
 
 **Older cases, with the new helpers.** Every other renderer spec except `machine-overview` ran on `main`: 481 of 482 cases pass in each browser. The one failure in both is `stage.spec.ts:143`, the year strip, which the 10a-2 tests already list as failing until that build merges. On the 10a-2 build, `machine-foundation` and `machine-overview` pass 104 of 104 in Chromium.
 
+**Corrections after the review, 25 December.** The review of `21865194` by `gemini-4-neon` (`high`) found four faults, R1 to R4. No product file changed.
+
+- **R1, an older frozen test (SC-048).** `workspace-design.spec.ts:253` listed ten Settings sections, but OU-SEC-023 needs an eleventh. The list now has "Sharing" before "Privacy and data". This case also fails on `main` until the build adds the section, in addition to the 58 above.
+- **R2, the fixture.** An export preview must send `confirmed: false`, may not ask to overwrite and may not hold an unknown key, as in `local_usage_export.rs`. The three invented error codes are now `storage_unavailable` and `remote_unavailable`.
+- **R3, lights without a reading.** The case counts every light that is on in the dials, light bars and step bars. It needs some with a reading and none without one.
+- **R4, Weather (OU-INS-005).** Off and on must each reach every account once.
+
+**Checks, Linux x86_64, synthetic data, Chromium and WebKit.** The three changed cases and a check of the preview rules passed against a throwaway copy of the 10a-2 build with simple versions of the missing parts. With lights left on without a reading, and with Weather sent to one account only, the R3 and R4 cases failed at the new lines. The other cases did not run again.
+
+OU-UI-035 (AT-136) moves to Slice 9: the build does not yet carry the commit.
+
 **Not verified:** real Rust commands behind the new controls (the fixture answers in their shapes), a real browser sign-in, Windows, macOS, WebKitGTK and a real phone. The owner judges the look.
 
 **For the implementer.**
