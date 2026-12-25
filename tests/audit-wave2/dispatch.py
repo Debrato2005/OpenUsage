@@ -5,7 +5,9 @@ import unittest
 
 SRC = Path(__file__).resolve().parents[2] / "desktop/src-tauri/src"
 COMMANDS = {
-    "save_surface_preferences": {"set_title", "set_size", "set_position", "eval"},
+    "save_surface_preferences": {"set_title", "set_size", "set_position", "eval", "primary_monitor", "available_monitors"},
+    "save_tray_preferences": {"eval"},
+    "startup": {"eval"},
     "remove_surface_instance": {"close"},
     "reset_surface_preferences": {"eval"},
     "set_presentation_mode": {"eval"},
@@ -15,18 +17,30 @@ SINKS = set.union(*COMMANDS.values())
 
 def functions(filename):
     text = (SRC / filename).read_text()
-    text = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', ' ', text, flags=re.S)
+    literals = r"""//[^\n]*|/\*.*?\*/|r(\#*)".*?"\1|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*" """
+    text = re.sub(literals.strip(), ' ', text, flags=re.S)
     result = {}
-    for match in re.finditer(r'(?m)^(?:pub(?:\(crate\))? )?(async )?fn (\w+)\b[^{]*\{', text):
-        prefix = text[:match.start()].rstrip()
-        worker = bool(match[1]) or bool(re.search(r'#\[tauri::command\(async\)\]$', prefix))
+    for match in re.finditer(r'(?m)^(?:pub(?:\(crate\))? )?(async )?fn (\w+)\b([^{]*)\{', text):
+        attrs = re.search(r'(?:#\[[^\]]*\]\s*)*\Z', text[:match.start()])[0]
+        worker = bool(match[1]) or bool(re.search(r'tauri::command\s*\(\s*async\s*\)', attrs))
         end = text.index('\n}', match.end())
-        result[match[2]] = worker, text[match.end():end]
+        body = text[match.end():end]
+        callback = re.search(r'(\w+)\s*:\s*(?:impl\s+)?FnOnce\b', match[3])
+        dispatch = False
+        if callback:
+            arg = callback[1]
+            dispatch = bool(re.search(r'\.run_on_main_thread\s*\(\s*(?:move\s*)?(?:\|\s*\|\s*\{?\s*)?'
+                                      + arg + r'\s*[()]', body))
+        result[match[2]] = worker, body, dispatch
     return result
 
 
 def routes():
-    modules = {"commands": functions("surface_commands.rs"), "widgets": functions("widgets.rs")}
+    modules = {"commands": functions("surface_commands.rs"), "widgets": functions("widgets.rs"),
+               "main": functions("main.rs")}
+    startup = modules["main"]["main"][1]
+    blocks = re.findall(r'async_runtime::spawn\s*\(async move\s*\{(.*?)\n\s*\}\);', startup, re.S)
+    modules["main"]["startup"] = True, '\n'.join(b for b in blocks if 'run_workspace' in b), False
 
     def walk(module, name, main, path):
         if name in path:
@@ -51,11 +65,13 @@ def routes():
                 else:
                     target = "widgets" if prefix else module
                     if call in modules[target]:
+                        stack[-1] = modules[target][call][2]
                         yield from walk(target, call, safe, path)
 
     for command in COMMANDS:
-        worker, _ = modules["commands"][command]
-        yield from walk("commands", command, not worker, ())
+        module = "main" if command in ("startup", "save_tray_preferences") else "commands"
+        worker, _, _ = modules[module][command]
+        yield from walk(module, command, not worker, ())
 
 
 class SurfaceDispatch(unittest.TestCase):

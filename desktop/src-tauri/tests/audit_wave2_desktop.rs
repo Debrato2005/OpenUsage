@@ -75,7 +75,12 @@ macro_rules! marks {
                     let limit = &state["summary"]["limits"][0];
                     assert_eq!(limit["profileId"],ID,"{state}");
                     assert_eq!(limit["remainingPercent"],15);
-                    assert_eq!(limit["mark"],$expected,"{limit}");
+                    let pace = &limit["pace"];
+                    let expected_pace = if stringify!($name) == "fresh" {"idle"} else {"not_available"};
+                    assert_eq!((&limit["mark"],&pace["state"]),(&serde_json::json!($expected),&serde_json::json!(expected_pace)),"{limit}");
+                    if expected_pace == "not_available" {
+                        assert!(pace["evenPaceBp"].is_null() && pace["projectedUsedBp"].is_null(),"{limit}");
+                    }
                 }
             });
         }
@@ -121,13 +126,8 @@ fn presentation_read_failure() {
                 surfaces["presentationMode"].as_bool().unwrap(),
             )
         };
-        assert_eq!(visible(), (true, true, false));
-        private_file(&path, br#"{"presentationMode":true,"surfaces":[]}"#);
-        assert_eq!(visible(), (false, false, true));
-        private_file(&path, b"{");
-        let corrupt = visible();
-        fs::remove_file(&path).unwrap();
-        fs::create_dir(&path).unwrap();
-        assert_eq!([corrupt, visible()], [(false, false, true); 2]);
+        let failures =
+            presentation_cases(&path, visible, (true, true, false), (false, false, true));
+        assert!(failures.is_empty(), "{failures:?}");
     });
 }

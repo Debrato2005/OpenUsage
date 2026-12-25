@@ -34,7 +34,7 @@ async function participant(db = d1(), at = now) {
   };
 }
 
-for (const [first, late, expected] of [[null, 5000, null], [5000, null, null], [5000, 300, 5300]]) {
+for (const [first, late, expected, reversed] of [[null, 5000, null], [5000, null, null], [5000, 300, 5300], [100, 200, 300, true]]) {
   test(`CDR-01: fold across midnight retains estimates ${first} + ${late}`, async () => {
     let interrupt;
     const db = d1({ async beforeBatch() {
@@ -44,13 +44,13 @@ for (const [first, late, expected] of [[null, 5000, null], [5000, null, null], [
     } });
     const user = await participant(db, new Date('2026-11-15T12:00:00Z'));
     const month = () => db.raw.prepare("SELECT * FROM monthly_days WHERE month = '2025-10'").get();
-    await user.sync([row('2025-10-15', 3000, first)]);
+    await user.sync([row(reversed ? '2025-10-31' : '2025-10-15', 3000, first)]);
     // The second request has passed the 400-day check when the midnight job commits.
     interrupt = async () => {
       await foldMonthlyDays(db, new Date('2026-12-06T00:00:00Z'));
       assert.equal(month().total_tokens, 3000);
     };
-    await user.sync([row('2025-10-31', 100, late)], new Date('2026-12-05T23:59:59Z'));
+    await user.sync([row(reversed ? '2025-10-15' : '2025-10-31', 100, late)], new Date(reversed ? '2026-11-18T23:59:59Z' : '2026-12-05T23:59:59Z'));
     await foldMonthlyDays(db, new Date('2026-12-07T00:00:00Z'));
     const m = month();
     assert.deepEqual([m.total_tokens, m.estimated_value_micros, m.row_count, m.valued_count, m.active_days, m.last_active],
@@ -68,7 +68,11 @@ for (const rows of [mixed.slice(0, 1), mixed]) {
     assert.equal(days, rows.length === 1 ? 0 : 1);
     const board = await (await user.ok('/v1/leaderboard?period=7d')).json();
     const own = await (await user.ok('/v1/me/rank?period=7d')).json();
-    assert.deepEqual([board.entries[0].activeDays, own.entry.activeDays], [days, days]);
+    if (days === 0) {
+      assert.deepEqual([board.entries, own.entry], [[], null]);
+    } else {
+      assert.deepEqual([board.entries[0].activeDays, own.entry.activeDays], [days, days]);
+    }
   });
 }
 
@@ -83,13 +87,15 @@ test('INV-08: folded history and all-time Rank count distinct positive days', as
   assert.deepEqual([month.row_count, month.total_tokens, month.active_days, board.entries[0].activeDays], [3, 15, 1, 1]);
 });
 
-test('INV-08: profile keeps measured zero without adding an active day', async () => {
-  const user = await participant();
-  await user.sync(mixed);
-  const html = await user.profile();
-  assert.match(html, /id="day-2026-12-21"[^]*?<td class="value">0<\/td>/);
-  assert.equal(html.match(/<dt>Active days<\/dt><dd>(\d+)<\/dd>/)?.[1], '1');
-});
+for (const [rows, count] of [[mixed.slice(0, 1), '0'], [mixed, '1']]) {
+  test(`INV-08: profile keeps measured zero with ${count} active days`, async () => {
+    const user = await participant();
+    await user.sync(rows);
+    const html = await user.profile();
+    assert.match(html, /id="day-2026-12-21"[^]*?<td class="value">0<\/td>/);
+    assert.equal(html.match(/<dt>Active days<\/dt><dd>(\d+)<\/dd>/)?.[1], count);
+  });
+}
 
 test('F-03: an impossible league week is a client error', async () => {
   const user = await participant();
@@ -99,12 +105,14 @@ test('F-03: an impossible league week is a client error', async () => {
   assert.deepEqual([response.status, await response.json()], [400, { error: 'invalid_request' }]);
 });
 
-test('F-05: both positive tools fit in the 28 keys of a peak day', async () => {
-  const user = await participant();
-  await user.sync([row('2026-12-22', 10000), row('2026-12-22', 1, 0, 'codex')]);
-  const figure = (await user.profile()).match(/<figure class="board">([^]*?)<\/figure>/)[1];
-  const colors = tag => new Set([...figure.matchAll(new RegExp('<' + tag + ' [^>]*class="(t\\d+)"', 'g'))].map(m => m[1]));
-  assert.equal(colors('li').size, 2);
-  assert.equal(figure.match(/<rect /g).length, 28);
-  assert.deepEqual(colors('rect'), colors('li'));
-});
+for (const tools of [['claude', 'codex'], ['claude', 'codex', 'gemini']]) {
+  test(`F-05: ${tools.length} positive tools fit in the 28 keys of a peak day`, async () => {
+    const user = await participant();
+    await user.sync(tools.map((tool, i) => row('2026-12-22', i ? 1 : 10000, 0, tool)));
+    const figure = (await user.profile()).match(/<figure class="board">([^]*?)<\/figure>/)[1];
+    const colors = tag => new Set([...figure.matchAll(new RegExp('<' + tag + ' [^>]*class="(t\\d+)"', 'g'))].map(m => m[1]));
+    assert.equal(colors('li').size, tools.length);
+    assert.equal(figure.match(/<rect /g).length, 28);
+    assert.deepEqual(colors('rect'), colors('li'));
+  });
+}

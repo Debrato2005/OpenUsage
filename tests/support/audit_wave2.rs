@@ -53,8 +53,8 @@ pub fn seed(home: &Path, case: &str) -> PathBuf {
         plan: Some("Pro".into()),
     };
     let now = NOW.parse::<jiff::Timestamp>().unwrap().as_second();
-    let mut save = |first: bool, observed: &str, reset| {
-        let association = first.then(|| ProfileBindingInput {
+    let mut save = |index: u8, observed: &str, reset| {
+        let association = (index == 0).then(|| ProfileBindingInput {
             profile_id: ID.into(),
             expected_home_reference: HOME.into(),
             expected_previous_binding_id: None,
@@ -64,7 +64,7 @@ pub fn seed(home: &Path, case: &str) -> PathBuf {
         });
         db.accept_quota(
             evidence::quota(QuotaReading {
-                run_id: format!("82000000-0000-4000-8000-00000000001{}", u8::from(first)),
+                run_id: format!("83000000-0000-4000-8000-0000000000{index:02}"),
                 binding: binding.clone(),
                 identity_evidence: identity.clone(),
                 provider_version: "0.163.0".into(),
@@ -93,14 +93,19 @@ pub fn seed(home: &Path, case: &str) -> PathBuf {
         )
         .unwrap();
     };
+    // Keep usage constant across the moved deadline. Seven later samples cover
+    // the full 30-minute pace period without proving a reset.
     if case == "moved" {
-        save(true, "2026-12-19T11:53:00.000Z", now - 60);
+        save(0, "2026-12-19T11:23:00.000Z", now - 60);
     }
-    save(
-        case != "moved",
-        "2026-12-19T11:58:00.000Z",
-        if case == "due" { now - 60 } else { now + 5400 },
-    );
+    for i in 0..=6 {
+        let observed = format!("2026-12-19T11:{:02}:00.000Z", 28 + 5 * i);
+        save(
+            i + u8::from(case == "moved"),
+            &observed,
+            if case == "due" { now - 60 } else { now + 5400 },
+        );
+    }
     let connection = match case {
         "auth" => Connection::AuthenticationRequired,
         "unauthorized" => Connection::Unauthorized,
@@ -119,4 +124,54 @@ pub fn seed(home: &Path, case: &str) -> PathBuf {
         );
     }
     dir
+}
+
+pub fn presentation_cases<T: PartialEq + std::fmt::Debug>(
+    path: &Path,
+    read: impl Fn() -> T,
+    exposed: T,
+    hidden: T,
+) -> Vec<&'static str> {
+    const OFF: &[u8] = br#"{"presentationMode":false,"surfaces":[]}"#;
+    assert_eq!(read(), exposed, "missing");
+    private_file(path, OFF);
+    assert_eq!(read(), exposed, "explicitly off");
+    private_file(path, br#"{"presentationMode":true,"surfaces":[]}"#);
+    assert_eq!(read(), hidden, "explicitly on");
+    let mut failures = vec![];
+    let mut check = |name| {
+        if read() != hidden {
+            failures.push(name)
+        }
+    };
+    for (name, bytes) in [
+        ("truncated", b"{".as_slice()),
+        ("missing fields", b"{}"),
+        ("invalid UTF-8", b"\xff"),
+        (
+            "invalid surface",
+            br#"{"presentationMode":false,"surfaces":[{"id":"../evil"}]}"#,
+        ),
+    ] {
+        private_file(path, bytes);
+        check(name);
+    }
+    let mut oversized = OFF.to_vec();
+    oversized.resize(65537, b' ');
+    private_file(path, &oversized);
+    check("oversized");
+    private_file(path, OFF);
+    fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+    check("permissions");
+    private_file(path, OFF);
+    let target = path.with_extension("target");
+    fs::rename(path, &target).unwrap();
+    std::os::unix::fs::symlink(&target, path).unwrap();
+    check("symlink");
+    fs::remove_file(path).unwrap();
+    fs::remove_file(target).unwrap();
+    fs::create_dir(path).unwrap();
+    check("non-file");
+    fs::remove_dir(path).unwrap();
+    failures
 }

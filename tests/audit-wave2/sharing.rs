@@ -4,6 +4,15 @@ use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn preview_keeps_reported_zero_but_counts_only_positive_dates() {
+    preview_case(true);
+}
+
+#[test]
+fn zero_only_preview() {
+    preview_case(false);
+}
+
+fn preview_case(mixed: bool) {
     let dir = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -30,13 +39,14 @@ fn preview_keeps_reported_zero_but_counts_only_positive_dates() {
         total_tokens: total,
         estimated_value_usd_micros: None,
     };
+    let rows = [row("2026-12-18", 0), row("2026-12-19", 15)];
     db.save_local_usage_scan(&LocalUsageScan {
         log_source_ids: &[source.id],
         scanner_version: "20.0.48",
         time_zone: "UTC",
         since: None,
         scanned_at_utc: now,
-        rows: &[row("2026-12-18", 0), row("2026-12-19", 15)],
+        rows: &rows[..if mixed { 2 } else { 1 }],
     })
     .unwrap();
     drop(db);
@@ -56,13 +66,13 @@ fn preview_keeps_reported_zero_but_counts_only_positive_dates() {
     .unwrap();
     assert!(service.quit());
     assert_eq!(preview.window_end.as_deref(), Some("2026-12-19"));
-    assert_eq!(preview.total_tokens, "15");
+    assert_eq!(preview.total_tokens, if mixed { "15" } else { "0" });
     let days = preview.days.unwrap();
     assert_eq!(
         days.iter()
             .map(|d| (d.date.as_str(), d.total_tokens.as_str()))
             .collect::<Vec<_>>(),
-        [("2026-12-18", "0"), ("2026-12-19", "15")]
+        &[("2026-12-18", "0"), ("2026-12-19", "15")][..if mixed { 2 } else { 1 }]
     );
-    assert_eq!(preview.active_days, "1");
+    assert_eq!(preview.active_days, if mixed { "1" } else { "0" });
 }

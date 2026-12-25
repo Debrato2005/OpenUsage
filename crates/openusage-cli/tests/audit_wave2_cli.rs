@@ -69,7 +69,9 @@ fn mcp_only_current_evidence_can_trigger_a_budget_warning() {
         let warning = account["budgetThresholds"].get("warningTriggered").unwrap();
         if case == "fresh" {
             assert_eq!((state, warning), ("current", &json!(true)));
-        } else if state == "current" || !warning.is_null() {
+        } else if !(state == "stale" || (matches!(case, "due" | "moved") && state == "reset_due"))
+            || !warning.is_null()
+        {
             failures.push(format!("{case}: {state}, warning={warning}"));
         }
     }
@@ -99,21 +101,9 @@ fn damaged_presentation_settings_hide_labels_on_every_cli_surface() {
             assert!(out.status.success(), "{args:?}: {out:?}");
             String::from_utf8(out.stdout).unwrap().contains(LABEL)
         };
-        assert!(visible(), "absent settings control: {args:?}");
-        private_file(&path, br#"{"presentationMode":true,"surfaces":[]}"#);
-        assert!(!visible());
-        for bytes in [b"{".as_slice(), b"{}", b"\xff"] {
-            private_file(&path, bytes);
-            if visible() {
-                leaks.push((args, "corrupt"));
-            }
+        for failure in presentation_cases(&path, visible, true, false) {
+            leaks.push((args, failure));
         }
-        fs::remove_file(&path).unwrap();
-        fs::create_dir(&path).unwrap();
-        if visible() {
-            leaks.push((args, "non-file"));
-        }
-        fs::remove_dir(&path).unwrap();
     }
     assert!(leaks.is_empty(), "{leaks:?}");
 }

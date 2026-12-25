@@ -1,5 +1,6 @@
 """Compile private Rust boundaries in a disposable test crate without exporting test APIs."""
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,12 +23,21 @@ def run(root):
         with source.open("a") as out:
             print(f'\n#[cfg(test)]\n#[path = "{HERE / (module + ".rs")}"]\nmod wave2;', file=out)
 
-    # Replay the actual authorization-to-enrollment gate. The test supplies the lock
-    # operation so Stop wins exactly between the last pre-lock check and acquisition.
-    link = (desktop / "src/private_sync.rs").read_text().split("fn run_link(", 1)[1]
-    before, enroll = link.split("let enrollment = client.enroll(", 1)
-    gate = before.split("drop(flow);", 1)[1]
-    assert "shared.network" in gate and "enroll_private_sync(" in enroll
+    # Observe the real guard's lifetime, including implicit drops and early returns.
+    sync = desktop / "src/private_sync.rs"
+    code = sync.read_text()
+    stop = code.index("fn stop_sharing(")
+    end = code.index("\n}", stop)
+    body = code[stop:end].replace("lock(&worker.shared.network)", "wave2::watch(&worker.shared)")
+    code = code[:stop] + body + code[end:]
+    code = code.replace("lock(&shared.network)", "wave2::acquire(shared)")
+    sync.write_text(code)
+    # Compile the pre-enrollment checks in their original module scope. Called
+    # helpers also use the instrumented lock. No token or transport is needed.
+    link = code.split("fn run_link(", 1)[1].split("\n}", 1)[0]
+    before = re.split(r"let\s+\w+\s*=\s*client\s*\.\s*enroll\s*\(", link)
+    assert len(before) == 2
+    gate = re.split(r"drop\s*\(flow\)\s*;", before[0])[-1]
     (root / "gate.rs").write_text("{\n" + gate + "\nOk(())\n}\n")
 
     home = root / "home"
@@ -40,7 +50,7 @@ def run(root):
                OPENUSAGE_NATIVE_CLOCK="2026-12-19T12:00:00Z",
                DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent")
     return subprocess.run(["cargo", "test", "-q", "--locked", "--offline", "-p",
-                           "openusage-desktop", "--lib", "--features", "native-test",
+                           "openusage-desktop", "--lib", "--no-default-features", "--features", "native-test",
                            "::wave2::", "--", "--test-threads=1"],
                           cwd=root, env=env, timeout=480, check=False).returncode
 
