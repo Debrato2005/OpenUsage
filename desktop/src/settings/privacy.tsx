@@ -1,11 +1,16 @@
 import { useState } from 'react';
+import { version } from '../../../package.json';
+import { version as scanner } from '../../../packaging/ccusage-build.json';
 import type { KeyProtection } from '../contracts';
 import { Button } from '../components/ui/button';
 import { useProjectSwitches } from '../projects/store';
 import { Picture, privacy } from './board';
 import './privacy.css';
 
-type Props = { protection: KeyProtection; permitted: number | null; onTools: () => void };
+declare const __OPENUSAGE_COMMIT__: string | null;
+const commit = __OPENUSAGE_COMMIT__?.slice(0, 8) ?? 'commit not available';
+
+type Props = { protection: KeyProtection; schemaVersion: number | null; permitted: number | null; onTools: () => void };
 
 const keyLocation: Record<KeyProtection, string> = {
   os_store: 'The system key store protects your database key.',
@@ -13,7 +18,7 @@ const keyLocation: Record<KeyProtection, string> = {
   unavailable: 'OpenUsage could not verify where your database key is stored.',
 };
 
-export function PrivacySummary({ protection, permitted, onTools }: Props) {
+export function PrivacySummary({ protection, schemaVersion, permitted, onTools }: Props) {
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle');
   const names = useProjectSwitches(true)?.some(s => s.on || s.saved);
   const known = protection !== 'unavailable';
@@ -22,8 +27,9 @@ export function PrivacySummary({ protection, permitted, onTools }: Props) {
   const copyDiagnostics = () => {
     // OU-UI-035: strictly redacted metadata — no labels, paths, tokens, or keys.
     const report = [
-      'OpenUsage 0.1.0',
-      'Scanner: ccusage 20.0.48 (MIT, modified with OpenUsage patches)',
+      `OpenUsage ${version} (${commit})`,
+      `Scanner: ccusage ${scanner} (MIT, modified with OpenUsage patches)`,
+      `Schema: ${schemaVersion ?? 'Not available'}`,
       `Key protection: ${protection}`,
       `Tools enabled: ${permitted ?? 'unknown'}`,
       `Platform: ${navigator.platform || 'Linux'}`,
@@ -51,7 +57,7 @@ export function PrivacySummary({ protection, permitted, onTools }: Props) {
       </dd></div>
       <div><dt>Never saved from logs</dt><dd>Prompts, responses, tool output or code</dd></div>
       <div><dt>Telemetry</dt><dd>None collected</dd></div>
-      <div><dt>Versions<small>OpenUsage 0.1.0 · <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage 20.0.48</a> (MIT, modified with <a href="https://github.com/Debrato2005/OpenUsage/tree/main/patches/ccusage" target="_blank" rel="noopener noreferrer">OpenUsage patches</a>)</small></dt>
+      <div><dt>Versions<small>OpenUsage {version} ({commit}) · Schema {schemaVersion ?? 'not available'} · <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage {scanner}</a> (MIT, modified with <a href="https://github.com/Debrato2005/OpenUsage/tree/main/patches/ccusage" target="_blank" rel="noopener noreferrer">OpenUsage patches</a>)</small></dt>
         <dd><Button variant="outline" onClick={copyDiagnostics}>{copied === 'done' ? 'Diagnostics copied' : copied === 'failed' ? 'Copy failed' : 'Report a problem'}</Button></dd>
       </div>
     </dl>

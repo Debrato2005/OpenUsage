@@ -8,7 +8,7 @@ use crate::{
 };
 use openusage_board::ClientContext;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,12 +50,24 @@ pub struct StopAllSharingView {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PublicProfileDay {
+    pub date: String,
+    pub total_tokens: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PublicProfilePreview {
     pub login: String,
     pub total_tokens: String,
     pub estimated_value_micros: Option<String>,
     pub active_days: String,
     pub last_active: String,
+    /// The UTC date of the snapshot. It ends the 30 days of `days`, and both are present or neither is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_end: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days: Option<Vec<PublicProfileDay>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -282,8 +294,7 @@ fn build_preview(
     }
     let mut total_tokens: u128 = 0;
     let mut total_value: Option<u128> = Some(0);
-    let mut dates = BTreeSet::new();
-    let mut last_active = "";
+    let mut by_date = BTreeMap::<jiff::civil::Date, u128>::new();
     for row in rows {
         let tokens = row["totalTokens"].as_u64()? as u128;
         total_tokens = total_tokens.checked_add(tokens)?;
@@ -291,18 +302,32 @@ fn build_preview(
             (Some(acc), Some(v)) => total_value = acc.checked_add(v as u128),
             _ => total_value = None,
         }
-        let date = row["date"].as_str()?;
-        dates.insert(date);
-        if date > last_active {
-            last_active = date;
-        }
+        let day = by_date
+            .entry(row["date"].as_str()?.parse().ok()?)
+            .or_default();
+        *day = day.checked_add(tokens)?;
     }
+    let window_end = now.to_zoned(jiff::tz::TimeZone::UTC).date();
+    let window_start = window_end.checked_sub(jiff::Span::new().days(29)).ok()?;
+    let (first, last) = (*by_date.keys().next()?, *by_date.keys().next_back()?);
+    // An upload date keeps its own time zone, so it can fall outside the UTC window.
+    let in_window = first >= window_start && last <= window_end;
     Some(PublicProfilePreview {
         login: login.to_owned(),
         total_tokens: total_tokens.to_string(),
         estimated_value_micros: total_value.map(|v| v.to_string()),
-        active_days: dates.len().to_string(),
-        last_active: last_active.to_owned(),
+        active_days: by_date.len().to_string(),
+        last_active: last.to_string(),
+        window_end: in_window.then(|| window_end.to_string()),
+        days: in_window.then(|| {
+            by_date
+                .iter()
+                .map(|(date, tokens)| PublicProfileDay {
+                    date: date.to_string(),
+                    total_tokens: tokens.to_string(),
+                })
+                .collect()
+        }),
     })
 }
 

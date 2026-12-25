@@ -158,7 +158,7 @@ export function SettingsPage({ active, pane, onPane, data, busy, setBusy, profil
     <SettingsPane id="sharing" open={pane}>{active && <SharingSettings sharing={sharing} profiles={profiles} onRank={onRank} onWebsite={() => onPane('website')} onStopped={loadWebsite} />}</SettingsPane>
     <SettingsPane id="privacy" open={pane}>
         {active && <div className="settings-privacy-row">
-          <PrivacySummary protection={data.keyProtection}
+          <PrivacySummary protection={data.keyProtection} schemaVersion={data.schemaVersion}
             permitted={logs?.tools.filter(t => t.granted).length ?? null} onTools={() => onPane('tools')} />
           <PrivacyDetails ready />
         </div>}

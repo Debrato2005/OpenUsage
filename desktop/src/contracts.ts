@@ -942,8 +942,11 @@ export type SharingId = typeof sharingServices[number];
 /** `enabled` is null when Rust could not read the state. */
 export type SharingService = { id: SharingId; enabled: boolean | null; destination: string; lastSentAtMs: number | null };
 export type SharingOverview = { services: SharingService[] };
-export type PublicProfile = { joined: boolean; public: boolean; login: string | null; url: string | null;
-  preview: { login: string; totalTokens: string; estimatedValueMicros: string | null; activeDays: string; lastActive: string } | null };
+export type PublicProfileDay = { date: string; totalTokens: string };
+/** `days` holds the saved dates of the 30 days that end on `windowEnd`. A date without a record is absent. */
+export type PublicProfilePreview = { login: string; totalTokens: string; estimatedValueMicros: string | null; activeDays: string; lastActive: string }
+  & ({ windowEnd: string; days: PublicProfileDay[] } | { windowEnd?: never; days?: never });
+export type PublicProfile = { joined: boolean; public: boolean; login: string | null; url: string | null; preview: PublicProfilePreview | null };
 export const mcpFields = ['status', 'quota_windows', 'observation_times', 'source_states', 'budget_thresholds'] as const;
 export type McpField = typeof mcpFields[number];
 export type McpAccount = { profileId: string; handle: string; budgetWarnPercent: number | null };
@@ -1373,8 +1376,22 @@ function isPublicProfile(value: unknown): value is PublicProfile {
   const { preview } = value;
   if (!value.joined) return !value.public && value.login === null && value.url === null && preview === null;
   return isGithubLogin(value.login) && typeof value.url === 'string' && /^https?:\/\/[^\s]+$/.test(value.url) && value.url.length <= 2048
-    && (preview === null || exactKeys(preview, ['login', 'totalTokens', 'estimatedValueMicros', 'activeDays', 'lastActive']) && preview.login === value.login
-      && isWideCount(preview.totalTokens) && (preview.estimatedValueMicros === null || isWideCount(preview.estimatedValueMicros)) && isWideCount(preview.activeDays) && isProviderDate(preview.lastActive));
+    && (preview === null || isPublicProfilePreview(preview) && preview.login === value.login);
+}
+function isPublicProfilePreview(value: unknown): value is PublicProfilePreview {
+  const summary = ['login', 'totalTokens', 'estimatedValueMicros', 'activeDays', 'lastActive'], daily = exactKeys(value, [...summary, 'windowEnd', 'days']);
+  return (daily || exactKeys(value, summary))
+    && isWideCount(value.totalTokens) && (value.estimatedValueMicros === null || isWideCount(value.estimatedValueMicros)) && isWideCount(value.activeDays) && isProviderDate(value.lastActive)
+    && (!daily || isProfileDays(value));
+}
+/** The days must explain the totals beside them: same sum, same count and same last date. */
+function isProfileDays({ windowEnd, days, totalTokens, activeDays, lastActive }: Record<string, unknown>) {
+  if (!isProviderDate(windowEnd) || !Array.isArray(days) || days.length > 30
+    || !days.every((day): day is PublicProfileDay => exactKeys(day, ['date', 'totalTokens']) && isProviderDate(day.date) && isWideCount(day.totalTokens))) return false;
+  const start = new Date(Date.parse(windowEnd) - 29 * 86_400_000).toISOString().slice(0, 10);
+  return days.every((day, i) => day.date >= (i ? days[i - 1]!.date : start) && day.date !== days[i - 1]?.date && day.date <= windowEnd)
+    && String(days.length) === activeDays && days.at(-1)?.date === lastActive
+    && String(days.reduce((sum, day) => sum + BigInt(day.totalTokens), 0n)) === totalTokens;
 }
 function isMcpSettings(value: unknown): value is McpSettings {
   return exactKeys(value, ['enabled', 'accounts', 'fields']) && typeof value.enabled === 'boolean'
