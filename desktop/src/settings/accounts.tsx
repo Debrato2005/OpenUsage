@@ -4,6 +4,7 @@ import { connectionLabel } from '../accounts/accounts';
 import { planNames, useAccountReadings } from '../accounts/readings';
 import { quotaLimitWindows, remainingLevel } from '../accounts/runway';
 import { Button } from '../components/ui/button';
+import { Leds, Plate } from '../machine/parts';
 import type { ProfileRecord, SavedQuotaWindow } from '../contracts';
 import { Subscriptions } from '../subscriptions';
 import { DisplayTime } from '../time-display';
@@ -23,15 +24,11 @@ function duration(window: SavedQuotaWindow) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-// The December prototype's two-column pixel meter, with the exact reading below it.
 function QuotaMeter({ window }: { window: SavedQuotaWindow }) {
   const value = window.derivedRemainingPercent;
   return <span className="settings-quota-meter" data-level={remainingLevel(value)}>
-    <svg viewBox="0 0 20 100" aria-hidden="true">
-      {Array.from({ length: 20 }, (_, i) => <rect key={i} x={1 + (i % 2) * 10} y={91 - Math.floor(i / 2) * 10}
-        width={8} height={8} data-filled={i < Math.round(value / 5) || undefined} />)}
-    </svg>
     <span title={window.label}>{duration(window)}</span>
+    <Leds share={value / 100} />
     <strong>{value}%</strong>
   </span>;
 }
@@ -60,13 +57,10 @@ export function AccountSettings({ profiles, active, revision, profileRevision, b
   const meters = rows.filter(row => row.windows.length > 0);
   const low = meters.filter(row => row.quota?.freshness === 'fresh' && row.windows.some(w => remainingLevel(w.derivedRemainingPercent) === 'low')).length;
 
-  return <div className="settings-accounts-layout">
-    <div className="settings-account-list">
-      <header>
-        <p>{visible.length ? `${connected.length} connected` : 'No active accounts'}{low > 0 && ` · ${low} low on quota`}</p>
-        <Button data-account-manager-open disabled={busy} onClick={onManage}>Manage accounts</Button>
-      </header>
-      <ul>
+  return <>
+    <Plate title={visible.length ? `${connected.length} connected${low > 0 ? `, ${low} low` : ''}` : 'No active accounts'}>
+      <div className="settings-account-list">
+        <ul>
         {rows.map(({ profile, detail, quota }) => {
           const linked = profile.connectionState === 'connected';
           const action = linked ? 'View usage' : 'Review';
@@ -81,14 +75,16 @@ export function AccountSettings({ profiles, active, revision, profileRevision, b
           </li>;
         })}
       </ul>
-      <Subscriptions profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />
-    </div>
-    {meters.length > 0 && <figure className="settings-quotas">
+      </div>
+      <div className="plate-keys"><Button variant="outline" data-account-manager-open disabled={busy} onClick={onManage}>Manage accounts</Button></div>
+    </Plate>
+    {meters.length > 0 && <figure className="settings-quotas plate rack">
       <figcaption>Saved quota left</figcaption>
       {meters.map(({ profile, windows }) => <div key={profile.id} {...highlight(profile.id)}>
         <b>{profile.label}</b>
         {windows.map((window, i) => <QuotaMeter key={i} window={window} />)}
       </div>)}
     </figure>}
-  </div>;
+    <Subscriptions profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />
+  </>;
 }

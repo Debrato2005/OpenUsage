@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from './components/ui/collapsible';
 import { Button } from './components/ui/button';
-import { Field, FieldLabel, FieldDescription } from './components/ui/field';
+import { Field, FieldLabel } from './components/ui/field';
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './components/ui/select';
 import { invoke, type RestoreCheckpointList } from './contracts';
 import { CheckpointRestorePreviewPanel } from './backup-restore';
@@ -54,8 +54,8 @@ export function CheckpointRecovery({ busy, setBusy, onRestored }: Props) {
 
   const checkpoint = list?.checkpoints.find(item => item.id === selected);
   return <section id="checkpoint-recovery" className="backup-inspection" aria-labelledby="checkpoint-recovery-title" aria-busy={loading}>
-    <h3 id="checkpoint-recovery-title">Undo a restore</h3>
-    <p className="restore-help">OpenUsage saves an encrypted copy before each restore preview. Copies use this workspace key. Preview a copy before replacing your current records.</p>
+    <h4 id="checkpoint-recovery-title">Undo a restore</h4>
+    <p className="restore-help">OpenUsage saves an encrypted copy before each restore preview.</p>
     <div className="checkpoint-catalog">
       <Button ref={refresh} type="button" variant="outline" className="secondary-button" disabled={busy || loading} onClick={() => setAttempt(value => value + 1)}>{loading ? 'Reading saved copies…' : 'Refresh saved copies'}</Button>
       {loading && <p role="status">Reading saved copies.</p>}
@@ -66,12 +66,11 @@ export function CheckpointRecovery({ busy, setBusy, onRestored }: Props) {
           <Select modal={false} value={selected} disabled={busy} items={list?.checkpoints.map(item => ({ value: item.id, label: `${checkpointDate(item.modifiedAt)} · ${item.id}` }))} onValueChange={next => {
             if (typeof next === 'string' && list?.checkpoints.some(item => item.id === next)) setSelected(next);
           }}>
-            <SelectTrigger ref={select} id="restore-checkpoint" style={{ width: '100%' }} aria-describedby="checkpoint-file-help"><SelectValue /></SelectTrigger>
+            <SelectTrigger ref={select} id="restore-checkpoint" style={{ width: '100%' }}><SelectValue /></SelectTrigger>
             <SelectPopup data-backup-picker="" alignItemWithTrigger={false}>
               {list?.checkpoints.map(item => <SelectItem key={item.id} value={item.id} data-option-value={item.id}>{checkpointDate(item.modifiedAt)} · {item.id}</SelectItem>)}
             </SelectPopup>
           </Select>
-          <FieldDescription id="checkpoint-file-help" className="restore-help">Dates come from file metadata. The list does not verify records or identify the last applied restore.</FieldDescription>
         </Field>
         <Collapsible className="mt-2"><CollapsibleTrigger render={<Button variant="ghost" className="text-button" />} type="button">Copy details</CollapsibleTrigger><CollapsiblePanel><dl className="backup-inspection-metadata"><dt>Copy ID</dt><dd><bdi>{checkpoint.id}</bdi></dd><dt>File size</dt><dd>{checkpoint.fileBytes} bytes</dd></dl></CollapsiblePanel></Collapsible>
       </>}

@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Question } from '../components/question';
+import { Frame, Lcd, Line, Stepper, Toggle } from '../machine/parts';
 import { invoke, type LeagueArgs, type LeagueInvitation, type LeagueMember, type LeaguePreview, type LeagueReason, type LeagueStandings, type LeagueSummary, type LeaderboardView } from '../contracts';
 import { failure } from '../leaderboard';
-import { brief, displayScore, whole } from './field';
+import { Face, KeyRun, brief, displayScore, keysOf, nice, scaleText, whole } from './field';
+import { PlaceBoard } from './standing';
 import { serial } from './queue';
 import './leagues.css';
 
@@ -18,6 +20,7 @@ const span = (start: string, end: string) => `${shortDay.format(new Date(`${star
 const reasons: readonly (readonly [LeagueReason, string])[] = [['implausible', 'Numbers look wrong'], ['alias', 'Offensive alias'], ['spam', 'Spam'], ['other', 'Something else']];
 const fields: Record<string, string> = { totalTokens: 'Tokens', estimatedValueMicros: 'Estimated value', activeDays: 'Active days', tiles: 'One tile per active day' };
 const WEEKS = 4;
+const leagueInk = () => '2:0';
 
 /** Seven tiles, Monday first. A lit tile is a day with tokens. */
 function Mosaic({ start, tiles, you }: { start: string; tiles: string[]; you: boolean }) {
@@ -48,7 +51,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   const [note, setNote] = useState<string | null>(null);
   const memberDialog = useRef<HTMLDialogElement>(null), leaveButton = useRef<HTMLButtonElement>(null);
   const [leaving, setLeaving] = useState(false);
-  const alive = useRef(true);
+  const alive = useRef(true), head = useRef<HTMLSpanElement>(null), [room, setRoom] = useState(280);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   // One action at a time. Reads queue behind it and never block a button.
@@ -82,6 +85,8 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
     void load<LeagueStandings>('standings', { action: 'standings', league: chosen, ...(weeksBack ? { week } : {}) }, setTable);
   }, [joined, chosen, weeksBack, list]);
 
+  useLayoutEffect(() => { const node = head.current; if (!node) return; const watch = new ResizeObserver(() => setRoom(node.getBoundingClientRect().width)); watch.observe(node); return () => watch.disconnect(); }, [joined]);
+
   const reset = () => { setMode('none'); setName(''); setAlias(''); setCode(''); setPreview(null); };
   const refresh = () => setAgain(n => n + 1);
 
@@ -91,9 +96,9 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   }
   if (!joined) {
     return <div className="league-stage" data-leagues="signed-out">
-      <div className="league-intro">
+      <div className="league-intro rack">
         <h3>Private leagues</h3>
-        <p>Compare this week with friends you invite. Only members see the numbers.</p>
+        <p>Only members see the numbers.</p>
         <div className="league-actions">
           <Button onClick={() => onJoin('join_private')} disabled={view.busy} data-league-signin>Sign in for Leagues only</Button>
           <Button variant="outline" onClick={() => onJoin('join')} disabled={view.busy}>Join public Rank too</Button>
@@ -103,42 +108,63 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   }
 
   const organizer = current?.organizer === true;
-  const ranked = table?.members.filter(m => m.rank !== null) ?? [];
+  const ranked = table?.members.filter(m => m.rank !== null) ?? [], you = table?.members.find(m => m.you) ?? null;
   const top = ranked.reduce((max, m) => { const n = BigInt(m.totalTokens!); return n > max ? n : max; }, 0n);
-  const share = (m: LeagueMember) => m.totalTokens === null || top === 0n ? 0 : Number(BigInt(m.totalTokens) * 1000n / top) / 10;
+  const columns = Math.max(4, Math.floor(room / 14)), one = nice((top + BigInt(columns * 2) - 1n) / BigInt(columns * 2));
+  const rival = you?.rank && you.rank !== '1' ? ranked.filter(m => Number(m.rank) < Number(you.rank)).at(-1) ?? null : null;
   const openMember = (m: LeagueMember) => { setMember(m); setNote(null); requestAnimationFrame(() => memberDialog.current?.showModal()); };
   const close = (dialog: HTMLDialogElement | null) => dialog?.close();
+  const weekText = span(week, addDays(week, 6));
 
   return <div className="league-stage" data-leagues="joined" aria-busy={busy !== null || loading !== null}>
-    <nav className="league-rail" aria-label="Your leagues">
-      {list?.map(l => <button key={l.id} type="button" aria-pressed={l.id === chosen} onClick={() => { setChosen(l.id); setWeeksBack(0); setInvitation(null); }} data-league={l.id}>
-        <b>{l.name}</b><small>{whole(l.members)} {l.members === '1' ? 'member' : 'members'}{l.organizer ? ' · Organizer' : ''}</small>
-      </button>)}
-      {list?.length === 0 && <p className="overview-dim">No leagues yet</p>}
-      <div className="league-rail-tools">
-        <Button variant="outline" className="rank-refresh" onClick={() => { reset(); setMode('create'); }} data-league-new>New league</Button>
-        <Button variant="outline" className="rank-refresh" onClick={() => { reset(); setMode('code'); }} data-league-code>Join with a code</Button>
+    <div className="league-main"><Frame rim={current && table && <>
+      <span className="rim-name">{top > 0n && <><i className="unit-key" aria-hidden="true" />One key, {scaleText(one, 'tokens')} tokens</>}</span>
+      <span className="rim-name">{weekText}, UTC</span>
+    </>}>
+      <div className="league-table-head" aria-hidden="true"><span>#</span><span>Member</span><span className="league-days">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((letter, i) => <i key={i}>{letter}</i>)}</span><span ref={head} /><span>Tokens</span><span>Est. value</span></div>
+      <div className="rank-scroll">
+        {error && !leaving && <p className="operation-error ledger-message" role="alert">{error}</p>}
+        <ol className="league-table" aria-label="League standings" data-league-standings>
+          {current && table?.members.map((m, i) => <li key={m.alias} data-league-row={m.rank ?? '-'} data-you={m.you || undefined} data-top={m.rank !== null && Number(m.rank) <= 3 || undefined} style={{ '--i': i } as CSSProperties}>
+            <button type="button" aria-haspopup="dialog" onClick={() => openMember(m)}>
+              <span className="rank-place">{m.rank === null ? '–' : m.rank}</span>
+              <span className="rank-person"><Face login={m.alias} /><span><bdi>{m.alias}</bdi>{(m.you || m.organizer) && <small>{[m.you && 'You', m.organizer && 'Organizer'].filter(Boolean).join(', ')}</small>}</span></span>
+              <Mosaic start={table.week.start} tiles={m.tiles} you={m.you} />
+              <span className="rank-barcell">{m.totalTokens !== null && <KeyRun n={keysOf(BigInt(m.totalTokens), one)} />}</span>
+              <span className="rank-metric-col" data-primary>{m.totalTokens === null ? '–' : brief(BigInt(m.totalTokens), 'tokens')}</span>
+              <span className="rank-metric-col">{m.estimatedValueMicros === null ? '–' : displayScore(BigInt(m.estimatedValueMicros), 'value')}</span>
+            </button>
+          </li>)}
+        </ol>
+        {list?.length === 0 && <p className="overview-dim ledger-message">No leagues yet</p>}
+        {current && table && ranked.length === 0 && <p className="overview-dim ledger-message" role="status">No uploads this week</p>}
+        {!table && loading !== null && <p className="overview-dim ledger-message" role="status">Loading…</p>}
       </div>
-      {listed !== null && <label className="league-listing"><input type="checkbox" checked={listed} disabled={busy !== null} onChange={event => void run<{ listed: boolean }>('listing', { action: 'setListing', listed: event.target.checked }, v => setListed(v.listed))} data-league-listed />Show me on public Rank</label>}
-    </nav>
+    </Frame></div>
 
-    <div className="league-main">
-      {error && !leaving && <p className="operation-error ledger-message" role="alert">{error}</p>}
-
-      {mode === 'create' && <form className="league-form" data-league-create onSubmit={event => { event.preventDefault(); void run<{ league: { id: string } }>('create', { action: 'create', name: name.trim(), alias: alias.trim() }, value => { reset(); setChosen(value.league.id); refresh(); }); }}>
+    <aside className="rank-side" aria-label="Leagues">
+      <nav className="league-rail rack" aria-label="Your leagues">
+        <h3>Your leagues</h3>
+        {list?.map(l => <button key={l.id} type="button" aria-pressed={l.id === chosen} onClick={() => { setChosen(l.id); setWeeksBack(0); setInvitation(null); }} data-league={l.id}>
+          <b><bdi>{l.name}</bdi></b><small>{whole(l.members)} {l.members === '1' ? 'member' : 'members'}</small>
+        </button>)}
+        <div className="league-actions">
+          <Button variant="outline" onClick={() => { reset(); setMode('create'); }} data-league-new>New league</Button>
+          <Button variant="outline" onClick={() => { reset(); setMode('code'); }} data-league-code>Join with a code</Button>
+        </div>
+      </nav>
+      {mode === 'create' && <form className="league-form rack" data-league-create onSubmit={event => { event.preventDefault(); void run<{ league: { id: string } }>('create', { action: 'create', name: name.trim(), alias: alias.trim() }, value => { reset(); setChosen(value.league.id); refresh(); }); }}>
         <h3>New league</h3>
         <label>League name<Input nativeInput data-league-name-input value={name} maxLength={40} onChange={event => setName(event.target.value)} required /></label>
         <label>Your alias in it<Input nativeInput data-league-alias-input value={alias} maxLength={24} onChange={event => setAlias(event.target.value)} required /></label>
-        <div className="league-actions"><Button type="submit" disabled={busy !== null || !name.trim() || !alias.trim()}>Create</Button><Button type="button" variant="ghost" onClick={reset}>Cancel</Button></div>
+        <div className="league-actions"><Button type="submit" disabled={busy !== null || !name.trim() || !alias.trim()}>Create</Button><Button type="button" variant="outline" onClick={reset}>Cancel</Button></div>
       </form>}
-
-      {mode === 'code' && !preview && <form className="league-form" data-league-join onSubmit={event => { event.preventDefault(); void run<LeaguePreview>('preview', { action: 'preview', code: code.trim() }, setPreview); }}>
+      {mode === 'code' && !preview && <form className="league-form rack" data-league-join onSubmit={event => { event.preventDefault(); void run<LeaguePreview>('preview', { action: 'preview', code: code.trim() }, setPreview); }}>
         <h3>Join with a code</h3>
         <label>Invitation code<Input nativeInput data-league-code-input value={code} maxLength={40} spellCheck={false} autoComplete="off" onChange={event => setCode(event.target.value)} required /></label>
-        <div className="league-actions"><Button type="submit" disabled={busy !== null || !/^[0-9a-f]{32}$/.test(code.trim())}>Review</Button><Button type="button" variant="ghost" onClick={reset}>Cancel</Button></div>
+        <div className="league-actions"><Button type="submit" disabled={busy !== null || !/^[0-9a-f]{32}$/.test(code.trim())}>Review</Button><Button type="button" variant="outline" onClick={reset}>Cancel</Button></div>
       </form>}
-
-      {mode === 'code' && preview && <form className="league-form league-preview" data-league-preview onSubmit={event => { event.preventDefault(); void run<{ league: { id: string } }>('accept', { action: 'accept', code: code.trim(), alias: alias.trim() }, value => { reset(); setChosen(value.league.id); refresh(); }); }}>
+      {mode === 'code' && preview && <form className="league-form rack" data-league-preview onSubmit={event => { event.preventDefault(); void run<{ league: { id: string } }>('accept', { action: 'accept', code: code.trim(), alias: alias.trim() }, value => { reset(); setChosen(value.league.id); refresh(); }); }}>
         <h3>{preview.league.name}</h3>
         <dl className="detail-rows">
           <dt>Members</dt><dd>{preview.roster.join(', ')}</dd>
@@ -150,46 +176,27 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
         <div className="league-actions">
           <Button type="submit" disabled={busy !== null || preview.full || !alias.trim()}>Join league</Button>
           <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void run<{ declined: true }>('decline', { action: 'decline', code: code.trim() }, () => reset())}>Decline</Button>
-          <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
+          <Button type="button" variant="outline" onClick={reset}>Cancel</Button>
         </div>
       </form>}
-
-      {mode === 'none' && current && <>
-        <header className="league-head">
-          <div><h3 data-league-name>{current.name}</h3><small>You are <bdi>{current.alias}</bdi> · Self-reported</small></div>
-          <div className="league-week" role="group" aria-label="Week">
-            <button type="button" className="league-step" disabled={weeksBack >= WEEKS - 1 || busy !== null} onClick={() => setWeeksBack(n => n + 1)} aria-label="Previous week">‹</button>
-            <span data-league-week>{weeksBack === 0 ? 'This week' : span(week, addDays(week, 6))}</span>
-            <button type="button" className="league-step" disabled={weeksBack === 0 || busy !== null} onClick={() => setWeeksBack(n => n - 1)} aria-label="Next week">›</button>
-          </div>
-          <div className="league-actions">
-            {organizer && <Button variant="outline" className="rank-refresh" disabled={busy !== null} onClick={() => void run<LeagueInvitation>('invite', { action: 'invite', league: current.id }, setInvitation)} data-league-invite>Invite</Button>}
-            <Button variant="ghost" className="rank-refresh" disabled={busy !== null} onClick={refresh} data-league-refresh>Refresh</Button>
-            <Button variant="ghost" className="rank-refresh" disabled={busy !== null} ref={leaveButton} onClick={() => { setError(null); setLeaving(true); }}>Leave</Button>
-          </div>
-        </header>
+      {mode === 'none' && current && <section className="rack" aria-label="This league">
+        <header className="league-head"><h3 data-league-name>{current.name}</h3><small><bdi>{current.alias}</bdi>{organizer && ', Organizer'}</small></header>
+        <PlaceBoard place={you?.rank ? `#${you.rank}` : null} ink={leagueInk} />
+        {rival && you?.totalTokens && rival.totalTokens && <p>{brief(BigInt(rival.totalTokens) - BigInt(you.totalTokens), 'tokens')} behind <bdi>{rival.alias}</bdi></p>}
+        <Stepper label="Week" text={<span data-league-week>{weeksBack === 0 ? 'This week' : weekText}</span>} back={['Previous week', weeksBack < WEEKS - 1 && busy === null]} on={['Next week', weeksBack > 0 && busy === null]} onStep={by => setWeeksBack(n => n - by)} />
         {invitation && <div className="league-invite" data-league-invitation>
-          <span>Share this code. It works once and expires in 24 hours.</span>
-          <code data-league-invite-code>{invitation.code}</code>
-          <Button variant="outline" className="rank-refresh" onClick={() => void navigator.clipboard?.writeText(invitation.code).catch(() => {})}>Copy</Button>
+          <Lcd><code data-league-invite-code>{invitation.code}</code></Lcd>
+          <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(invitation.code).catch(() => {})}>Copy</Button>
+          <small>Works once, for 24 hours</small>
         </div>}
-        <div className="league-table-head" aria-hidden="true"><span>#</span><span>Member</span><span>Mon – Sun</span><span>Tokens</span><span>Est. value</span><span>Active days</span></div>
-        <ol className="league-table" aria-label="League standings" data-league-standings>
-          {table?.members.map((m, i) => <li key={m.alias} data-league-row={m.rank ?? '-'} data-you={m.you || undefined} style={{ '--i': i, '--share': `${share(m)}%` } as CSSProperties}>
-            <button type="button" aria-haspopup="dialog" onClick={() => openMember(m)}>
-              <span className="rank-place">{m.rank === null ? '–' : m.rank}</span>
-              <span className="league-person"><bdi>{m.alias}</bdi>{m.you && <small>You</small>}{m.organizer && <small>Organizer</small>}</span>
-              <Mosaic start={table.week.start} tiles={m.tiles} you={m.you} />
-              <span className="rank-metric-col" data-primary>{m.totalTokens === null ? '–' : brief(BigInt(m.totalTokens), 'tokens')}</span>
-              <span className="rank-metric-col">{m.estimatedValueMicros === null ? '–' : displayScore(BigInt(m.estimatedValueMicros), 'value')}</span>
-              <span>{whole(m.activeDays)}</span>
-            </button>
-          </li>)}
-        </ol>
-        {table && ranked.length === 0 && <p className="overview-dim ledger-message" role="status">No uploads this week</p>}
-        {!table && loading === 'standings' && <p className="overview-dim ledger-message" role="status">Loading…</p>}
-      </>}
-    </div>
+        <div className="league-actions">
+          {organizer && <Button variant="outline" disabled={busy !== null} onClick={() => void run<LeagueInvitation>('invite', { action: 'invite', league: current.id }, setInvitation)} data-league-invite>Invite</Button>}
+          <Button variant="outline" disabled={busy !== null} onClick={refresh} data-league-refresh>Refresh</Button>
+          <Button variant="destructive" disabled={busy !== null} ref={leaveButton} onClick={() => { setError(null); setLeaving(true); }}>Leave</Button>
+        </div>
+      </section>}
+      {listed !== null && <section className="rack" aria-label="Public Rank"><Line name="Show me on public Rank"><Toggle label="Show me on public Rank" on={listed} disabled={busy !== null} data-league-listed="" onChange={next => void run<{ listed: boolean }>('listing', { action: 'setListing', listed: next }, v => setListed(v.listed))} /></Line></section>}
+    </aside>
 
     <dialog className="leaderboard-dialog app-dialog" ref={memberDialog} aria-label="Member" onClick={event => { if (event.target === event.currentTarget) close(event.currentTarget); }}>
       {member && current && <>

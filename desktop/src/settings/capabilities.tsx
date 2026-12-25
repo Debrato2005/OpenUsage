@@ -49,7 +49,7 @@ export function ProviderCapabilities() {
     }
   }
 
-  return <section className="provider-capabilities" aria-label="Provider capabilities">
+  return <section className="provider-capabilities plate rack" aria-label="Provider capabilities">
     <table aria-label="Provider capabilities">
       <thead>
         <tr>

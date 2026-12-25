@@ -207,6 +207,20 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 
 **Small estimates.** An estimate above zero and below half a cent shows as "<$0.01", and the details keep every digit. A measured zero stays "$0.00".
 
+### SC-061, Slice 10a-3: what the build decided
+
+**Builder reading, 25 December 2026.** Reversible. These points are not in the tests, or they differ from Prototype 4 for the reason given.
+
+- **Accounts.** The strip at the bottom is gone, because the rows and the rail already say the same. A tool has its own heading only when there is more than one tool. Credits is a view of Codex accounts only. Coverage compares every account that has a saved plan. Plan keeps the working planner in the new look.
+- **Rank.** Join and Membership are keys in the rack. The board has no split by tool on a person's own row, the leagues have no "Week so far" chart and a duel has no result for each day, because the service does not send those numbers. "Active days" and "Last active" show on wide windows only.
+- **Settings.** The front page with all sections and the search stays, because earlier frozen tests open it. For the same reason each section key keeps its small lit picture beside the icon, so the list is 248 pixels wide and not 236. Website stays a section of its own.
+- **Left out.** "Appearance" and "Hide names" of Prototype 4 are not requirements and have no code behind them.
+- **Sharing.** Only Weather has a switch in its row. Rank, Public profile, Your website and Leagues have "Open", because joining and linking each ask for their own consent.
+- **MCP access.** Handles start empty. A handle has up to 32 characters: a to z, 0 to 9, - and _.
+- **Public profile.** While the saved state is not known, the dialog says "Not available" and has no switch.
+- **Restore** keeps its preview in the page, so the list of changes can be long.
+- **Settings, Tools** keeps the picture of 100 squares for the tokens of each tool, and not a light bar in each row.
+
 ## SC-052. Which reads start the manual cooldown
 
 OU-MON-002 applies OU-MON-005 to Refresh Now and provider updates. It explicitly restarts the scheduled interval after any read. OU-MON-005 calls the separate 30-second limit a per-profile manual-refresh cooldown without naming its starting event.

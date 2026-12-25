@@ -35,7 +35,7 @@ export function Subscriptions({ profiles, revision, busy, setBusy }: Props) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState('');
   const profile = profiles.find(item => item.id === selected) ?? profiles.find(item => !item.archived) ?? profiles[0];
-  return <section className="backup-panel subscriptions-panel" aria-label="Subscriptions" data-subscriptions>
+  return <section className="subscriptions-panel plate rack" aria-label="Subscriptions" data-subscriptions>
     <Collapsible open={open} onOpenChange={setOpen}>
       <h2><CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} type="button" data-subscriptions-toggle>
         Local subscriptions<span className="subscription-visibility">{open ? 'Hide records' : 'Show records'}</span>

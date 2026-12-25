@@ -1,0 +1,9 @@
+/* The export of local usage. */
+.usage-export { gap: 1rem; } .usage-export > p { margin: 0; }
+.usage-export-choices { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; } .usage-export-choices label { display: grid; flex: 1 1 10rem; gap: .25rem; min-width: 0; margin: 0; color: var(--muted); font-size: .75rem; }
+.usage-export-choices input { width: 100%; min-width: 0; min-height: 2.25rem; padding: .375rem .625rem; border: 0; border-radius: .25rem; background: var(--field); box-shadow: var(--field-shadow); color: var(--field-ink); font: 500 .875rem/1.3 var(--font-ui); color-scheme: dark; } .usage-export-choices input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; } .usage-export-choices input[aria-invalid='true'] { outline: 1px solid var(--error); }
+.usage-export-file, .file-receipt { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .875rem; min-width: 0; } :is(.usage-export-file, .file-receipt) .lcd { padding: .375rem .75rem; font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+.usage-export-file > span:last-child { min-width: 0; } .usage-export-file :is(b, small) { display: block; overflow-wrap: anywhere; } .usage-export-file b { color: var(--text); font-size: .8125rem; font-weight: 600; } :is(.usage-export-file, .file-receipt) small { color: var(--muted); font-size: .75rem; line-height: 1.4; }
+.file-receipt { padding-top: .75rem; } .file-receipt small { overflow-wrap: anywhere; min-width: 0; }
+.usage-export .usage-export-exists { color: var(--warning); font-size: .8125rem; }
+@media (forced-colors: active) { .usage-export-choices input { border: 1px solid CanvasText; } }

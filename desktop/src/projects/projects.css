@@ -1,9 +1,6 @@
-.project-switches { min-width: 0; margin: 0; padding: 1rem 0 0; border: 0; border-top: 1px solid var(--line); }
-.project-switches legend { float: left; width: 100%; margin: 0 0 .625rem; padding: 0; color: var(--muted); font-size: .9375rem; }
-.project-switches > ul { clear: both; display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
-.project-switches > ul > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; min-height: 2.5rem; color: var(--text-strong); font-size: .875rem; }
-.project-switch { display: inline-flex; align-items: center; gap: .625rem; min-height: 2.5rem; cursor: pointer; }
-.project-switch input { width: 1rem; height: 1rem; accent-color: var(--text-strong); }
+.project-switches { min-width: 0; margin: 0; border: 0; } .project-switches legend { float: left; width: 100%; margin: 0 0 .1875rem; padding: 0; color: var(--text); font-size: .9375rem; font-weight: 600; }
+.project-switches > ul { clear: both; margin: 0; padding: 0; list-style: none; } .project-switches > ul > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; min-height: 3.125rem; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); color: var(--text); font-size: .84375rem; }
+.project-switches .toggle-line { flex: 1 1 14rem; width: auto; border-top: 0; box-shadow: none; } .project-switches li .coss-button { margin-block: .5rem; }
 .project-fields { margin: 0; padding-left: 1.125rem; list-style: disc; color: var(--text); font-size: var(--text-sm); line-height: 1.6; }
 .app-dialog-head h2 bdi { overflow-wrap: anywhere; }
 .project-detail { display: grid; gap: 1.25rem; min-width: 0; }

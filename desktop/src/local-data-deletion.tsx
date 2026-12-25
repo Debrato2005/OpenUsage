@@ -69,13 +69,13 @@ export function LocalDataDeletion({ busy, setBusy, onChanged, pending = false }:
     if (message && generation.current === epoch) setError(message);
   }
 
-  return <section className="backup-panel" data-local-data-deletion aria-label="Local data">
+  return <section className={pending ? 'backup-panel' : 'plate rack'} data-local-data-deletion aria-label="Local data">
     {pending && <p role="alert">Deletion is incomplete. Some local data may remain. Finish deleting it before creating another workspace.</p>}
     {!pending && <div className="privacy-delete-summary">
       <h3>Permanent deletion</h3>
       <p>Removing this workspace and its account sessions cannot be undone. Exported files and external backups remain.</p>
     </div>}
-    <Button ref={trigger} variant="destructive-outline" disabled={busy} data-local-data-deletion-open onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>{title}</Button>
+    <Button ref={trigger} variant="destructive" disabled={busy} data-local-data-deletion-open onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>{title}</Button>
     <Question open={open} title={title} returnTo={() => trigger.current} onCancel={dismiss} onConfirm={() => { void remove(); }}
       lead={pending ? 'Some local data may remain from the previous deletion. Confirm again to finish removing it.' : 'This cannot be undone.'}
       goes={{ name: 'Deleted', items: ['OpenUsage account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data'] }}

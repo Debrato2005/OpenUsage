@@ -3,24 +3,16 @@ import { Button } from '../components/ui/button';
 import { Collapsible, CollapsiblePanel } from '../components/ui/collapsible';
 import { Field, FieldLabel } from '../components/ui/field';
 import { Input } from '../components/ui/input';
-import { invoke, type LocalLogsView, type ProfileAuthMode, type ProfileProvider, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
-import { localLogToolNames, localLogToolTints, providerNames, providerTints, orderedTools } from '../local-tools';
+import { invoke, type ProfileAuthMode, type ProfileProvider, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
+import { providerNames, providerTints } from '../local-tools';
 import { BigNumber } from '../overview-charts';
 import { ActivityDetails, ReadingDetails } from '../overview-glance';
-import { DetailLink } from '../detail-panel';
+import { DetailLink, Mark } from '../detail-panel';
+import { Leds } from '../machine/parts';
 import { ResetCountdown } from '../reset-countdown';
 import { Segmented } from '../viz';
 import { planNames as PLAN_NAMES } from './readings';
-import {
-  AXIS_TICKS,
-  RunwayTrack,
-  formatRelativeObserved,
-  nextResetUnix,
-  quotaLimitWindows,
-  remainingLevel,
-  timelineX,
-  usablePercent,
-} from './runway';
+import { RESET_TICKS, ResetAxis, Trace, formatRelativeObserved, nextResetUnix, remainingLevel, resetShare, usablePercent } from './runway';
 
 export type AccountSort = 'left' | 'reset' | 'name';
 export type AccountsPageView = 'accounts' | 'activity';
@@ -40,7 +32,6 @@ const FRESHNESS_LABELS = {
   stale: 'Stale',
 } as const;
 
-export const CODEX_TINT = localLogToolTints.codex;
 export const USER_KEY_PROVIDERS: ProfileProvider[] = ['openrouter', 'glm', 'deepseek', 'kimi', 'minimax', 'cline'];
 export const PROVIDER_ORDER: ProfileProvider[] = [
   'codex',
@@ -63,16 +54,17 @@ export function profileProvider(profile: ProfileRecord): ProfileProvider {
   return profile.provider ?? 'codex';
 }
 
-export function ProviderBadge({ provider, row = false }: { provider: ProfileProvider; row?: boolean }) {
-  return <span className="provider-badge" {...(row ? { 'data-provider-badge': provider } : {})} data-tint={providerTints[provider]}>
-    <i aria-hidden="true" />
-    <span>{providerNames[provider]}</span>
-  </span>;
+export function ProviderBadge({ provider }: { provider: ProfileProvider }) {
+  return <span className="provider-badge" data-tint={providerTints[provider]}><i className="lamp" aria-hidden="true" /><span>{providerNames[provider]}</span></span>;
 }
 
 export function connectionLabel(profile: ProfileRecord): string {
   return profile.archived ? 'Archived' : CONNECTION_LABELS[profile.connectionState];
 }
+
+/** An account that is only offline keeps its sign-in, so it needs another try and not a new sign-in. */
+export const isOffline = (profile: ProfileRecord) => !profile.archived && profile.connectionState === 'offline';
+export const needsSignIn = (profile: ProfileRecord) => !profile.archived && !['connected', 'offline'].includes(profile.connectionState);
 
 export function sortAccounts(
   profiles: ProfileRecord[],
@@ -201,7 +193,7 @@ export function AccountsBar({
         <Button
           ref={createToggleRef}
           type="button"
-          className="primary-button"
+          variant="outline"
           data-account-connect
           data-profile-add
           aria-expanded={createOpen}
@@ -291,35 +283,24 @@ export function AccountsBar({
   </>;
 }
 
-/** Column labels and aligned 24h-to-7d runway timeline ticks. */
+/** The names of the columns and the moments of the reset axis. */
 export function AccountsTableHead() {
-  return <div className="accounts-head" aria-hidden="true">
-    <span>Account</span>
-    <span>Least left</span>
-    <span>Windows</span>
-    <span className="accounts-axis">
-      {AXIS_TICKS.map(([h, name]) => <span key={name} style={{ left: `${timelineX(h) * 100}%` }}>{name}</span>)}
-    </span>
+  return <div className="accounts-head">
+    <span>Account</span><span>Least left</span><span>Limits</span><span>Last 24 hours</span>
+    <span className="accounts-axis" aria-hidden="true">{RESET_TICKS.map(([hours, name]) => <i key={name} style={{ left: `${resetShare(hours) * 100}%` }}>{name}</i>)}</span>
   </div>;
 }
 
-function WindowMeter({ window, slack }: { window: SavedQuotaWindow | null; slack: boolean }) {
-  if (!window) {
-    return <span className="account-row-win slack">
-      <span>Window</span>
-      <b>Not available</b>
-      <i className="account-row-win-bar" aria-hidden="true" />
-    </span>;
-  }
-  const level = remainingLevel(window.derivedRemainingPercent);
-  return <span className={`account-row-win${slack ? ' slack' : ''}`} data-level={level}>
+function LimitBar({ window, nowSec }: { window: SavedQuotaWindow; nowSec: number }) {
+  const ahead = window.resetsAtUnix === null || window.windowDurationMins === null ? null : (window.resetsAtUnix - nowSec) / (window.windowDurationMins * 60);
+  return <span className="account-row-win" data-level={remainingLevel(window.derivedRemainingPercent)}>
     <span>{window.label}</span>
     <b>{window.derivedRemainingPercent}%</b>
-    <i className="account-row-win-bar" style={{ '--v': `${window.derivedRemainingPercent}%` } as React.CSSProperties} aria-hidden="true" />
+    <Leds share={window.derivedRemainingPercent / 100} before={ahead !== null && ahead >= 0 && ahead <= 1 ? ahead : undefined} />
   </span>;
 }
 
-/** One account row displaying capacity left, window meters, saved 24h runway, next reset markers, and quick sign-in. */
+/** One account: the least that is left, a bar for each limit, the last 24 hours, and the next resets or the key that signs in. */
 export function AccountRow({
   profile,
   quota,
@@ -345,32 +326,18 @@ export function AccountRow({
   onQuickSignIn: () => void;
   onKeyMove: (direction: -1 | 1) => void;
 }) {
-  const usable = usablePercent(quota);
-  const level = remainingLevel(usable);
-  const connected = profile.connectionState === 'connected' && !profile.archived;
-  const needsSignIn = !profile.archived && profile.connectionState !== 'connected';
-  const ago = formatRelativeObserved(quota?.observedAtUtc, nowSec * 1000);
-  const statusText = queue ? queue === 'delayed' ? 'Delayed' : 'Queued' : working
-    ? 'Refreshing…'
-    : connected && ago
-      ? `Connected, ${ago}`
-      : ago && needsSignIn
-        ? `${connectionLabel(profile)}, ${ago}`
-        : connectionLabel(profile);
-
-  const provider = profileProvider(profile);
+  const usable = usablePercent(quota), provider = profileProvider(profile), offline = isOffline(profile), signIn = needsSignIn(profile);
+  const reads = !profile.archived && !signIn, stale = reads && (offline || quota?.freshness === 'stale');
+  const ago = formatRelativeObserved(quota?.observedAtUtc, nowSec * 1000), state = offline ? ago ? `Read ${ago}` : null : connectionLabel(profile);
+  const statusText = queue ? queue === 'delayed' ? 'Delayed' : 'Queued' : working ? 'Refreshing…' : ago && !offline && !profile.archived ? `${state}, ${ago}` : state;
   const pools = (quota?.limits ?? []).filter(item => item.primary || item.secondary || item.monthlyCreditLimit);
-  const { primary, secondary } = quotaLimitWindows(quota);
-  const tighter = primary && secondary
-    ? primary.derivedRemainingPercent <= secondary.derivedRemainingPercent ? 'primary' : 'secondary'
-    : primary ? 'primary' : secondary ? 'secondary' : null;
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key === 'ArrowDown') { event.preventDefault(); onKeyMove(1); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); onKeyMove(-1); }
   }
 
-  return <li className="account-row" data-selected={selected || undefined} data-level={level}>
+  return <li className="account-row" data-selected={selected || undefined} data-stale={stale || undefined} data-level={remainingLevel(usable)} data-tint={providerTints[provider]}>
     <button
       type="button"
       className="account-row-button"
@@ -380,31 +347,28 @@ export function AccountRow({
       onKeyDown={handleKeyDown}
     >
       <span className="account-row-meta">
-        <ProviderBadge provider={provider} row />
-        <strong className="account-row-name"><bdi>{profile.label}</bdi></strong>
-        {profile.environment !== 'native' && <span className="account-row-sub">WSL profile</span>}
-        <span className="account-row-status" data-off={!connected || undefined}>
-          <span className="account-row-dot" aria-hidden="true" />
-          <span>{statusText}</span>
-        </span>
+        <strong className="account-row-name"><i className="lamp" data-off={!reads || undefined} aria-hidden="true" /><bdi>{profile.label}</bdi></strong>
+        <span className="account-row-sub" data-provider-badge={provider}>{providerNames[provider]}{profile.environment !== 'native' && ', WSL profile'}</span>
+        {statusText && <span className="account-row-status">{statusText}</span>}
+        {stale && <span className="account-row-marks">{offline && <Mark>Offline</Mark>}{quota && <Mark>Stale</Mark>}</span>}
       </span>
-      <span className="account-row-usable">{usable === null ? 'Not available' : `${usable}%`}</span>
+      <span className="account-row-usable lcd">{usable === null ? 'Not available' : `${usable}%`}</span>
       <span className="account-row-windows">
-        {pools.length > 0 ? pools.map((limit, idx) => <Fragment key={limit.limitId}>
+        {pools.map(limit => <Fragment key={limit.limitId}>
           {(pools.length > 1 || limit.limitName && limit.limitName !== providerNames[provider]) && <span className="account-row-limit-pool">{limit.limitName ?? limit.limitId}</span>}
-          {limit.primary && <WindowMeter window={limit.primary} slack={idx === 0 ? tighter !== 'primary' : false} />}
-          {limit.secondary && <WindowMeter window={limit.secondary} slack={idx === 0 ? tighter !== 'secondary' : false} />}
+          {limit.primary && <LimitBar window={limit.primary} nowSec={nowSec} />}
+          {limit.secondary && <LimitBar window={limit.secondary} nowSec={nowSec} />}
           {limit.monthlyCreditLimit && <span className="account-row-limit-pool">Credits: {limit.monthlyCreditLimit}</span>}
-        </Fragment>) : <WindowMeter window={null} slack />}
+        </Fragment>)}
+        {pools.length === 0 && <span className="account-row-win"><span>Limits</span><span>Not available</span></span>}
       </span>
-      <span className="account-row-right">
-        <RunwayTrack quota={quota} history={history} connected={connected} nowSec={nowSec} tintSlot={providerTints[provider]} />
-      </span>
+      <Trace history={history} nowSec={nowSec} />
+      {reads ? <ResetAxis quota={quota} nowSec={nowSec} /> : <span className="reset-axis" data-none />}
     </button>
-    {needsSignIn && <div className="account-row-quick">
+    {signIn && <div className="account-row-quick">
       <Button
         type="button"
-        variant="default"
+        variant="outline"
         data-row-signin={profile.id}
         disabled={busy || working}
         onClick={onQuickSignIn}
@@ -477,77 +441,32 @@ export function InspectorFacts({
     {quota ? <ReadingDetails quota={quota} provider={profile.provider} /> : <><dt>Observed</dt><dd>Not available</dd></>}
   </dl>;
 
+  const fact = (name: string, value: ReactNode, more: { 'data-account-fact'?: string; 'data-exact-value'?: string | undefined; 'data-empty'?: true | undefined } = {}) => <div key={name}><dt>{name}</dt><dd {...more}>{value}</dd></div>;
+  const credits = quota?.availableResetCredits ?? null;
   return <section className="inspector-section" aria-label="Account summary">
-    <dl className="inspector-facts">
-      <div>
-        <dt>Freshness</dt>
-        <dd data-empty={!quota || undefined}>{quota ? FRESHNESS_LABELS[quota.freshness] : loadingQuota ? 'Loading…' : 'Not available'}</dd>
-      </div>
-      <div>
-        <dt>Expected reset</dt>
-        <dd data-empty={reset === null || undefined}>{reset !== null ? <ResetCountdown detached resetsAtUnix={reset} /> : 'Not available'}</dd>
-      </div>
-      <div>
-        <dt>Reset credits</dt>
-        <dd data-empty={!quota || quota.availableResetCredits === null || quota.availableResetCredits === undefined || undefined}>{quota ? quota.availableResetCredits === null || quota.availableResetCredits === undefined ? 'Not available' : <DetailLink
-          label="Reset credits details"
-          details={<dl className="detail-rows"><dt>Reset credits</dt><dd>{quota.availableResetCredits}</dd><ReadingDetails quota={quota} provider={profile.provider} /></dl>}
-        >{quota.availableResetCredits}</DetailLink> : 'Not available'}</dd>
-      </div>
-      <div>
-        <dt>Plan</dt>
-        <dd data-empty={!plan || undefined}>{plan ?? 'Not available'}</dd>
-      </div>
-      <div>
-        <dt>Lifetime tokens</dt>
-        <dd data-account-fact="lifetime" data-exact-value={lifetime ?? undefined} data-empty={lifetime === null || undefined}>{count('Lifetime', lifetime)}</dd>
-      </div>
-      <div>
-        <dt>Peak day</dt>
-        <dd data-account-fact="peak" data-exact-value={peak ?? undefined} data-empty={peak === null || undefined}>{count('Peak day', peak)}</dd>
-      </div>
-      <div>
-        <dt>Streak</dt>
-        <dd data-account-fact="streak" data-empty={!streak || undefined}><DetailLink
-          label="Streak details"
-          details={<dl className="detail-rows"><dt>Current streak</dt><dd>{streak ?? 'Not available'}</dd><dt>Longest streak</dt><dd>{dayCount(summary?.longestStreakDays) ?? 'Not available'}</dd>{provenance}</dl>}
-        >{streak ?? none}</DetailLink></dd>
-      </div>
-      <div>
-        <dt>Longest task</dt>
-        <dd data-account-fact="task" data-empty={!task || undefined}><DetailLink
-          label="Longest task details"
-          details={<dl className="detail-rows"><dt>Longest task</dt><dd>{task ?? 'Not available'}</dd>{provenance}</dl>}
-        >{task ?? none}</DetailLink></dd>
-      </div>
+    <dl className="inspector-facts cells">
+      {fact('Plan', plan ?? 'Not available', { 'data-empty': !plan || undefined })}
+      {fact('Expected reset', reset !== null ? <ResetCountdown detached resetsAtUnix={reset} /> : 'Not available', { 'data-empty': reset === null || undefined })}
+      {fact('Last reading', quota ? formatRelativeObserved(quota.observedAtUtc, Date.now()) ?? 'Not available' : loadingQuota ? 'Loading…' : 'Not available', { 'data-empty': !quota || undefined })}
+      {fact('Lifetime tokens', count('Lifetime', lifetime), { 'data-account-fact': 'lifetime', 'data-exact-value': lifetime ?? undefined, 'data-empty': lifetime === null || undefined })}
+      {fact('Peak day', count('Peak day', peak), { 'data-account-fact': 'peak', 'data-exact-value': peak ?? undefined, 'data-empty': peak === null || undefined })}
+      {fact('Streak', <DetailLink
+        label="Streak details"
+        details={<dl className="detail-rows"><dt>Current streak</dt><dd>{streak ?? 'Not available'}</dd><dt>Longest streak</dt><dd>{dayCount(summary?.longestStreakDays) ?? 'Not available'}</dd>{provenance}</dl>}
+      >{streak ?? none}</DetailLink>, { 'data-account-fact': 'streak', 'data-empty': !streak || undefined })}
+      {fact('Longest task', <DetailLink
+        label="Longest task details"
+        details={<dl className="detail-rows"><dt>Longest task</dt><dd>{task ?? 'Not available'}</dd>{provenance}</dl>}
+      >{task ?? none}</DetailLink>, { 'data-account-fact': 'task', 'data-empty': !task || undefined })}
+      {fact('Reset credits', quota && credits !== null ? <DetailLink
+        label="Reset credits details"
+        details={<dl className="detail-rows"><dt>Reset credits</dt><dd>{credits}</dd><ReadingDetails quota={quota} provider={profile.provider} /></dl>}
+      >{credits}</DetailLink> : 'Not available', { 'data-empty': credits === null || undefined })}
+      {fact('Freshness', quota ? FRESHNESS_LABELS[quota.freshness] : loadingQuota ? 'Loading…' : 'Not available', { 'data-empty': !quota || undefined })}
     </dl>
     <div className="inspector-facts-actions">
       <DetailLink label="Reading details" className="inspector-facts-link" details={readingDetails}>Reading details</DetailLink>
       <button type="button" className="detail-link inspector-facts-link" data-account-view-usage={profile.id} onClick={onViewUsage}>View usage</button>
     </div>
   </section>;
-}
-
-/** Bottom summary strip showing Codex and detected local log tools with their categorical colors. */
-export function AccountsFooter({
-  activeCount,
-  localLogs,
-}: {
-  activeCount: number;
-  localLogs: LocalLogsView | null;
-}) {
-  const nonQuotaTools = localLogs
-    ? orderedTools(localLogs.tools.filter(item => item.tool !== 'codex' && (item.detected || item.granted)).map(item => item.tool))
-    : [];
-
-  return <footer className="accounts-foot">
-    <div className="accounts-foot-item" data-tint={CODEX_TINT}>
-      <i aria-hidden="true" />
-      <span><b>{localLogToolNames.codex}</b>{activeCount} {activeCount === 1 ? 'account' : 'accounts'} · Live quota</span>
-    </div>
-    {nonQuotaTools.map(tool => <div key={tool} className="accounts-foot-item" data-tint={localLogToolTints[tool]}>
-      <i aria-hidden="true" />
-      <span><b>{localLogToolNames[tool]}</b>Local logs in Overview</span>
-    </div>)}
-  </footer>;
 }

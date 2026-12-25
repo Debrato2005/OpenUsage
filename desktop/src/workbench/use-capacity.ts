@@ -24,7 +24,7 @@ export type Range = { from: number; to: number };
 type Data = { minutes: number; from: number; to: number; report: Report; /** Undefined when nobody asked for them, and null after a failed read. */ subscriptions: SubscriptionRecord[] | null | undefined };
 export type Capacity = ReturnType<typeof useCapacity>;
 
-async function plans(profileId: string) {
+export async function plans(profileId: string) {
   const list: SubscriptionRecord[] = [];
   let afterId: string | null = null;
   do {

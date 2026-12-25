@@ -84,7 +84,7 @@ export function LocalLogChoice({ tools, selected, onChange, disabled }: {
 }) {
   return <fieldset className="local-log-choice" disabled={disabled}>
     <legend>Read token counts from local logs</legend>
-    {tools.map(tool => <label key={tool} className="local-log-tool">
+    {tools.map(tool => <label key={tool} className="local-log-tool toggle-line">
       <Checkbox nativeButton render={<button type="button" />} id={`local-log-${tool}`} name={`local-log-${tool}`}
         checked={selected.includes(tool)} disabled={disabled}
         onCheckedChange={checked => onChange(orderedTools(checked === true ? [...selected, tool] : selected.filter(t => t !== tool)))} />

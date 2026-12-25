@@ -55,21 +55,9 @@
 .question-fates li { position: relative; margin: 0; padding: .3125rem 0 .3125rem 1.1875rem; color: var(--text); font-size: .78125rem; line-height: 1.35; }
 .question-fates li::before { content: ''; position: absolute; top: .53125rem; left: 0; width: .625rem; height: .625rem; border-radius: 2px; background: var(--stays); box-shadow: var(--bullet-edge); }
 .question-fates [data-fate='goes'] li::before { background: var(--goes); }
-/* The consent is a toggle at the end of its line. */
-.question-consent { display: flex; width: 100%; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.5rem; padding: .5rem 0; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); color: var(--text); font-size: .78125rem; line-height: 1.35; }
-.question-consent [data-slot='checkbox'] { width: 46px; height: 24px; margin: 0; border: 0; border-radius: 13px; background: var(--toggle); box-shadow: var(--toggle-shadow); }
-.question-consent [data-slot='checkbox']::before { content: ''; position: absolute; top: 8px; left: 7px; width: 14px; height: 8px; border-radius: 4px; background: var(--toggle-lamp); opacity: 0; transition: opacity .15s; }
-.question-consent [data-slot='checkbox']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; min-width: 0; min-height: 0; border-radius: 50%; background: var(--knob); box-shadow: var(--knob-shadow); transition: transform .16s cubic-bezier(.3, .9, .3, 1); }
-.question-consent [data-slot='checkbox'][data-checked]::before { opacity: 1; }
-.question-consent [data-slot='checkbox'][data-checked]::after { transform: translateX(22px); }
-.question-consent [data-slot='checkbox-indicator'] { display: none; }
+.question-consent { font-size: .78125rem; }
 /* A question opens inside its page. The repeated class keeps the text sizes of that page out. */
 .question.question.question.question .app-dialog-head h2 { margin: 0; color: var(--text); font: 600 1rem/1.25 var(--font-ui); letter-spacing: normal; }
 .question.question.question.question .app-dialog-foot .coss-button { height: auto; min-height: 2rem; max-width: 100%; margin: 0; padding: .375rem .8125rem; font-size: .78125rem; white-space: normal; overflow-wrap: anywhere; }
 @media (pointer: coarse) { .question.question.question.question .app-dialog-foot .coss-button { min-height: 2.75rem; } }
 @media (max-width: 26.25rem) { .question-fates { grid-template-columns: minmax(0, 1fr); } }
-@media (forced-colors: active) {
-  .question-consent [data-slot='checkbox'] { border: 1px solid ButtonText; }
-  .question-consent [data-slot='checkbox']::after { background: ButtonText; }
-  .question-consent [data-slot='checkbox'][data-checked]::before { background: Highlight; }
-}

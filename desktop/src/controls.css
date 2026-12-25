@@ -4,7 +4,7 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 
 /* Keys */
 .coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star,
-.duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip, .rank-cta-btn {
+.duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip {
   --fill: var(--key); --ink-key: var(--key-ink); --lift: var(--key-shadow); --press: var(--key-down-shadow); --glow: 1.14;
   border: 0;
   border-radius: var(--radius-control);
@@ -13,7 +13,7 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
   font-weight: 500;
   box-shadow: var(--lift);
 }
-.coss-button.key-go, .primary-button, .coss-button.primary-button, .rank-cta-btn { --fill: var(--go); --ink-key: var(--go-ink); --lift: var(--go-shadow); font-weight: 650; }
+.coss-button.key-go, .primary-button, .coss-button.primary-button { --fill: var(--go); --ink-key: var(--go-ink); --lift: var(--go-shadow); font-weight: 650; }
 .coss-button:is(.key-bad, .key-warn) { --ink-key: var(--bad-ink); }
 .coss-button.secondary-button { --fill: var(--key); --ink-key: var(--key-ink); --lift: var(--key-shadow); font-weight: 500; }
 .coss-button:is(.key-plain, .key-link, .text-button, .row-disclosure), .text-button { --fill: none; --ink-key: var(--text); --lift: none; }
@@ -22,9 +22,9 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 :is(.coss-button, .duel button, .workbench button, .ghost-detail button):is([aria-pressed='true'], [data-pressed]), .workspace-nav a[aria-current='page'] { --fill: var(--key-set); --ink-key: var(--key-set-ink); --lift: var(--key-set-shadow); }
 .workbench button.rule-name, .workbench .work-list button { --fill: none; --lift: none; }
 
-:is(.coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip, .rank-cta-btn):hover:not(:disabled, [aria-disabled='true']) { filter: brightness(var(--glow)); }
+:is(.coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip):hover:not(:disabled, [aria-disabled='true']) { filter: brightness(var(--glow)); }
 .coss-button:is(.key-plain, .text-button, .row-disclosure):hover:not(:disabled, [aria-disabled='true'], [aria-pressed]), .text-button:hover:not(:disabled) { background: var(--hover); filter: none; }
-:is(.coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip, .rank-cta-btn):active:not(:disabled, [aria-disabled='true']) { box-shadow: var(--press); transform: translateY(1px); }
+:is(.coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip):active:not(:disabled, [aria-disabled='true']) { box-shadow: var(--press); transform: translateY(1px); }
 /* A cell of a list or a grid presses in its place, so its neighbours do not move. */
 .settings-tiles button:active { background: var(--key-set); box-shadow: var(--key-down-shadow); }
 :is(.settings-tiles button, .detail-link, .side-row, .side-dial, .overview-strip-cell > button):active:not(:disabled) > * { transform: translateY(1px); }
@@ -74,6 +74,6 @@ select { padding: var(--space-2); }
 
 @media (forced-colors: active) {
   body::before { display: none; }
-  .coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip, .rank-cta-btn, [data-slot='input-control'], select, [data-slot='select-trigger'], .viz-segmented, .deck-scenes { border: 1px solid ButtonText; }
+  .coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-chip, [data-slot='input-control'], select, [data-slot='select-trigger'], .viz-segmented, .deck-scenes { border: 1px solid ButtonText; }
   .viz-segmented .coss-button[aria-pressed='true']::before, .deck-scenes > i::before { background: Highlight; }
 }

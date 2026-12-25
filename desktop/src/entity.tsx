@@ -3,7 +3,7 @@ import { Button } from './components/ui/button';
 import type { LocalUsageView, ProfileRecord, SavedProfileQuota } from './contracts';
 import { useOpenDetail } from './detail-panel';
 import { ArrowIcon, CloseIcon, SearchIcon } from './icons';
-import { dollars, exact, monthDay } from './usage-format';
+import { dollars, exact, exactDollars, monthDay } from './usage-format';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from './local-tools';
 import { compactCount } from './overview-charts';
 import { accountKey, accountTool, typeGroups, windowKey, windowsOf } from './report/flow-map';
@@ -15,8 +15,11 @@ import './entity.css';
 
 const na = 'Not available';
 type Link = { key: string; name: string; note: string; tool: LocalLogTool | null };
+/** A name and its short value. The details show the full value when there is one. */
+type Fact = [name: string, value: ReactNode, full?: string];
+const estimate = (name: string, micros: string | bigint | null): Fact => micros === null ? [name, na] : [name, dollars(micros), exactDollars(micros)];
 /** One thing in the ontology: what it is, where it sits, what it measures and what it touches. */
-export type Entity = { key: string; kind: string; name: string; tool: LocalLogTool | null; path: Link[]; value: string; unit: string; share: [bigint, bigint] | null; facts: [string, ReactNode][]; related: { name: string; links: Link[] }[]; spark: { date: string; tokens: bigint | null }[]; left: number | null };
+export type Entity = { key: string; kind: string; name: string; tool: LocalLogTool | null; path: Link[]; value: string; unit: string; share: [bigint, bigint] | null; facts: Fact[]; related: { name: string; links: Link[] }[]; spark: { date: string; tokens: bigint | null }[]; left: number | null };
 export type World = { view: LocalUsageView | null; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined> };
 
 const days = (view: LocalUsageView, tool: LocalLogTool) => {
@@ -44,12 +47,12 @@ export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
       const tokens = BigInt(t.totalTokens), own = <T extends { tool: LocalLogTool }>(rows: T[]) => rows.filter(r => r.tool === t.tool), spark = days(view, t.tool);
       const models = bySize(own(view.models)), projects = bySize(own(view.projects)), sessions = own(view.sessions);
       list.push({ key: `tool:${t.tool}`, kind: 'Tool', name: localLogToolNames[t.tool], tool: t.tool, path: [used], value: t.totalTokens, unit: 'tokens', share: [tokens, total], spark, left: null,
-        facts: [['Estimated value', t.estimatedValueUsdMicros === null ? na : dollars(t.estimatedValueUsdMicros)], ['Days', `${spark.filter(d => d.tokens !== null && d.tokens > 0n).length} of ${spark.length}`], ['Cache read', t.cacheReadTokens === null ? na : percentText(BigInt(t.cacheReadTokens), tokens)]],
+        facts: [estimate('Estimated value', t.estimatedValueUsdMicros), ['Days', `${spark.filter(d => d.tokens !== null && d.tokens > 0n).length} of ${spark.length}`], ['Cache read', t.cacheReadTokens === null ? na : percentText(BigInt(t.cacheReadTokens), tokens)]],
         related: [{ name: 'Models', links: models.map(modelLink) }, { name: 'Projects', links: projects.map(projectLink) }, { name: 'Sessions', links: sessions.map(sessionLink) }, { name: 'Accounts', links: profiles.filter(p => !p.archived && accountTool(p) === t.tool).map(account) }] });
       for (const m of models) {
         const amount = m.totalTokens === null ? null : BigInt(m.totalTokens), micros = m.estimatedValueUsdMicros === null ? null : BigInt(m.estimatedValueUsdMicros);
         list.push({ key: `model:${t.tool}:${m.model}`, kind: 'Model', name: m.model, tool: t.tool, path: [used, toolLink(t.tool)], value: m.totalTokens ?? '', unit: 'tokens', share: amount === null ? null : [amount, total], spark: [], left: null,
-          facts: [['Estimated value', micros === null ? na : dollars(micros)], ['Per million tokens', micros === null || !amount ? na : dollars(micros * 1_000_000n / amount)], ['Rank', amount === null ? na : `${view.models.filter(x => x.totalTokens !== null && BigInt(x.totalTokens) > amount).length + 1} of ${view.models.filter(x => x.totalTokens !== null).length}`]],
+          facts: [estimate('Estimated value', micros), estimate('Per million tokens', micros === null || !amount ? null : micros * 1_000_000n / amount), ['Rank', amount === null ? na : `${view.models.filter(x => x.totalTokens !== null && BigInt(x.totalTokens) > amount).length + 1} of ${view.models.filter(x => x.totalTokens !== null).length}`]],
           related: [{ name: 'Tool', links: [toolLink(t.tool)] }, { name: 'Other models', links: models.filter(x => x.model !== m.model).map(modelLink) }] });
       }
       for (const p of projects) {
@@ -61,7 +64,7 @@ export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
       for (const s of sessions) {
         const project = projects.find(p => p.project === s.project);
         list.push({ key: sessionKey(s), kind: 'Session', name: local(s.endUtc), tool: t.tool, path: [used, toolLink(t.tool), ...(project ? [projectLink(project)] : [])], value: s.totalTokens, unit: 'tokens', share: project ? [BigInt(s.totalTokens), BigInt(project.totalTokens)] : null, spark: [], left: null,
-          facts: [['Duration', duration(minutesOf(s))], ['Estimated value', s.estimatedValueUsdMicros === null ? na : dollars(s.estimatedValueUsdMicros)], ['Reasoning', s.reasoningTokens === null ? na : compactCount(BigInt(s.reasoningTokens))]],
+          facts: [['Duration', duration(minutesOf(s))], estimate('Estimated value', s.estimatedValueUsdMicros), ['Reasoning', s.reasoningTokens === null ? na : compactCount(BigInt(s.reasoningTokens))]],
           related: [{ name: 'Same project', links: sessions.filter(x => x.project !== null && x.project === s.project && x.key !== s.key).map(sessionLink) }] });
       }
     }
@@ -116,7 +119,7 @@ export function EntityDock({ world, active }: { world: World; active: boolean })
   const value = entity.value === '' ? na : entity.unit === 'tokens' ? compactCount(BigInt(entity.value)) : `${entity.value}%`;
   const link = (l: Link) => <button key={l.key} type="button" data-entity-link={l.key} onClick={() => { setFocus(null); setPin(l.key); }} onMouseEnter={() => setFocus(l.key)} onMouseLeave={() => setFocus(null)}><bdi>{l.name}</bdi><small>{l.note}</small></button>;
   const details = () => open({ label: `${entity.name} details`, title: <bdi>{entity.name}</bdi>, content: <dl className="detail-rows"><dt>Kind</dt><dd>{entity.kind}</dd><dt>{entity.unit === 'tokens' ? 'Tokens' : 'Left'}</dt><dd>{entity.value === '' ? na : entity.unit === 'tokens' ? exact.format(BigInt(entity.value)) : `${entity.value}%, derived`}</dd>{entity.share && <><dt>Share</dt><dd>{percentText(...entity.share)} of {exact.format(entity.share[1])}</dd></>}
-    {entity.facts.map(([name, fact]) => <span className="detail-row-pair" key={name}><dt>{name}</dt><dd>{fact}</dd></span>)}{world.view && !['Account', 'Window'].includes(entity.kind) && <><dt>Dates</dt><dd>{world.view.startDate} to {world.view.endDate}, days in {world.view.timeZone}</dd><dt>Source</dt><dd>Local logs on this device, read by ccusage {world.view.scannerVersions.join(', ') || na}</dd></>}</dl> });
+    {entity.facts.map(([name, fact, full]) => <span className="detail-row-pair" key={name}><dt>{name}</dt><dd>{full ?? fact}</dd></span>)}{world.view && !['Account', 'Window'].includes(entity.kind) && <><dt>Dates</dt><dd>{world.view.startDate} to {world.view.endDate}, days in {world.view.timeZone}</dd><dt>Source</dt><dd>Local logs on this device, read by ccusage {world.view.scannerVersions.join(', ') || na}</dd></>}</dl> });
   return <aside className="entity-dock" aria-label={`${entity.kind}: ${entity.name}`} data-entity-dock={entity.key} data-tint={entity.tool ? localLogToolTints[entity.tool] : undefined} data-attention={entity.left !== null && entity.left <= 10 ? 'low' : undefined}>
     <div className="entity-dock-who"><nav aria-label="Path"><ol>{entity.path.map(step => <li key={step.name}>{step.key ? <button type="button" onClick={() => setPin(step.key)}><bdi>{step.name}</bdi></button> : <span>{step.name}</span>}</li>)}<li><span>{entity.kind}</span></li></ol></nav><h2><i aria-hidden="true" /><bdi>{entity.name}</bdi></h2></div>
     <button type="button" className="entity-dock-value" aria-haspopup="dialog" aria-label={`${entity.name}: ${entity.value === '' ? na : entity.unit === 'tokens' ? `${exact.format(BigInt(entity.value))} tokens` : `${entity.value}${entity.unit}`}`} onClick={details}><b>{value}</b><small>{entity.share ? `${percentText(...entity.share)} of ${entity.kind === 'Session' ? 'project' : 'tokens'}` : entity.unit === 'tokens' ? 'tokens' : entity.unit.slice(2)}</small>

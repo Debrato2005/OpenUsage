@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
 import { Question } from '../components/question';
 import { invoke, privateSyncIssues, type PrivateSyncIssue, type PrivateSyncSharing, type PrivateSyncView } from '../contracts';
+import { Lcd, Line, Plate } from '../machine/parts';
 import type { TileState } from './board';
 import './website.css';
 
@@ -52,13 +54,13 @@ function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncShar
     <fieldset className="website-sharing">
       <legend>{title}</legend>
       <p>{fields}</p>
-      {list.length === 0 ? <p>None</p> : list.map(choice => <label key={choice.id}>
-        <input type="checkbox" checked={!set.has(choice.id)} disabled={working} onChange={event => toggle(set, update, choice.id, event.target.checked)} /> {choice.label}
+      {list.length === 0 ? <p>None</p> : list.map(choice => <label key={choice.id} className="toggle-line">
+        <Checkbox nativeButton render={<button type="button" />} checked={!set.has(choice.id)} disabled={working} onCheckedChange={shared => toggle(set, update, choice.id, shared === true)} />{choice.label}
       </label>)}
     </fieldset>;
   const hiddenCount = accounts.size + tools.size + (leagues ? 0 : 1);
   const [open, setOpen] = useState(hiddenCount > 0);
-  return <div className="website-sharing-groups">
+  return <div className="website-sharing-groups plate rack">
     <h3>{sharing.reviewed ? 'Shared with the website' : 'Share with the website'}</h3>
     <p>{hiddenCount === 0 ? `Combined usage of all ${sharing.tools.length} tools and ${sharing.accounts.length} accounts, plus League standings`
       : `${hiddenCount} left out`}</p>
@@ -69,7 +71,7 @@ function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncShar
       <fieldset className="website-sharing">
         <legend>Rank</legend>
         <p>{leagueFields}</p>
-        <label><input type="checkbox" checked={leagues} disabled={working} onChange={event => setLeagues(event.target.checked)} /> Leagues</label>
+        <label className="toggle-line"><Checkbox nativeButton render={<button type="button" />} checked={leagues} disabled={working} onCheckedChange={shared => setLeagues(shared === true)} />Leagues</label>
       </fieldset>
     </details>
     <div className="website-actions">
@@ -161,11 +163,11 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
     });
   }
 
-  if (!view) return <section className="website-panel" aria-label="Website"><p role="status">{error ?? 'Loading…'}</p></section>;
-  if (!view.configured) return <section className="website-panel" aria-label="Website"><p>{messages.unconfigured}</p></section>;
+  if (!view) return <section className="website-panel plate rack" aria-label="Website"><p role={error ? 'alert' : 'status'}>{error ?? 'Loading…'}</p></section>;
+  if (!view.configured) return <section className="website-panel plate rack" aria-label="Website"><p>{messages.unconfigured}</p></section>;
 
   return <section className="website-panel" aria-label="Website" aria-busy={working}>
-    {view.state === 'not_linked' && <div className="archive-row">
+    {view.state === 'not_linked' && <div className="archive-row plate rack">
       <div>
         <h3>Link website</h3>
         <p>Sends an encrypted copy of your account readings, plans and local token counts. The website cannot read it.</p>
@@ -173,10 +175,10 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
       <Button variant="outline" className="secondary-button" disabled={working} onClick={() => run(() => invoke('begin_private_sync_link'))}>Sign in with GitHub</Button>
     </div>}
 
-    {view.state === 'linking' && <div className="archive-row">
+    {view.state === 'linking' && <div className="archive-row plate rack">
       <div>
         <h3>Enter this code on GitHub</h3>
-        {view.authorizing ? <p className="website-code"><output aria-label="GitHub code">{view.authorizing.userCode}</output></p> : <p role="status">Starting sign-in…</p>}
+        {view.authorizing ? <p className="website-code"><Lcd><output aria-label="GitHub code">{view.authorizing.userCode}</output></Lcd></p> : <p role="status">Starting sign-in…</p>}
       </div>
       <div className="website-actions">
         {view.authorizing && <Button variant="outline" className="secondary-button" onClick={() => run(async () => { await invoke('open_private_sync_login_page'); })}>Open GitHub</Button>}
@@ -185,41 +187,40 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
     </div>}
 
     {(view.state === 'linked' || view.state === 'paused') && <>
-      <dl className="website-facts">
-        <div><dt>Status</dt><dd role="status">{view.state === 'paused' ? 'Paused' : view.sharing && !view.sharing.reviewed ? 'Waiting for your choice' : view.pending ? view.retryAtMs ? `Retrying at ${time(view.retryAtMs)}` : 'Sending…' : 'Up to date'}</dd></div>
-        <div><dt>Last sync</dt><dd>{view.lastSyncAtMs ? time(view.lastSyncAtMs) : 'Not yet'}</dd></div>
-        {view.lastRefresh && <div><dt>Website refresh</dt><dd>{view.lastRefresh.result === 'ran' ? 'Ran' : 'Deferred'} {time(view.lastRefresh.atMs)}</dd></div>}
-      </dl>
+      <Plate title="Link">
+        <Line name="Status"><strong role="status">{view.state === 'paused' ? 'Paused' : view.sharing && !view.sharing.reviewed ? 'Waiting for your choice' : view.pending ? view.retryAtMs ? `Retrying at ${time(view.retryAtMs)}` : 'Sending…' : 'Up to date'}</strong></Line>
+        <Line name="Last sync"><strong>{view.lastSyncAtMs ? time(view.lastSyncAtMs) : 'Not yet'}</strong></Line>
+        {view.lastRefresh && <Line name="Website refresh"><strong>{view.lastRefresh.result === 'ran' ? 'Ran' : 'Deferred'} {time(view.lastRefresh.atMs)}</strong></Line>}
+        <div className="plate-keys">
+          <Button variant="outline" disabled={working || view.state === 'paused'} onClick={() => run(() => invoke('sync_private_now'))}>Sync now</Button>
+          <Button variant="outline" disabled={working || view.state === 'paused'} onClick={showQr}>Show QR code</Button>
+          <Button variant="outline" disabled={working || view.state === 'paused'} onClick={copyLink}>Copy link</Button>
+          <Button variant="outline" disabled={working} onClick={() => run(() => invoke('set_private_sync_paused', { paused: view.state === 'linked' }))}>{view.state === 'linked' ? 'Pause' : 'Resume'}</Button>
+        </div>
+        {qr && <figure className="website-qr">
+          <img src={qr.url} alt="QR code that links a browser to this desktop" width={240} height={240} />
+          <figcaption>Expires {time(qr.expiresAtMs)} <Button variant="ghost" onClick={() => setQr(null)}>Hide</Button></figcaption>
+        </figure>}
+        {copied && <p role="status">Link copied. It expires {time(copied)}.</p>}
+      </Plate>
       {view.sharing && !view.sharing.reviewed && <SharingChoices sharing={view.sharing} working={working}
         onSave={(hiddenAccounts, hiddenTools, hideLeagues) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools, hideLeagues }))} />}
-      <div className="website-actions">
-        <Button variant="outline" className="secondary-button" disabled={working || view.state === 'paused'} onClick={showQr}>Show QR code</Button>
-        <Button variant="outline" className="secondary-button" disabled={working || view.state === 'paused'} onClick={copyLink}>Copy link</Button>
-        <Button variant="outline" className="secondary-button" disabled={working || view.state === 'paused'} onClick={() => run(() => invoke('sync_private_now'))}>Sync now</Button>
-        <Button variant="outline" className="secondary-button" disabled={working} onClick={() => run(() => invoke('set_private_sync_paused', { paused: view.state === 'linked' }))}>{view.state === 'linked' ? 'Pause' : 'Resume'}</Button>
-      </div>
-      {qr && <figure className="website-qr">
-        <img src={qr.url} alt="QR code that links a browser to this desktop" width={240} height={240} />
-        <figcaption>Expires {time(qr.expiresAtMs)} <Button variant="ghost" onClick={() => setQr(null)}>Hide</Button></figcaption>
-      </figure>}
-      {copied && <p role="status">Link copied. It expires {time(copied)}.</p>}
-
       {view.sharing?.reviewed && <SharingChoices sharing={view.sharing} working={working}
         onSave={(hiddenAccounts, hiddenTools, hideLeagues) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools, hideLeagues }))} />}
 
-      <h3>Linked browsers</h3>
-      {view.browsers === null ? <p>Not loaded</p> : view.browsers.length === 0 ? <p>None</p> : <ul className="website-browsers">
-        {view.browsers.map((id, index) => <li key={id}><span>Browser {index + 1}</span>
-          <Button variant="ghost" disabled={working} onClick={() => run(() => revokeBrowser(id))}>Remove</Button></li>)}
-      </ul>}
+      <Plate title="Linked browsers">
+        {view.browsers === null ? <p>Not loaded</p> : view.browsers.length === 0 ? <p>None</p> : <ul className="website-browsers">
+          {view.browsers.map((id, index) => <li key={id}><Line name={`Browser ${index + 1}`}><Button variant="outline" disabled={working} onClick={() => run(() => revokeBrowser(id))}>Remove</Button></Line></li>)}
+        </ul>}
+      </Plate>
 
-      <div className="archive-row">
-        <div><h3>Unlink this desktop</h3><p>Removes this desktop and its snapshot from the website. Local data stays.</p></div>
-        <Button ref={unlink} variant="outline" className="secondary-button" disabled={working} onClick={() => { setError(null); setConfirmUnlink(true); }}>Unlink</Button>
+      <Plate title="Unlink this desktop">
+        <p>Removes this desktop and its snapshot from the website. Local data stays.</p>
+        <div className="plate-keys"><Button ref={unlink} variant="destructive" disabled={working} onClick={() => { setError(null); setConfirmUnlink(true); }}>Unlink</Button></div>
         <Question open={confirmUnlink} title="Unlink this desktop?" returnTo={() => unlink.current} onCancel={() => { setConfirmUnlink(false); setError(null); }}
           goes={{ name: 'Deleted from the website', items: ['This desktop', 'Its snapshot'] }} stays={{ name: 'Kept', items: ['Everything on this computer'] }}
           confirm="Confirm unlink" busy={working} error={error} onConfirm={() => void run(() => invoke('unlink_private_sync', { confirmed: true }))} />
-      </div>
+      </Plate>
     </>}
 
     {!confirmUnlink && (error || view.issue) && <p className="operation-error" role="alert">{error ?? messages[view.issue!]}</p>}

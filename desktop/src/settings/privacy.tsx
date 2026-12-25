@@ -31,15 +31,15 @@ export function PrivacySummary({ protection, permitted, onTools }: Props) {
     void navigator.clipboard?.writeText(report).then(() => setCopied('done'), () => setCopied('failed'));
   };
   return <>
-    <div className="privacy-protection">
+    <div className="privacy-protection plate rack">
       <div>
         <h3>{known ? 'Local database encrypted' : 'Key protection unavailable'}</h3>
         <p>{keyLocation[protection]}</p>
       </div>
       {known && <Picture cells={privacy(protection).cells} />}
     </div>
-    <dl className="privacy-facts">
-      <div><dt>Local log access<small>Scans enable new tools. Disabled tools stay off.</small></dt>
+    <dl className="privacy-facts plate rack">
+      <div><dt>Local log access</dt>
         <dd>{access}<Button variant="outline" aria-controls="settings-tools" onClick={event => {
           event.currentTarget.closest('.settings-board')?.querySelector<HTMLButtonElement>('[data-settings-tile="tools"]')?.focus();
           onTools();

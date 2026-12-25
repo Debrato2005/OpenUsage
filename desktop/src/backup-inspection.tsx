@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './components/ui/collapsible';
-import { Field, FieldLabel, FieldDescription } from './components/ui/field';
+import { Field, FieldLabel } from './components/ui/field';
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './components/ui/select';
 import { invoke, type BackupList, type BackupInspectionResult } from './contracts';
 import { BackupRestorePreview } from './backup-restore';
@@ -20,8 +20,8 @@ function failureFor(error: unknown): Failure {
     backup_unavailable: 'OpenUsage could not read this backup. Keep the file, then try again.',
     insufficient_space: 'There is not enough free space to inspect this archive. Free space on the local drive, then try again.',
     backup_not_found: 'That backup is no longer available. Refresh the list and choose a file.',
-    invalid_backup: 'OpenUsage could not authenticate this archive. Check the password and file.',
-    backup_authentication_failed: 'OpenUsage could not authenticate this archive. Check the password and file.',
+    invalid_backup: 'This file is damaged and could not be read. Keep it, and try another backup.',
+    backup_authentication_failed: 'The backup did not open with this password. Enter the password from when it was made.',
   };
   return {
     message: typeof error === 'string' && messages[error]
@@ -126,7 +126,6 @@ export function BackupInspection({ busy, setBusy, onRestored }: Props) {
 
   const available = !!list?.backups.length;
   return <div aria-busy={loading || inspecting}>
-    <p id="backup-inspection-help">Listed files are not authenticated. Choose a file and enter its backup password.</p>
     <Button ref={refreshButton} variant="ghost" className="text-button" type="button" disabled={busy || loading} onClick={refresh}>Refresh backups</Button>
     <p className={`backup-inspection-status${!loading && !inspecting && !attempt ? ' sr-only' : ''}`} role="status">{loading ? 'Loading backup files…' : inspecting ? 'Authenticating archive…' : status}</p>
     {list?.truncated && <p className="backup-inspection-limit">The backup list reached its limit. Other backup files may be present.</p>}
@@ -138,7 +137,7 @@ export function BackupInspection({ busy, setBusy, onRestored }: Props) {
           if (typeof next !== 'string' || !list.backups.some(file => file.fileName === next)) return;
           setFileName(next); setPassword(''); setReceipt(null); setFailure(null); setStatus(null);
         }}>
-          <SelectTrigger ref={fileInput} id="backup-file" style={{ width: '100%' }} aria-describedby="backup-inspection-help"><SelectValue /></SelectTrigger>
+          <SelectTrigger ref={fileInput} id="backup-file" style={{ width: '100%' }}><SelectValue /></SelectTrigger>
           <SelectPopup data-backup-picker="" alignItemWithTrigger={false}>
             {list.backups.map(file => <SelectItem key={file.fileName} value={file.fileName} data-option-value={file.fileName}>{file.fileName}</SelectItem>)}
           </SelectPopup>
@@ -146,8 +145,7 @@ export function BackupInspection({ busy, setBusy, onRestored }: Props) {
       </Field>
       <Field className="w-full" disabled={busy || loading} invalid={!!failure?.password}>
         <FieldLabel htmlFor="backup-inspection-password">Backup password</FieldLabel>
-        <Input ref={passwordInput} id="backup-inspection-password" name="backup-inspection-password" type="password" autoComplete="current-password" required maxLength={1024} disabled={busy || loading} value={password} aria-invalid={!!failure?.password} aria-describedby={`backup-inspection-password-help${failure?.password ? ' backup-inspection-error' : ''}`} onChange={event => { setPassword(event.target.value); if (failure?.password) setFailure(null); }} />
-        <FieldDescription id="backup-inspection-password-help">Enter the password used when this backup was created.</FieldDescription>
+        <Input ref={passwordInput} id="backup-inspection-password" name="backup-inspection-password" type="password" autoComplete="current-password" required maxLength={1024} disabled={busy || loading} value={password} aria-invalid={!!failure?.password} aria-describedby={failure?.password ? 'backup-inspection-error' : undefined} onChange={event => { setPassword(event.target.value); if (failure?.password) setFailure(null); }} />
       </Field>
       <Button className="primary-button" type="submit" disabled={busy || loading}>{inspecting ? 'Authenticating archive…' : 'Inspect backup'}</Button>
     </form>}

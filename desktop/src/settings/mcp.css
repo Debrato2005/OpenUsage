@@ -1,0 +1,9 @@
+/* What other programs on this computer may read. */
+.mcp-access { display: grid; min-width: 0; margin: 0; }
+.settings-pane .mcp-access h4 { margin: .875rem 0 .25rem; color: var(--muted); font-size: .75rem; } .mcp-access h4 + :is(.mcp-account, .mcp-fields) > :first-child { border-top: 0; box-shadow: none; }
+.mcp-access > p { margin: 0; }
+.mcp-state { color: var(--muted); font-size: .8125rem; font-weight: 600; } .mcp-state[data-on] { color: var(--field-ink); }
+.mcp-access .lcd { padding: .375rem .625rem; } .mcp-access code { color: inherit; font: 500 .8125rem/1.3 var(--font-mono); }
+.mcp-account-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .5rem .875rem; padding-bottom: .75rem; } .mcp-account-fields > .operation-error { grid-column: 1 / -1; margin: 0; }
+.mcp-account-fields .coss-field-label { margin-bottom: .25rem; color: var(--muted); font-size: .75rem; }
+.mcp-fields { display: grid; }

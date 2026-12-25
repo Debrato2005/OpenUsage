@@ -1,106 +1,18 @@
-/* The account list and its saved readings are separate from local billing records. */
-#settings-accounts { container: accounts / inline-size; max-width: none; }
-#settings-accounts .settings-accounts-layout {
-  display: grid;
-  align-items: start;
-  gap: 2.25rem;
-  padding: 0;
-}
-.settings-account-list { min-width: 0; font-size: .875rem; color: var(--text); }
-.settings-account-list header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.settings-account-list header p { margin: 0; color: var(--muted); font-size: 1rem; }
-.settings-account-list ul { list-style: none; margin: 1.25rem 0 0; padding: 0; }
-.settings-account-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: .875rem 0;
-  border-top: 1px solid var(--line);
-}
-.settings-account-list li div { min-width: 0; }
-.settings-account-list li div > span { display: block; color: var(--muted); }
-.settings-account-list :is(li, [data-subscription-record]) strong { color: var(--text-strong); font-size: .9375rem; font-weight: 600; }
-.settings-account-list li[data-related] { background: var(--hover); box-shadow: -.5rem 0 var(--hover); }
-.settings-account-list li button { min-width: 7.5rem; }
-#settings-accounts .profile-actions button:focus-visible { outline-offset: -2px; }
-#settings-accounts [data-subscriptions-toggle]:focus-visible { outline: none; }
-#settings-accounts [data-subscriptions-toggle]:focus-visible .subscription-visibility { outline: 2px solid var(--focus); outline-offset: 4px; }
+/* Accounts and plans: the accounts, what their limits have left, and the subscriptions that the user recorded. */
+.settings-account-list ul { margin: 0; padding: 0; list-style: none; }
+.settings-account-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.125rem; padding: .5rem 0; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); } .settings-account-list li[data-related] { background: var(--panel-hover); }
+.settings-account-list li > div { min-width: 0; } .settings-account-list :is(strong, div > span) { display: block; } .settings-account-list strong { color: var(--text); font-size: .875rem; font-weight: 600; } .settings-account-list div > span { color: var(--muted); font-size: .75rem; line-height: 1.4; }
+.settings-account-list li .coss-button { flex: none; }
 
-.settings-quotas {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 12%;
-  row-gap: 1rem;
-  width: 100%;
-  max-width: 16.875rem;
-  margin: 0;
-  font-size: .875rem;
-  color: var(--muted);
-}
-.settings-quotas figcaption { grid-column: 1 / -1; text-align: center; }
-.settings-quotas > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .5rem; align-items: stretch; align-content: start; }
-.settings-quotas b { grid-column: 1 / -1; text-align: center; margin-bottom: .5rem; font-weight: 600; color: var(--text-strong); }
-.settings-quota-meter { display: grid; grid-template-rows: auto 1fr auto; text-align: center; font-variant-numeric: tabular-nums; font-size: .8125rem; }
-.settings-quota-meter > span { align-content: center; }
-.settings-quota-meter svg { display: block; width: 100%; margin-bottom: .625rem; }
-.settings-quota-meter rect { fill: none; stroke: var(--control-border); stroke-width: 1px; vector-effect: non-scaling-stroke; }
-.settings-quota-meter rect[data-filled] { stroke: none; fill: var(--text-strong); }
-.settings-quota-meter strong { font-size: .9375rem; font-weight: 600; color: var(--text-strong); }
-.settings-quota-meter[data-level='low'] :is(strong, rect[data-filled]) { color: var(--error); fill: currentColor; }
-.settings-quotas:has([data-related]) > div:not([data-related]) svg { opacity: .35; }
+.settings-quotas figcaption { padding-bottom: .5625rem; color: var(--text); font-size: .9375rem; font-weight: 600; }
+.settings-quotas > div { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 2.4fr); gap: .25rem 1.25rem; align-items: center; min-height: 3.125rem; padding: .5rem 0; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); transition: opacity 170ms; }
+.settings-quotas b { grid-row: 1 / span 2; color: var(--text); font-size: .875rem; font-weight: 600; } .settings-quotas:has([data-related]) > div:not([data-related]) { opacity: .5; }
+.settings-quota-meter { --lamp: var(--lit-other); grid-column: 2; display: grid; grid-template-columns: 5rem minmax(0, 1fr) 2.75rem; gap: .75rem; align-items: center; color: var(--muted); font-size: .75rem; } .settings-quota-meter strong { color: var(--text); font-size: .8125rem; font-weight: 600; text-align: end; }
+.settings-quota-meter[data-level='low'] { --lamp: var(--lit-low); } .settings-quota-meter[data-level='low'] strong { color: var(--error); } .settings-quota-meter[data-level='warn'] { --lamp: var(--lit-warn); }
 
-#settings-accounts .subscriptions-panel { margin-top: 0; padding: 0; }
-#settings-accounts .subscriptions-panel h2 { margin: 0; }
-#settings-accounts [data-subscriptions-toggle] { padding-block: 1rem; white-space: normal; gap: .75rem; }
-#settings-accounts [data-subscriptions-toggle]:hover { background: none; }
-#settings-accounts [data-subscriptions-toggle]::after { display: none; }
-#settings-accounts .subscription-visibility {
-  display: grid;
-  place-items: center;
-  min-width: 7.5rem;
-  min-height: 2.5rem;
-  font-size: .875rem;
-  font-weight: 500;
-}
-#settings-accounts .subscriptions-panel [data-slot='collapsible-panel'] > p { margin: 0 0 1rem; color: var(--muted); }
-#settings-accounts .subscriptions-panel [data-slot='collapsible-panel'] > [data-slot='field'] { max-width: 17rem; }
-#settings-accounts [data-subscription-account] > .profile-actions { margin-block: 1rem; }
-#settings-accounts [data-subscription-record] { flex-wrap: wrap; border-block: 1px solid var(--line); }
-#settings-accounts [data-subscription-record] + [data-subscription-record] { border-top: 0; }
-#settings-accounts [data-subscription-record] p { min-width: 0; }
-#settings-accounts .subscription-form { margin-top: 1rem; scroll-margin-block: 1rem; }
-#settings-accounts .subscription-form details { padding-block: .25rem; }
-#settings-accounts .subscription-form :is(input, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-#settings-accounts .subscription-form summary {
-  display: flex;
-  align-items: center;
-  gap: .625rem;
-  min-height: 2.25rem;
-  list-style: none;
-  color: var(--text);
-  cursor: pointer;
-}
-#settings-accounts .subscription-form summary::-webkit-details-marker { display: none; }
-#settings-accounts .subscription-form summary::before {
-  content: '';
-  width: .75rem;
-  height: .75rem;
-  background: linear-gradient(currentColor 0 0) center / 100% 1.5px no-repeat, linear-gradient(currentColor 0 0) center / 1.5px 100% no-repeat;
-}
-#settings-accounts .subscription-form details[open] summary::before { background-size: 100% 1.5px, 0 0; }
-#settings-accounts .subscription-form details[open] summary { margin-bottom: .875rem; }
-#settings-accounts [data-slot='select-value'] { white-space: normal; overflow-wrap: anywhere; }
-
-@container accounts (min-width: 35rem) {
-  .settings-account-list header { flex-wrap: nowrap; }
-  .settings-quotas:not(:has(div:nth-of-type(3))) { position: sticky; top: 0; }
-  #settings-accounts .subscriptions-panel:has(.subscription-form) { min-height: calc(100vh - 7rem); }
-  #settings-accounts .settings-accounts-layout {
-    grid-template-columns: minmax(0, max(32.5rem, 100% - 26.25rem)) clamp(14.5rem, 28%, 16.875rem);
-    justify-content: space-between;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .settings-quotas svg, .settings-account-list li { transition: opacity 170ms, background 140ms; }
-}
+.subscriptions-panel h2 { margin: 0; } .settings-pane .subscriptions-panel .row-disclosure::after { display: none; } .subscription-visibility { margin-inline-start: auto; color: var(--muted); font-size: .8125rem; font-weight: 500; }
+.settings-pane .subscriptions-panel p { margin: 0; } .settings-pane .subscriptions-panel [data-slot='collapsible-panel'] { display: grid; gap: .625rem; padding-top: .5rem; } .settings-pane .subscriptions-panel [data-slot='collapsible-panel'][hidden] { display: none; }
+.subscription-records article { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); } .subscription-records article p { margin: 0; } .subscription-records strong { color: var(--text); font-weight: 600; }
+.subscription-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+@container pane (max-width: 32rem) { .settings-quotas > div { grid-template-columns: minmax(0, 1fr); } .settings-quotas b, .settings-quota-meter { grid-area: auto; } .subscription-records article { flex-direction: column; align-items: flex-start; } }
+@media (prefers-reduced-motion: reduce) { .settings-quotas > div { transition: none; } }

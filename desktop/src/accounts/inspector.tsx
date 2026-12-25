@@ -23,10 +23,12 @@ import { ProfileRemoval } from '../profile-removal';
 import { ProfileProviderCheck } from '../provider';
 import { SavedProfileQuota as SavedQuotaView } from '../quota';
 import { QuotaHistory } from '../quota-history';
-import { providerTints } from '../local-tools';
-import { ProviderBadge, connectionLabel, InspectorFacts, profileProvider } from './accounts';
+import { providerNames } from '../local-tools';
+import { Mark } from '../detail-panel';
+import { DisplayTime } from '../time-display';
+import { connectionLabel, InspectorFacts, isOffline, needsSignIn as signInNeeded, profileProvider } from './accounts';
 import { CliProviderPanel } from './provider-panel';
-import { LeftOverTimeChart } from './runway';
+import { AccountViews } from './views';
 
 export type InspectorFailure = { message: string; target: 'load' | 'create' | 'rename' | 'row'; id: string | null; invalidLabel: boolean };
 export type InspectorFocusTarget = 'create' | 'rename' | 'error' | { id: string; action: 'options' | 'rename' | 'restore' };
@@ -35,6 +37,9 @@ export type ActivitySnapshot = { value: SavedProfileActivity | null; loading: bo
 
 export type InspectorProps = {
   profile: ProfileRecord;
+  /** Every account that is not archived. */
+  activeProfiles: ProfileRecord[];
+  nowSec: number;
   selected: boolean;
   active: boolean;
   readingRevision: number;
@@ -118,9 +123,9 @@ function InspectorManagementActions(props: {
     </Field>;
   }
   return <div className="profile-actions">
-    <Button className="text-button" variant="ghost" type="button" data-profile-action="rename" aria-label="Rename profile" aria-describedby={nameId} disabled={busy || loading}
+    <Button variant="outline" type="button" data-profile-action="rename" aria-label="Rename profile" aria-describedby={nameId} disabled={busy || loading}
       onClick={() => { onManagedChange(true); setEditing({ id: profile.id, label: profile.label }); onClearFailure(); onSetFocusTarget('rename'); }}>Rename</Button>
-    {profile.archived && <Button className="text-button" variant="ghost" type="button" data-profile-action="restore" aria-label="Restore profile" aria-describedby={nameId} disabled={busy || loading}
+    {profile.archived && <Button variant="outline" type="button" data-profile-action="restore" aria-label="Restore profile" aria-describedby={nameId} disabled={busy || loading}
       onClick={() => onRestoreProfile(profile)}>Restore</Button>}
     <ProfileRemoval profile={profile} busy={busy || loading} setBusy={setBusy} onStarted={() => onStartProfileChange(profile.id)}
       onRemoved={(next, history) => onRemovalFinished(profile, next, history)} onRechecked={next => onRemovalFinished(profile, next, 'delete', false)} />
@@ -131,7 +136,7 @@ function InspectorManagementActions(props: {
   </div>;
 }
 
-/** Selected account inspector drawer with history chart, factual summary, readings, and controls. */
+/** The details of the selected account: its pictures, its facts, its controls and its saved readings. */
 export function ProfileRuntime(props: InspectorProps) {
   const { profile, selected, active, readingRevision, monitoringRevision, busy, loading, providerApproval, providerRevision, reconnectRequested, onReconnectRequested, monitoringStatus, monitoringUnavailable, onMonitoringAction, editing, managed, onManagedChange, failure, renderError, onConnectAccount, connectionPreparing, connectionError, onRetryConnection, onOpenSettings, onRefreshConnection, onRefreshState, onOperationOutcome, onQuotaSnapshot, onActivitySnapshot, quotaSnapshot, activitySnapshot, historyEntries, onHistoryEntries, onStartSignInFallback, onRefreshFallback, onCloseNarrowInspector, onViewUsage } = props;
   const quotaCallbacks = useRef<{ onSaved: (value: ProfileReadingReference, focus?: boolean) => Promise<void>; onFailed: () => Promise<void> }>({ onSaved: async () => {}, onFailed: async () => {} });
@@ -143,7 +148,7 @@ export function ProfileRuntime(props: InspectorProps) {
   const rowError = failure?.id === profile.id;
   const nameId = `profile-name-${profile.id}`;
   const loginContainerId = `profile-sign-in-${profile.id}`;
-  const needsSignIn = profile.connectionState !== 'connected';
+  const needsSignIn = signInNeeded(profile), offline = isOffline(profile), quota = quotaSnapshot?.value;
 
   const managementActions = <InspectorManagementActions {...props} currentRename={currentRename} rowError={rowError} nameId={nameId} />;
   const managementTrigger = <CollapsibleTrigger render={<Button variant="ghost" className="text-button row-disclosure" />}
@@ -151,22 +156,20 @@ export function ProfileRuntime(props: InspectorProps) {
 
   return <li id={`managed-profile-${profile.id}`} className="inspector-profile" data-profile-id={profile.id} hidden={!selected} inert={!selected}>
     <header className="inspector-head">
-      {monitoringStatus?.intervalSeconds && monitoringStatus.state === 'running' && <span className="accounts-muted">
-        Collection interval · {monitoringStatus.intervalSeconds / 60} min
-      </span>}
       <div className="inspector-head-top">
-        <div className="inspector-head-title">
-          <Button type="button" variant="ghost" className="inspector-back" data-inspector-close aria-label="Back to accounts" title="Back" onClick={onCloseNarrowInspector}><CloseIcon /></Button>
-          <div>
-            <ProviderBadge provider={provider} />
-            <h2><bdi id={nameId} className="profile-label">{profile.label}</bdi></h2>
-          </div>
-        </div>
-        <div className="inspector-head-meta">
-          <span className="profile-connection-state">{connectionLabel(profile)}</span>
-          {profile.environment !== 'native' && <span className="profile-meta">WSL profile</span>}
-        </div>
+        <Button type="button" variant="outline" className="inspector-back" data-inspector-close aria-label="Back to accounts" title="Back" onClick={onCloseNarrowInspector}><CloseIcon /></Button>
+        <h2><bdi id={nameId} className="profile-label">{profile.label}</bdi></h2>
+        <span className="inspector-head-meta">
+          {offline ? <><Mark>Offline</Mark>{quota && <Mark>Stale</Mark>}</> : <span className="profile-connection-state">{connectionLabel(profile)}</span>}
+          <span>{providerNames[provider]}{profile.environment !== 'native' && ', WSL profile'}</span>
+        </span>
       </div>
+      {monitoringStatus?.intervalSeconds && monitoringStatus.state === 'running' && <span className="accounts-muted">Collection interval · {monitoringStatus.intervalSeconds / 60} min</span>}
+      {offline && <div className="inspector-fault">
+        <i className="lamp" aria-hidden="true" />
+        <div><b>This account is offline</b><p>{quota ? <>Read <DisplayTime value={quota.observedAtUtc} /></> : 'No saved reading'}</p></div>
+        <Button type="button" variant="outline" data-profile-retry={profile.id} disabled={busy || loading || props.providerWorking} onClick={() => onRefreshFallback(profile)}>{props.providerWorking ? 'Trying…' : 'Try again'}</Button>
+      </div>}
       {isCodex && connectionPreparing && <p role="status" className="accounts-muted">Preparing OpenAI sign-in…</p>}
       {isCodex && connectionError && <div role="alert" data-accounts-connection-error className="accounts-banners">
         <p>{connectionError}</p>
@@ -178,25 +181,9 @@ export function ProfileRuntime(props: InspectorProps) {
       {isCodex && !profile.archived && <div id={loginContainerId} className="account-sign-in accounts-signin-slot" aria-label={`Sign-in for ${profile.label}`} />}
     </header>
 
-    <div className="inspector-scroll">
-      <LeftOverTimeChart profile={profile} entries={historyEntries} tintSlot={providerTints[provider]} loading={props.historyLoading} error={props.historyError} />
-      <InspectorFacts active={active && selected} profile={profile} onViewUsage={() => onViewUsage(profile.id)} quota={quotaSnapshot?.value} activity={activitySnapshot?.value}
-        loadingQuota={quotaSnapshot?.loading ?? false} loadingActivity={activitySnapshot?.loading ?? false} />
-      <section className="inspector-readings" aria-label="Saved readings">
-        <SavedQuotaView active={active} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
-          seededQuota={props.seededQuota}
-          onSnapshot={snap => onQuotaSnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}>
-          {(onSaved, onFailed) => { quotaCallbacks.current = { onSaved, onFailed }; return null; }}
-        </SavedQuotaView>
-        <QuotaHistory key={`quota-history:${profile.id}`} active={active && selected} profile={profile} revision={readingRevision} onEntriesLoaded={onHistoryEntries} />
-        <ProfileActivity active={active} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
-          onSnapshot={snap => onActivitySnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}>
-          {(onSaved, onFailed) => { activityCallbacks.current = { onSaved, onFailed }; return null; }}
-        </ProfileActivity>
-        <ActivityHistory key={`activity-history:${profile.id}`} active={active && selected} profile={profile} revision={readingRevision} />
-      </section>
-    </div>
-
+    <AccountViews profile={profile} profiles={props.activeProfiles} quota={quota} entries={historyEntries} active={active && selected} revision={readingRevision} nowSec={props.nowSec} loading={props.historyLoading} error={props.historyError} />
+    <InspectorFacts active={active && selected} profile={profile} onViewUsage={() => onViewUsage(profile.id)} quota={quota} activity={activitySnapshot?.value}
+      loadingQuota={quotaSnapshot?.loading ?? false} loadingActivity={activitySnapshot?.loading ?? false} />
     <div className="inspector-controls">
       <Collapsible className="profile-management-root" open={managed || currentRename} onOpenChange={onManagedChange}>
         {profile.archived ? <>
@@ -221,7 +208,7 @@ export function ProfileRuntime(props: InspectorProps) {
           profileId={profile.id} profileLabel={profile.label} approval={providerApproval}
           busy={busy || loading || currentRename || !!monitoringStatus?.readingActive}
           managementActions={managementActions} managementTrigger={managementTrigger} loginContainerId={loginContainerId}
-          connected={!needsSignIn} loginActionLabel={profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in'}
+          connected={!needsSignIn} offline={offline} loginActionLabel={profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in'}
           monitoring={monitoringStatus} monitoringRevision={monitoringRevision} monitoringUnavailable={monitoringUnavailable} onMonitoringAction={onMonitoringAction}
           reconnectRequested={reconnectRequested} onReconnectRequested={() => onReconnectRequested(profile.id)}
           onRefreshState={(working, waitSeconds) => onRefreshState(profile.id, working, waitSeconds)}
@@ -246,7 +233,7 @@ export function ProfileRuntime(props: InspectorProps) {
           </>} /> : <>
           <ProfileMonitoringControls profileId={profile.id} status={monitoringStatus} unavailable={monitoringUnavailable} approval={null} busy={busy || loading || currentRename} onAction={onMonitoringAction} />
           <div className="profile-actions">
-            <Button type="button" variant={needsSignIn ? 'default' : 'ghost'} className={needsSignIn ? 'primary-button' : 'text-button'} data-profile-connect={profile.id} aria-describedby={nameId}
+            <Button type="button" variant={needsSignIn ? 'default' : 'outline'} data-profile-connect={profile.id} aria-describedby={nameId}
               disabled={busy || loading || !!monitoringStatus?.readingActive}
               onClick={() => { if (needsSignIn) { onStartSignInFallback(profile.id); onConnectAccount?.(); } else { onRefreshFallback(profile); } }}>
               {needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : 'Refresh'}
@@ -259,5 +246,18 @@ export function ProfileRuntime(props: InspectorProps) {
         {rowError && !currentRename && renderError()}
       </Collapsible>
     </div>
+    <section className="inspector-readings" aria-label="Saved readings">
+      <SavedQuotaView active={active} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
+        seededQuota={props.seededQuota}
+        onSnapshot={snap => onQuotaSnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}>
+        {(onSaved, onFailed) => { quotaCallbacks.current = { onSaved, onFailed }; return null; }}
+      </SavedQuotaView>
+      <QuotaHistory key={`quota-history:${profile.id}`} active={active && selected} profile={profile} revision={readingRevision} onEntriesLoaded={onHistoryEntries} />
+      <ProfileActivity active={active} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
+        onSnapshot={snap => onActivitySnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}>
+        {(onSaved, onFailed) => { activityCallbacks.current = { onSaved, onFailed }; return null; }}
+      </ProfileActivity>
+      <ActivityHistory key={`activity-history:${profile.id}`} active={active && selected} profile={profile} revision={readingRevision} />
+    </section>
   </li>;
 }

@@ -121,7 +121,7 @@ export function ProfileRemoval({ profile, busy, setBusy, onStarted, onRemoved, o
   }
 
   return <>
-    <Button ref={trigger} variant="ghost" className="text-button" type="button" data-profile-action="remove" aria-label="Remove profile" aria-describedby={`profile-name-${profile.id}`} disabled={busy || profile.environment !== 'native'} onClick={() => {
+    <Button ref={trigger} variant="destructive" type="button" data-profile-action="remove" aria-label="Remove profile" aria-describedby={`profile-name-${profile.id}`} disabled={busy || profile.environment !== 'native'} onClick={() => {
       const choice = profile.archived ? 'delete' : 'archive';
       setHistory(choice); setOpen(true); void prepare(choice);
     }}>{profile.archived ? 'Delete history' : 'Remove'}</Button>

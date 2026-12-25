@@ -128,8 +128,8 @@ export function AgentActivitySwitch() {
     return () => { current = false; };
   }, []);
   if (enabled === null) return null;
-  return <section className="agent-activity-setting" aria-label="Agent activity">
-    <label className="capability-switch">
+  return <section className="agent-activity-setting plate rack" aria-label="Agent activity"><h3>Agent activity</h3>
+    <label className="toggle-line">
       <input ref={control} type="checkbox" role="switch" aria-label="Claude Code activity" aria-checked={enabled} checked={enabled} disabled={saving} onChange={() => { void (enabled ? off() : ask()); }} />
       <span>Claude Code activity</span>
     </label>
