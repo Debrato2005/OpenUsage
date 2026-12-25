@@ -1,0 +1,363 @@
+//! Unified sharing overview, Stop all sharing, and public profile controls
+//! (OU-SEC-023, OU-LEAGUE-004, OU-BOARD-012/015/016, AT-132, AT-133).
+use crate::{
+    Request, WorkspaceService, arguments,
+    leaderboard::{Issue, remote_issue, session_issue},
+    private_sync, weather,
+    workspace::CommandError,
+};
+use openusage_board::ClientContext;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoArgs {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfirmArgs {
+    confirmed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileToggleArgs {
+    public: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharingServiceView {
+    pub id: &'static str,
+    pub enabled: bool,
+    pub destination: String,
+    pub last_sent_at_ms: Option<u64>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharingOverviewView {
+    pub services: Vec<SharingServiceView>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StopAllSharingView {
+    pub stopped: bool,
+    pub services: Vec<SharingServiceView>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicProfilePreview {
+    pub login: String,
+    pub total_tokens: String,
+    pub estimated_value_micros: Option<String>,
+    pub active_days: String,
+    pub last_active: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicProfileView {
+    pub joined: bool,
+    pub public: bool,
+    pub login: Option<String>,
+    pub url: Option<String>,
+    pub preview: Option<PublicProfilePreview>,
+}
+
+fn trim_origin(origin: &str) -> String {
+    origin.trim_end_matches('/').to_owned()
+}
+
+fn board_origin() -> String {
+    ClientContext::from_current_build()
+        .ok()
+        .and_then(|ctx| ctx.client().service_origin().map(trim_origin))
+        .unwrap_or_default()
+}
+
+fn sync_origin(service: &WorkspaceService) -> String {
+    if let Ok(guard) = service.0.lock()
+        && let Some(ws) = guard.as_ref()
+        && let Some(storage) = ws.private_sync_storage()
+        && let Ok(Some(state)) = storage.private_sync_enrollment()
+    {
+        return trim_origin(state.origin());
+    }
+    service.6.origin().map(trim_origin).unwrap_or_default()
+}
+
+fn build_overview(service: &WorkspaceService) -> Result<SharingOverviewView, CommandError> {
+    let b_origin = board_origin();
+    let s_origin = sync_origin(service);
+
+    let (joined, listed, profile_public, login) = match ClientContext::from_current_build() {
+        Ok(ctx) => match ctx.open_session() {
+            Ok(session) => match session.enrollment() {
+                Ok(enrollment) => {
+                    let login = enrollment.login().to_owned();
+                    let (listed, profile_public) = ctx
+                        .client()
+                        .listing_status(enrollment.token())
+                        .unwrap_or((true, false));
+                    (true, listed, profile_public, Some(login))
+                }
+                Err(_) => (false, false, false, None),
+            },
+            Err(_) => (false, false, false, None),
+        },
+        Err(_) => (false, false, false, None),
+    };
+
+    let (rank_last, weather_last, sync_enabled, sync_last, weather_enabled) = {
+        let guard = service
+            .0
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        let ws = guard.as_ref().ok_or(CommandError::WorkspaceLocked)?;
+        let rank_last = ws.sharing_last_sent("rank");
+        let weather_last = ws.sharing_last_sent("weather");
+        let (sync_enabled, sync_last) = ws
+            .private_sync_storage()
+            .and_then(|s| s.private_sync_enrollment().ok().flatten())
+            .map_or((false, None), |state| {
+                (state.enabled, state.last_sync_at_ms)
+            });
+        let weather_enabled = ws.weather_wanted();
+        (
+            rank_last,
+            weather_last,
+            sync_enabled,
+            sync_last,
+            weather_enabled,
+        )
+    };
+
+    let profile_dest = match (&login, b_origin.is_empty()) {
+        (Some(login), false) => format!("{b_origin}/u/{login}"),
+        _ => b_origin.clone(),
+    };
+
+    Ok(SharingOverviewView {
+        services: vec![
+            SharingServiceView {
+                id: "rank",
+                enabled: joined && listed,
+                destination: b_origin.clone(),
+                last_sent_at_ms: rank_last,
+            },
+            SharingServiceView {
+                id: "public_profile",
+                enabled: joined && profile_public,
+                destination: profile_dest,
+                last_sent_at_ms: rank_last,
+            },
+            SharingServiceView {
+                id: "private_sync",
+                enabled: sync_enabled,
+                destination: s_origin,
+                last_sent_at_ms: sync_last,
+            },
+            SharingServiceView {
+                id: "leagues",
+                enabled: joined,
+                destination: b_origin.clone(),
+                last_sent_at_ms: rank_last,
+            },
+            SharingServiceView {
+                id: "weather",
+                enabled: weather_enabled,
+                destination: b_origin,
+                last_sent_at_ms: weather_last,
+            },
+        ],
+    })
+}
+
+pub fn load_sharing_overview(
+    request: Request<'_>,
+    service: &WorkspaceService,
+) -> Result<SharingOverviewView, CommandError> {
+    let _: NoArgs = arguments(&request)?;
+    build_overview(service)
+}
+
+pub fn stop_all_sharing(
+    request: Request<'_>,
+    service: &WorkspaceService,
+) -> Result<StopAllSharingView, CommandError> {
+    let args: ConfirmArgs = arguments(&request)?;
+    if !args.confirmed {
+        return Err(CommandError::InvalidArguments);
+    }
+
+    let mut all_ok = true;
+
+    // 1. Turn off Community Weather opt-in locally and invalidate background sender.
+    if let Ok(mut guard) = service.0.lock()
+        && let Some(ws) = guard.as_mut()
+    {
+        if ws.disable_all_weather().is_err() {
+            all_ok = false;
+        }
+        ws.clear_sharing_receipts();
+    } else {
+        all_ok = false;
+    }
+    weather::invalidate();
+
+    // 2. Leave Rank (also cascades Leagues, Public Profile, and Weather votes on the server).
+    if let Ok(ctx) = ClientContext::from_current_build() {
+        match ctx.open_session() {
+            Ok(mut session) => {
+                if let Ok(enrollment) = session.enrollment() {
+                    let remote = ctx.client().leave(enrollment.token());
+                    match remote {
+                        Ok(()) | Err(openusage_board::Error::NotJoined) => {
+                            if session.clear_after_leave().is_err() {
+                                all_ok = false;
+                            }
+                            service.5.mark_not_joined();
+                        }
+                        Err(_) => {
+                            all_ok = false;
+                        }
+                    }
+                }
+            }
+            Err(_) => {
+                all_ok = false;
+            }
+        }
+    }
+
+    // 3. Unlink Private Sync (halting local uploads immediately even if remote DELETE returns 503).
+    if private_sync::stop_sharing(service).is_err() {
+        all_ok = false;
+    }
+
+    let overview = build_overview(service)?;
+    Ok(StopAllSharingView {
+        stopped: all_ok,
+        services: overview.services,
+    })
+}
+
+fn build_preview(
+    service: &WorkspaceService,
+    device_id: &str,
+    login: &str,
+) -> Option<PublicProfilePreview> {
+    let guard = service.0.lock().ok()?;
+    let ws = guard.as_ref()?;
+    if !ws.leaderboard_ready() {
+        return None;
+    }
+    let dur = ws.wall_time().duration_since(std::time::UNIX_EPOCH).ok()?;
+    let now = jiff::Timestamp::new(dur.as_secs() as i64, dur.subsec_nanos() as i32).ok()?;
+    let body = ws.leaderboard_upload(device_id, 30, now).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let rows = parsed["rows"].as_array()?;
+    if rows.is_empty() {
+        return None;
+    }
+    let mut total_tokens: u128 = 0;
+    let mut total_value: Option<u128> = Some(0);
+    let mut dates = BTreeSet::new();
+    let mut last_active = "";
+    for row in rows {
+        let tokens = row["totalTokens"].as_u64()? as u128;
+        total_tokens = total_tokens.checked_add(tokens)?;
+        match (total_value, row["estimatedValueMicros"].as_u64()) {
+            (Some(acc), Some(v)) => total_value = acc.checked_add(v as u128),
+            _ => total_value = None,
+        }
+        let date = row["date"].as_str()?;
+        dates.insert(date);
+        if date > last_active {
+            last_active = date;
+        }
+    }
+    Some(PublicProfilePreview {
+        login: login.to_owned(),
+        total_tokens: total_tokens.to_string(),
+        estimated_value_micros: total_value.map(|v| v.to_string()),
+        active_days: dates.len().to_string(),
+        last_active: last_active.to_owned(),
+    })
+}
+
+pub fn load_public_profile(
+    request: Request<'_>,
+    service: &WorkspaceService,
+) -> Result<PublicProfileView, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let ctx = ClientContext::from_current_build().map_err(|_| Issue::Unconfigured)?;
+    let Some(origin) = ctx.client().service_origin().map(trim_origin) else {
+        return Ok(PublicProfileView {
+            joined: false,
+            public: false,
+            login: None,
+            url: None,
+            preview: None,
+        });
+    };
+    let session = ctx.open_session().map_err(session_issue)?;
+    let Ok(enrollment) = session.enrollment() else {
+        return Ok(PublicProfileView {
+            joined: false,
+            public: false,
+            login: None,
+            url: None,
+            preview: None,
+        });
+    };
+    let login = enrollment.login().to_owned();
+    let device_id = enrollment.device_id().as_str().to_owned();
+    let (_, public) = ctx
+        .client()
+        .listing_status(enrollment.token())
+        .map_err(remote_issue)?;
+    drop(session);
+    let preview = build_preview(service, &device_id, &login);
+    Ok(PublicProfileView {
+        joined: true,
+        public,
+        url: Some(format!("{origin}/u/{login}")),
+        login: Some(login),
+        preview,
+    })
+}
+
+pub fn set_public_profile(
+    request: Request<'_>,
+    service: &WorkspaceService,
+) -> Result<PublicProfileView, Issue> {
+    let args: ProfileToggleArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let ctx = ClientContext::from_current_build().map_err(|_| Issue::Unconfigured)?;
+    let origin = ctx
+        .client()
+        .service_origin()
+        .map(trim_origin)
+        .ok_or(Issue::Unconfigured)?;
+    let session = ctx.open_session().map_err(session_issue)?;
+    let enrollment = session.enrollment().map_err(|_| Issue::NotJoined)?;
+    let login = enrollment.login().to_owned();
+    let device_id = enrollment.device_id().as_str().to_owned();
+    let public = ctx
+        .client()
+        .set_profile(enrollment.token(), args.public)
+        .map_err(remote_issue)?;
+    drop(session);
+    let preview = build_preview(service, &device_id, &login);
+    Ok(PublicProfileView {
+        joined: true,
+        public,
+        url: Some(format!("{origin}/u/{login}")),
+        login: Some(login),
+        preview,
+    })
+}

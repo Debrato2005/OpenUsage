@@ -103,7 +103,7 @@ The API accepts no free text. It validates every JSON body strictly and refuses 
 
 ## Capacity and cost
 
-The Workers Free plan gives Durable Objects 100,000 requests and 13,000 GB-s of duration a day, and 5 GB of storage in total. Each object can hold 1 GB on that plan. WebSocket messages count as one twentieth of a request. One active user with one desktop needs about 300 requests a day, so the Free plan holds about 300 daily active users. The Workers request limit of the Free plan also applies. Beyond that, the owner moves to Workers Paid.
+The Workers Free plan gives Durable Objects 100,000 requests and 13,000 GB-s of duration a day, and 5 GB of storage in total. Each object can hold 1 GB on that plan. WebSocket messages count as one twentieth of a request. After Slice 8 idle backoff and change-only uploads, a linked desktop with zero open browser tabs sends zero `/refresh/claim` polls, skips unchanged uploads for up to 7 days (1 keepalive/week instead of 288/day), skips Rank League reads while idle, and backs off `/state` polling from 120 s to 180 s to 240 s (at most 120–160 requests/day during an 8-hour workday, or about 360/day if left running 24 hours continuously). Static assets and bot 404s bypass the Worker (`run_worker_first = ["/api/*"]`), cold wakes perform one `schema_meta` read with zero write transactions, and `#openBrowserCount` uses one indexed query instead of per-socket JOINs. The Free plan therefore holds roughly 600–800 typical 8-hour idle desktops (or about 275 always-on 24-hour desktops); active tabs polling `/refresh/claim` every 30–60 s use proportionally more. Beyond that, the owner moves to Workers Paid.
 
 ## Website code trust limit
 

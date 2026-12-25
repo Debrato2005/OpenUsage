@@ -2,10 +2,96 @@
 use crate::{DeviceId, Enrollment, Error, Joined, transport::validate_origin};
 use openusage_keys::{BoardCredential, BoardGuard, BoardGuardError, BoardVault, VaultError};
 use serde::{Deserialize, Serialize};
-use std::fmt;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 #[cfg(feature = "native-test")]
 use std::path::Path;
+use std::{fmt, fs, io::Write, path::PathBuf};
 use zeroize::Zeroizing;
+
+const DEVICE_ID_DIR: &str = "app.openusage.desktop";
+const DEVICE_ID_FILE: &str = "board-device-id";
+
+fn device_id_path() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+        let base = PathBuf::from(xdg);
+        if base.is_absolute() {
+            return Some(base.join(DEVICE_ID_DIR).join(DEVICE_ID_FILE));
+        }
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    home.is_absolute().then(|| {
+        home.join(".local/share")
+            .join(DEVICE_ID_DIR)
+            .join(DEVICE_ID_FILE)
+    })
+}
+
+fn load_or_create_device_id() -> Result<DeviceId, SessionError> {
+    if let Some(path) = device_id_path() {
+        if let Some(parent) = path.parent() {
+            let meta = fs::symlink_metadata(parent);
+            match meta {
+                Ok(m) if !m.file_type().is_dir() => return Err(SessionError::UnsafePath),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let mut builder = fs::DirBuilder::new();
+                    builder.recursive(true);
+                    #[cfg(unix)]
+                    builder.mode(0o700);
+                    builder
+                        .create(parent)
+                        .map_err(|_| SessionError::StoreUnavailable)?;
+                }
+                Err(_) => return Err(SessionError::StoreUnavailable),
+            }
+        }
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_file() => {
+                let text = fs::read_to_string(&path).map_err(|_| SessionError::StoreUnavailable)?;
+                if let Ok(id) = DeviceId::parse(text.trim()) {
+                    return Ok(id);
+                }
+                return Err(SessionError::InvalidCredential);
+            }
+            Ok(_) => return Err(SessionError::UnsafePath),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(SessionError::StoreUnavailable),
+        }
+        let id = DeviceId::parse(&uuid::Uuid::new_v4().to_string())
+            .map_err(|_| SessionError::Configuration)?;
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        match opts.open(&path) {
+            Ok(mut file) => {
+                file.write_all(id.as_str().as_bytes())
+                    .and_then(|()| file.sync_all())
+                    .map_err(|_| SessionError::StoreUnavailable)?;
+                return Ok(id);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let text = fs::read_to_string(&path).map_err(|_| SessionError::StoreUnavailable)?;
+                return DeviceId::parse(text.trim()).map_err(|_| SessionError::InvalidCredential);
+            }
+            Err(_) => return Err(SessionError::StoreUnavailable),
+        }
+    }
+    DeviceId::parse(&uuid::Uuid::new_v4().to_string()).map_err(|_| SessionError::Configuration)
+}
+
+/// Removes the persisted stable leaderboard device ID during complete local deletion.
+pub fn remove_saved_device_id() -> Result<(), SessionError> {
+    let Some(path) = device_id_path() else {
+        return Ok(());
+    };
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(SessionError::StoreUnavailable),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionError {
@@ -127,8 +213,7 @@ impl EnrollmentSession {
             State::Pending(id) => return Ok(id.clone()),
             State::Vacant => (),
         }
-        let id = DeviceId::parse(&uuid::Uuid::new_v4().to_string())
-            .map_err(|_| SessionError::Configuration)?;
+        let id = load_or_create_device_id()?;
         let record = pending(&self.origin, &id)?;
         self.vault.protect(&record)?;
         self.expected = Some(record);

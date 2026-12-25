@@ -5,7 +5,7 @@ use crate::{
     clock::{self, Moment},
     workspace::Workspace,
 };
-use openusage_board::{BoardClient, ClientContext, PollOutcome};
+use openusage_board::{ClientContext, PollOutcome};
 use openusage_storage::{
     LogConsent, Storage,
     private_sync::{
@@ -30,9 +30,10 @@ const UPLOAD_INTERVAL: Duration = Duration::from_secs(300);
 const REFRESH_POLL: Duration = Duration::from_secs(30);
 /// The same while no window is open (SC-063).
 const CLOSED_REFRESH_POLL: Duration = Duration::from_secs(60);
-/// How often a linked desktop with zero open browser sockets re-checks live presence
-/// so reopening a tab or reloading is detected before the 90 s UI warning window.
-const IDLE_STATE_POLL: Duration = Duration::from_secs(60);
+/// Initial backed-off interval (strictly > 60s) when zero browser sockets are open.
+const IDLE_STATE_POLL_BASE_MS: u64 = 120_000;
+const IDLE_STATE_POLL_STEP_MS: u64 = 60_000;
+const IDLE_STATE_POLL_MAX_MS: u64 = 240_000;
 const FIRST_BACKOFF_MS: u64 = 30_000;
 const MAX_BACKOFF_MS: u64 = 3_600_000;
 
@@ -191,15 +192,30 @@ struct Control {
     last_content_digest: Option<[u8; 32]>,
     last_uploaded_at_ms: Option<u64>,
     link_expires_at_ms: Option<u64>,
-    next_browsers_check: Option<Instant>,
+    next_browsers_check_ms: Option<u64>,
+    idle_poll_ms: u64,
+    retry_at_ms: Option<u64>,
     /// Live open-socket count reported by services supporting `open-browsers`, or `None` for legacy peers.
     open_browsers: Option<u32>,
 }
 
 impl Control {
-    fn update_presence(&mut self, count: Option<u32>) {
+    fn update_presence(&mut self, count: Option<u32>, at_ms: u64) {
         self.open_browsers = count;
-        self.next_browsers_check = (count == Some(0)).then(|| Instant::now() + IDLE_STATE_POLL);
+        if count == Some(0) {
+            let delay = if self.idle_poll_ms == 0 {
+                IDLE_STATE_POLL_BASE_MS
+            } else {
+                self.idle_poll_ms
+                    .saturating_add(IDLE_STATE_POLL_STEP_MS)
+                    .min(IDLE_STATE_POLL_MAX_MS)
+            };
+            self.idle_poll_ms = delay;
+            self.next_browsers_check_ms = Some(at_ms.saturating_add(delay));
+        } else {
+            self.idle_poll_ms = 0;
+            self.next_browsers_check_ms = None;
+        }
     }
 }
 
@@ -247,14 +263,39 @@ fn remote_issue(error: SyncError) -> Issue {
         SyncError::GithubRefused => Issue::AuthorizationDenied,
         SyncError::RateLimited => Issue::RateLimited,
         SyncError::TooManyDesktops => Issue::TooManyDesktops,
-        SyncError::WrongEpoch | SyncError::RevisionConflict | SyncError::Refused => {
-            Issue::RemoteRefused
-        }
+        SyncError::WrongEpoch
+        | SyncError::RevisionConflict
+        | SyncError::MultipartUnsupported
+        | SyncError::Refused => Issue::RemoteRefused,
     }
 }
 
 fn now_ms() -> u64 {
     u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(1)
+}
+
+fn clock_now_timestamp(workspace: &SharedWorkspace) -> jiff::Timestamp {
+    if let Ok(guard) = workspace.lock()
+        && let Some(ws) = guard.as_ref()
+        && ws.driven_by_clock()
+        && let Ok(dur) = ws.wall_time().duration_since(std::time::UNIX_EPOCH)
+        && let Ok(ts) = jiff::Timestamp::new(dur.as_secs() as i64, dur.subsec_nanos() as i32)
+    {
+        return ts;
+    }
+    jiff::Timestamp::now()
+}
+
+fn clock_now_ms(workspace: &SharedWorkspace) -> u64 {
+    u64::try_from(clock_now_timestamp(workspace).as_millisecond())
+        .unwrap_or(1)
+        .max(1)
+}
+
+fn driven_by_clock(workspace: &SharedWorkspace) -> bool {
+    workspace
+        .lock()
+        .is_ok_and(|guard| guard.as_ref().is_some_and(Workspace::driven_by_clock))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -316,10 +357,11 @@ fn follow_epoch(
         .map(|browser| browser.browser_id.to_string())
         .collect();
     let has_browsers = !browsers.is_empty();
+    let at_ms = clock_now_ms(workspace);
     {
         let mut control = lock(&shared.control);
         control.browsers = Some(browsers);
-        control.update_presence(state.open_browsers);
+        control.update_presence(state.open_browsers, at_ms);
         if has_browsers {
             control.link_expires_at_ms = None;
         }
@@ -335,7 +377,9 @@ fn follow_epoch(
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
         control.link_expires_at_ms = None;
-        control.next_browsers_check = None;
+        control.next_browsers_check_ms = None;
+        control.idle_poll_ms = 0;
+        control.retry_at_ms = None;
     }
     Ok(())
 }
@@ -390,7 +434,7 @@ impl Worker {
                 issue: session.issue,
                 ..Control::default()
             };
-            control.update_presence(session.open_browsers);
+            control.update_presence(session.open_browsers, now_ms());
         }
         let shared = Arc::new(Shared {
             control: Mutex::new(control),
@@ -405,21 +449,32 @@ impl Worker {
             let mut next_refresh_poll = Instant::now();
             loop {
                 *lock(&owned.next_upload) = next_upload;
+                let clock_driven = driven_by_clock(&workspace);
                 let (link, forced) = {
                     let control = lock(&owned.control);
-                    let due = next_upload.min(next_refresh_poll);
-                    let wait = due.saturating_duration_since(Instant::now());
+                    let wait = if clock_driven {
+                        Duration::from_millis(50)
+                    } else {
+                        let due = next_upload.min(next_refresh_poll);
+                        due.saturating_duration_since(Instant::now())
+                    };
                     let (mut control, _) = owned
                         .signal
                         .wait_timeout_while(control, wait, |state| {
-                            !state.stopping && !state.link_requested && !state.sync_requested
+                            !state.stopping
+                                && !state.link_requested
+                                && (clock_driven || !state.sync_requested)
                         })
                         .unwrap_or_else(|p| p.into_inner());
                     if control.stopping {
                         break;
                     }
                     let link = std::mem::take(&mut control.link_requested);
-                    let forced = std::mem::take(&mut control.sync_requested);
+                    let forced = if clock_driven {
+                        false
+                    } else {
+                        std::mem::take(&mut control.sync_requested)
+                    };
                     (link, forced)
                 };
                 if owned.client.is_none() {
@@ -437,10 +492,13 @@ impl Worker {
                     control.challenge = None;
                     control.cancel = false;
                     control.issue = result.err();
-                    if control.issue.is_none() {
+                    if control.issue.is_none() && !driven_by_clock(&workspace) {
                         next_upload = Instant::now();
                     }
                     owned.signal.notify_all();
+                    continue;
+                }
+                if driven_by_clock(&workspace) {
                     continue;
                 }
                 let now = Instant::now();
@@ -471,6 +529,10 @@ impl Worker {
             shared,
             thread: Mutex::new(Some(thread)),
         }
+    }
+
+    pub(crate) fn origin(&self) -> Option<&str> {
+        self.shared.client.as_ref().map(PrivateSyncClient::origin)
     }
 
     /// No sign-in, upload or other request runs or waits.
@@ -540,7 +602,7 @@ impl Worker {
             authorizing: control.challenge.clone(),
             last_sync_at_ms,
             pending,
-            retry_at_ms,
+            retry_at_ms: retry_at_ms.or(control.retry_at_ms),
             browsers: if linked {
                 control.browsers.clone()
             } else {
@@ -615,7 +677,8 @@ fn cancelled(shared: &Shared) -> bool {
 
 fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
     let client = shared.client.as_ref().ok_or(Issue::Unconfigured)?;
-    let board = BoardClient::from_build_config().map_err(|_| Issue::Unconfigured)?;
+    let context = ClientContext::from_current_build().map_err(|_| Issue::Unconfigured)?;
+    let board = context.client();
     if !board.is_configured() {
         return Err(Issue::Unconfigured);
     }
@@ -691,7 +754,9 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
     control.last_content_digest = None;
     control.last_uploaded_at_ms = None;
     control.link_expires_at_ms = None;
-    control.next_browsers_check = None;
+    control.next_browsers_check_ms = None;
+    control.idle_poll_ms = 0;
+    control.retry_at_ms = None;
     Ok(())
 }
 
@@ -759,24 +824,37 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
             }))
     })
     .unwrap_or(false);
-    let leagues = if share_leagues {
+    let now = clock_now_timestamp(workspace);
+    let now_ms = u64::try_from(now.as_millisecond()).unwrap_or(1).max(1);
+    let (idle_no_browsers, past_keepalive, memory_retry, previous_digest) = {
+        let control = lock(&shared.control);
+        let idle = control.open_browsers == Some(0) || control.browsers.as_deref() == Some(&[]);
+        let keepalive = control
+            .last_uploaded_at_ms
+            .is_none_or(|at| now_ms.saturating_sub(at) >= UPLOAD_KEEPALIVE_MS);
+        let prev = if !forced && !keepalive {
+            control.last_content_digest
+        } else {
+            None
+        };
+        (idle, keepalive, control.retry_at_ms, prev)
+    };
+    if let Some(retry) = memory_retry.filter(|retry| !forced && *retry > now_ms) {
+        return Duration::from_millis(retry - now_ms).min(UPLOAD_INTERVAL);
+    }
+    let has_pending = with_storage(workspace, |storage| {
+        Ok(storage.pending_private_sync().ok().flatten().is_some())
+    })
+    .unwrap_or(false);
+    // Avoid keyring reads and Rank HTTP polls on periodic idle ticks with no open browsers.
+    if share_leagues && idle_no_browsers && !forced && !past_keepalive && !has_pending {
+        return UPLOAD_INTERVAL;
+    }
+    let leagues = if share_leagues && !has_pending {
         fetch_snapshot_leagues()
     } else {
         None
     };
-    let now_ms = now_ms();
-    let previous_digest = {
-        let control = lock(&shared.control);
-        let fresh = control
-            .last_uploaded_at_ms
-            .is_some_and(|at| now_ms.saturating_sub(at) < UPLOAD_KEEPALIVE_MS);
-        if !forced && fresh {
-            control.last_content_digest
-        } else {
-            None
-        }
-    };
-    let now = jiff::Timestamp::now();
     let built = with_storage(workspace, |storage| {
         let zone = storage.time_zone().unwrap_or_else(|_| "UTC".into());
         let today = now
@@ -813,7 +891,10 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
             return UPLOAD_INTERVAL;
         }
     };
-    if let Some(retry) = pending.retry_at_ms.filter(|retry| *retry > now_ms) {
+    if let Some(retry) = pending
+        .retry_at_ms
+        .filter(|retry| !forced && *retry > now_ms)
+    {
         return Duration::from_millis(retry - now_ms).min(UPLOAD_INTERVAL);
     }
     let revision = pending.packet.revision();
@@ -822,53 +903,78 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
     {
         ws.note_sync_packet(pending.packet.as_bytes());
     }
-    match client.upload(&credential, &pending.packet) {
-        Ok(receipt) => {
-            let saved = with_storage(workspace, |storage| {
-                storage
-                    .accept_private_sync(
-                        credential.device_id(),
-                        receipt.revision.get(),
-                        receipt.received_at_ms,
-                    )
-                    .map_err(local_issue)
-            });
-            let mut control = lock(&shared.control);
-            control.backoff_ms = 0;
-            if saved.is_ok() {
-                control.last_content_digest = queued_digest;
-                control.last_uploaded_at_ms = Some(now_ms);
-            }
-            control.issue = saved.err();
-            UPLOAD_INTERVAL
-        }
-        Err(SyncError::WrongEpoch) => {
-            // A browser was revoked. The pending packet uses the old key and is discarded.
-            let result = follow_epoch(shared, workspace, &credential, epoch);
-            lock(&shared.control).issue = result.err();
-            Duration::from_secs(1)
-        }
-        Err(error) => {
-            let issue = remote_issue(error);
+    let record_failure = |error: SyncError| -> Duration {
+        let issue = remote_issue(error);
+        let backoff = {
             let mut control = lock(&shared.control);
             control.issue = Some(issue);
             control.backoff_ms = control
                 .backoff_ms
                 .saturating_mul(2)
                 .clamp(FIRST_BACKOFF_MS, MAX_BACKOFF_MS);
-            let backoff = if issue == Issue::NotAuthorized {
+            if issue == Issue::NotAuthorized {
                 MAX_BACKOFF_MS
             } else {
                 control.backoff_ms
-            };
-            drop(control);
-            let _ = with_storage(workspace, |storage| {
-                storage
-                    .defer_private_sync(credential.device_id(), revision, now_ms + backoff)
-                    .map_err(local_issue)
-            });
-            Duration::from_millis(backoff).min(UPLOAD_INTERVAL)
+            }
+        };
+        let deferred = with_storage(workspace, |storage| {
+            storage
+                .defer_private_sync(credential.device_id(), revision, now_ms + backoff)
+                .map_err(local_issue)
+        });
+        if deferred.is_err() {
+            let mut control = lock(&shared.control);
+            control.issue = Some(Issue::SaveFailed);
+            control.retry_at_ms = Some(now_ms + backoff);
         }
+        Duration::from_millis(backoff).min(UPLOAD_INTERVAL)
+    };
+    let accept_uploaded = |accepted_revision: u64, received_at_ms: u64| -> Duration {
+        let saved = with_storage(workspace, |storage| {
+            storage
+                .accept_private_sync(credential.device_id(), accepted_revision, received_at_ms)
+                .map_err(local_issue)
+        });
+        let mut control = lock(&shared.control);
+        control.backoff_ms = 0;
+        control.retry_at_ms = None;
+        if saved.is_ok() {
+            control.last_content_digest = queued_digest;
+            control.last_uploaded_at_ms = Some(now_ms);
+        }
+        control.issue = saved.err();
+        UPLOAD_INTERVAL
+    };
+    if let Some(parts) = pending.packet.parts() {
+        let part_count = parts.len() as u16;
+        for (index, part_bytes) in parts.iter().enumerate() {
+            match client.upload_part(&credential, revision, index as u16, part_count, part_bytes) {
+                Ok(receipt) => {
+                    if index + 1 == parts.len() || receipt.status == "committed" {
+                        let received = receipt.received_at_ms.unwrap_or(now_ms);
+                        return accept_uploaded(receipt.revision.get(), received);
+                    }
+                }
+                Err(SyncError::WrongEpoch) => {
+                    let result = follow_epoch(shared, workspace, &credential, epoch);
+                    lock(&shared.control).issue = result.err();
+                    return Duration::from_secs(1);
+                }
+                Err(error) => return record_failure(error),
+            }
+        }
+        return UPLOAD_INTERVAL;
+    }
+    match client.upload(&credential, &pending.packet) {
+        Ok(receipt) => accept_uploaded(receipt.revision.get(), receipt.received_at_ms),
+        Err(SyncError::WrongEpoch) => {
+            // A browser was revoked. The pending packet uses the old key and is discarded.
+            let result = follow_epoch(shared, workspace, &credential, epoch);
+            lock(&shared.control).issue = result.err();
+            Duration::from_secs(1)
+        }
+        Err(error) => record_failure(error),
     }
 }
 
@@ -887,12 +993,13 @@ fn poll_refresh(
     let Ok((credential, epoch, enabled)) = credential(workspace) else {
         return false;
     };
+    let at_ms = clock_now_ms(workspace);
     // A paused desktop can acknowledge a pending request as deferred without running a scan.
     let check_due = {
         let mut control = lock(&shared.control);
         if control
             .link_expires_at_ms
-            .is_some_and(|expires| now_ms() >= expires)
+            .is_some_and(|expires| at_ms >= expires)
         {
             control.link_expires_at_ms = None;
         }
@@ -901,13 +1008,20 @@ fn poll_refresh(
             Some([]) => control.link_expires_at_ms.is_some(),
             Some(_) => control.open_browsers == Some(0),
         };
-        needs_state
-            && control
-                .next_browsers_check
-                .is_none_or(|at| Instant::now() >= at)
+        needs_state && control.next_browsers_check_ms.is_none_or(|at| at_ms >= at)
     };
     if check_due && follow_epoch(shared, workspace, &credential, epoch).is_err() {
-        lock(&shared.control).next_browsers_check = Some(Instant::now() + IDLE_STATE_POLL);
+        let mut control = lock(&shared.control);
+        let delay = if control.idle_poll_ms == 0 {
+            IDLE_STATE_POLL_BASE_MS
+        } else {
+            control
+                .idle_poll_ms
+                .saturating_add(IDLE_STATE_POLL_STEP_MS)
+                .min(IDLE_STATE_POLL_MAX_MS)
+        };
+        control.idle_poll_ms = delay;
+        control.next_browsers_check_ms = Some(at_ms.saturating_add(delay));
         return false;
     }
     {
@@ -920,7 +1034,7 @@ fn poll_refresh(
         Ok(claim) => claim,
         Err(_) => return false,
     };
-    lock(&shared.control).update_presence(claim.open_browsers);
+    lock(&shared.control).update_presence(claim.open_browsers, at_ms);
     if !claim.requested {
         return false;
     }
@@ -938,11 +1052,69 @@ fn poll_refresh(
         RefreshResult::Deferred
     };
     let _ = client.report_refresh(&credential, result == RefreshResult::Ran);
-    lock(&shared.control).last_refresh = Some(RefreshNote {
-        result,
-        at_ms: now_ms(),
-    });
+    lock(&shared.control).last_refresh = Some(RefreshNote { result, at_ms });
     enabled
+}
+
+/// Runs one synchronous non-forced refresh poll + upload pass (for `native-test` `syncTick`).
+pub fn native_sync_tick(service: &WorkspaceService) {
+    let (worker, workspace) = parts(service);
+    let scanner = Arc::clone(&service.4);
+    let wake = service.3.waker();
+    let forced = std::mem::take(&mut lock(&worker.shared.control).sync_requested);
+    let _ = poll_refresh(&worker.shared, &workspace, &scanner, wake.as_ref());
+    let _ = run_upload(&worker.shared, &workspace, forced);
+}
+
+/// Revokes Private Sync for Stop all sharing. Always halts local uploads even on remote failure.
+pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
+    let (worker, workspace) = parts(service);
+    let _network = lock(&worker.shared.network);
+    let (credential, _, _) = match credential(&workspace) {
+        Ok(found) => found,
+        Err(Issue::NotLinked) => return Ok(()),
+        Err(issue) => return Err(issue),
+    };
+    let remote = match worker.shared.client.as_ref() {
+        Some(client) => client.revoke_desktop(&credential, credential.device_id()),
+        None => Err(SyncError::InvalidOrigin),
+    };
+    match remote {
+        Ok(()) | Err(SyncError::NotAuthorized) => {
+            with_storage(&workspace, |storage| {
+                storage
+                    .forget_private_sync(credential.device_id())
+                    .map_err(local_issue)
+            })?;
+            drop(_network);
+            let mut control = lock(&worker.shared.control);
+            control.browsers = None;
+            control.open_browsers = None;
+            control.issue = None;
+            control.last_refresh = None;
+            control.last_content_digest = None;
+            control.last_uploaded_at_ms = None;
+            control.link_expires_at_ms = None;
+            control.next_browsers_check_ms = None;
+            control.idle_poll_ms = 0;
+            control.retry_at_ms = None;
+            Ok(())
+        }
+        Err(error) => {
+            // Stop all local outbound uploads immediately even when remote revocation returns 503.
+            let _ = with_storage(&workspace, |storage| {
+                storage
+                    .set_private_sync_enabled(credential.device_id(), false)
+                    .map_err(local_issue)
+            });
+            drop(_network);
+            let issue = remote_issue(error);
+            let mut control = lock(&worker.shared.control);
+            control.issue = Some(issue);
+            control.retry_at_ms = None;
+            Err(issue)
+        }
+    }
 }
 
 fn network_issue_after(shared: &Shared, issue: Issue) -> Issue {
@@ -1072,6 +1244,19 @@ pub fn set_private_sync_paused(
     let (worker, workspace) = parts(service);
     let _network = lock(&worker.shared.network);
     let (credential, _, _) = credential(&workspace)?;
+    if args.paused {
+        let had_multipart = with_storage(&workspace, |storage| {
+            Ok(storage
+                .pending_private_sync()
+                .ok()
+                .flatten()
+                .is_some_and(|pending| pending.packet.is_multipart()))
+        })
+        .unwrap_or(false);
+        if had_multipart && let Some(client) = worker.shared.client.as_ref() {
+            let _ = client.abort_multipart(&credential);
+        }
+    }
     with_storage(&workspace, |storage| {
         storage
             .set_private_sync_enabled(credential.device_id(), !args.paused)
@@ -1082,6 +1267,7 @@ pub fn set_private_sync_paused(
         let mut control = lock(&worker.shared.control);
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
+        control.retry_at_ms = None;
     }
     if !args.paused {
         worker.request_sync();
@@ -1185,7 +1371,9 @@ pub fn unlink_private_sync(
     control.last_content_digest = None;
     control.last_uploaded_at_ms = None;
     control.link_expires_at_ms = None;
-    control.next_browsers_check = None;
+    control.next_browsers_check_ms = None;
+    control.idle_poll_ms = 0;
+    control.retry_at_ms = None;
     drop(control);
     worker.view(&workspace)
 }
@@ -1225,7 +1413,8 @@ fn issue_link(
         Ok(link) => {
             let mut control = lock(&worker.shared.control);
             control.link_expires_at_ms = Some(link.expires_at_ms);
-            control.next_browsers_check = None;
+            control.next_browsers_check_ms = None;
+            control.idle_poll_ms = 0;
             Ok(link)
         }
         Err(SyncError::WrongEpoch) => {

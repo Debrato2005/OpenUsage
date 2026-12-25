@@ -422,6 +422,10 @@ fn native_test_step(
     window: tauri::WebviewWindow,
 ) -> Result<serde_json::Value, CommandError> {
     use tauri::Emitter;
+    if input["op"] == "syncTick" {
+        openusage_desktop::private_sync::native_sync_tick(&service);
+        return Ok(serde_json::json!({}));
+    }
     let lock = || {
         service
             .0
@@ -3249,6 +3253,10 @@ fn main() {
             commands::load_workbench,
             commands::change_workbench,
             commands::subscription_coverage,
+            commands::load_sharing_overview,
+            commands::stop_all_sharing,
+            commands::load_public_profile,
+            commands::set_public_profile,
             load_profile_quota,
             load_account_identities,
             load_roster_layout,

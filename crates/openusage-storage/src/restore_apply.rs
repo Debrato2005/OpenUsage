@@ -205,7 +205,11 @@ impl Storage {
                     .execute_batch(crate::local_periods::DELETE_RECORDS)
                     .map_err(|_| RestoreError::WriteFailed)?;
                 transaction
-                    .execute("UPDATE private_sync_state SET enabled=0,packet=NULL,retry_at_ms=NULL WHERE singleton=1", [])
+                    .execute_batch(
+                        "UPDATE private_sync_state SET enabled=0,packet=NULL,retry_at_ms=NULL,pending_format=NULL,pending_snapshot_id=NULL,pending_part_count=NULL WHERE singleton=1; \
+                         DELETE FROM private_sync_parts; \
+                         DELETE FROM sharing_receipts;",
+                    )
                     .map_err(|_| RestoreError::WriteFailed)?;
                 transaction
                     .execute_batch(

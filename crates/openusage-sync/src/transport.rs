@@ -101,7 +101,7 @@ impl PrivateSyncClient {
         }
     }
 
-    fn send(
+    pub(crate) fn send(
         &self,
         method: Method,
         path: &str,
@@ -159,7 +159,7 @@ impl PrivateSyncClient {
     }
 }
 
-fn parse_json<T: DeserializeOwned>(response: Response) -> Result<T, Error> {
+pub(crate) fn parse_json<T: DeserializeOwned>(response: Response) -> Result<T, Error> {
     if response
         .content_length()
         .is_some_and(|length| length > MAX_RESPONSE as u64)
@@ -201,7 +201,7 @@ fn parse_json<T: DeserializeOwned>(response: Response) -> Result<T, Error> {
     serde_json::from_slice(&bytes).map_err(|_| Error::UnexpectedResponse)
 }
 
-fn refusal(response: Response) -> Error {
+pub(crate) fn refusal(response: Response) -> Error {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Failure {

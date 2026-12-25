@@ -1,0 +1,19 @@
+[[permission]]
+identifier = "allow-load-sharing-overview"
+description = "Read the unified sharing overview across all five sharing services."
+commands.allow = ["load_sharing_overview"]
+
+[[permission]]
+identifier = "allow-stop-all-sharing"
+description = "Stop all sharing services and remove remote state."
+commands.allow = ["stop_all_sharing"]
+
+[[permission]]
+identifier = "allow-load-public-profile"
+description = "Read public profile state and safe preview card fields."
+commands.allow = ["load_public_profile"]
+
+[[permission]]
+identifier = "allow-set-public-profile"
+description = "Enable or disable the public profile page."
+commands.allow = ["set_public_profile"]

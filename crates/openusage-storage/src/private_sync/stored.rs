@@ -236,6 +236,34 @@ fn sqlite_millis(value: u64) -> Result<i64, LocalSyncError> {
     Ok(value)
 }
 
+fn encode_hex32(bytes: &[u8; 32]) -> String {
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+fn decode_hex32(text: &str) -> Result<[u8; 32], LocalSyncError> {
+    if text.len() != 64
+        || !text
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err(LocalSyncError::Invalid);
+    }
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot =
+            u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).map_err(|_| LocalSyncError::Invalid)?;
+    }
+    if out.iter().all(|&b| b == 0) {
+        return Err(LocalSyncError::Invalid);
+    }
+    Ok(out)
+}
+
 impl Storage {
     /// Call only after explicit consent and service enrollment. Existing credentials need explicit removal.
     pub fn enroll_private_sync(
@@ -260,7 +288,7 @@ impl Storage {
         read_enrollment(&self.connection)
     }
 
-    /// Save exactly one packet. A competing writer must read the current revision before trying again.
+    /// Save exactly one v1 packet or v2 multipart upload. A competing writer must read the current revision before trying again.
     pub fn queue_private_sync(&mut self, packet: &SealedSnapshot) -> Result<(), LocalSyncError> {
         let tx = self
             .connection
@@ -273,6 +301,38 @@ impl Storage {
         {
             return Err(LocalSyncError::Stale);
         }
+        if let (Some(parts), Some(snapshot_id)) = (packet.parts(), packet.snapshot_id()) {
+            let count = parts.len();
+            if !(super::MIN_PARTS..=super::MAX_PARTS).contains(&count) {
+                return Err(LocalSyncError::Invalid);
+            }
+            for (index, part) in parts.iter().enumerate() {
+                state
+                    .key
+                    .authenticate_part(part, next, index as u16, count as u16, &snapshot_id)
+                    .map_err(|_| LocalSyncError::Invalid)?;
+            }
+            let sid_hex = encode_hex32(&snapshot_id);
+            let changed = tx.execute(
+                "UPDATE private_sync_state \
+                 SET revision=?1,packet=NULL,pending_format=2,pending_snapshot_id=?2,pending_part_count=?3 \
+                 WHERE singleton=1 AND packet IS NULL AND pending_format IS NULL",
+                params![next.to_string(), sid_hex, count as i64],
+            )?;
+            if changed != 1 {
+                return Err(LocalSyncError::Pending);
+            }
+            tx.execute("DELETE FROM private_sync_parts", [])?;
+            for (index, part) in parts.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO private_sync_parts(part_index,revision,part_count,snapshot_id,packet) \
+                     VALUES(?1,?2,?3,?4,?5)",
+                    params![index as i64, next.to_string(), count as i64, sid_hex, part.as_slice()],
+                )?;
+            }
+            tx.commit()?;
+            return Ok(());
+        }
         let (revision, _) = state
             .key
             .authenticate_packet(packet.as_bytes())
@@ -281,7 +341,9 @@ impl Storage {
             return Err(LocalSyncError::Invalid);
         }
         let changed = tx.execute(
-            "UPDATE private_sync_state SET revision=?1,packet=?2 WHERE singleton=1 AND packet IS NULL",
+            "UPDATE private_sync_state \
+             SET revision=?1,packet=?2,pending_format=NULL,pending_snapshot_id=NULL,pending_part_count=NULL \
+             WHERE singleton=1 AND packet IS NULL AND pending_format IS NULL",
             params![next.to_string(),packet.as_bytes()],
         )?;
         if changed != 1 {
@@ -299,11 +361,102 @@ impl Storage {
         if !state.enabled {
             return Ok(None);
         }
-        let (bytes, retry_at_ms): (Option<Vec<u8>>, Option<i64>) = tx.query_row(
-            "SELECT packet,retry_at_ms FROM private_sync_state WHERE singleton=1",
+        struct PendingRow {
+            bytes: Option<Vec<u8>>,
+            retry_at_ms: Option<i64>,
+            pending_format: Option<i64>,
+            pending_snapshot_id: Option<String>,
+            pending_part_count: Option<i64>,
+        }
+        let PendingRow {
+            bytes,
+            retry_at_ms,
+            pending_format,
+            pending_snapshot_id,
+            pending_part_count,
+        } = tx.query_row(
+            "SELECT packet,retry_at_ms,pending_format,pending_snapshot_id,pending_part_count \
+             FROM private_sync_state WHERE singleton=1",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| {
+                Ok(PendingRow {
+                    bytes: row.get(0)?,
+                    retry_at_ms: row.get(1)?,
+                    pending_format: row.get(2)?,
+                    pending_snapshot_id: row.get(3)?,
+                    pending_part_count: row.get(4)?,
+                })
+            },
         )?;
+        if pending_format == Some(2) {
+            let sid_hex = pending_snapshot_id.ok_or(LocalSyncError::Invalid)?;
+            let snapshot_id = decode_hex32(&sid_hex)?;
+            let count = pending_part_count.ok_or(LocalSyncError::Invalid)?;
+            if !(super::MIN_PARTS as i64..=super::MAX_PARTS as i64).contains(&count) {
+                return Err(LocalSyncError::Invalid);
+            }
+            let expected_count = count as usize;
+            struct PartRow {
+                idx: i64,
+                rev: String,
+                part_count: i64,
+                sid: String,
+                part_bytes: Vec<u8>,
+            }
+            let mut stmt = tx.prepare(
+                "SELECT part_index,revision,part_count,snapshot_id,packet \
+                 FROM private_sync_parts ORDER BY part_index",
+            )?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(PartRow {
+                        idx: row.get(0)?,
+                        rev: row.get(1)?,
+                        part_count: row.get(2)?,
+                        sid: row.get(3)?,
+                        part_bytes: row.get(4)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            drop(stmt);
+            if rows.len() != expected_count {
+                return Err(LocalSyncError::Invalid);
+            }
+            let rev_text = state.revision.to_string();
+            let mut parts = Vec::with_capacity(expected_count);
+            for (expected_index, row) in rows.into_iter().enumerate() {
+                if row.idx != expected_index as i64
+                    || row.rev != rev_text
+                    || row.part_count != count
+                    || row.sid != sid_hex
+                {
+                    return Err(LocalSyncError::Invalid);
+                }
+                state
+                    .key
+                    .authenticate_part(
+                        &row.part_bytes,
+                        state.revision,
+                        expected_index as u16,
+                        expected_count as u16,
+                        &snapshot_id,
+                    )
+                    .map_err(|_| LocalSyncError::Invalid)?;
+                parts.push(row.part_bytes);
+            }
+            let packet = SealedSnapshot {
+                device_id: state.key.device_id,
+                epoch: state.key.epoch,
+                revision: state.revision,
+                bytes: parts[0].clone(),
+                parts: Some(parts),
+                snapshot_id: Some(snapshot_id),
+            };
+            return Ok(Some(PendingSync {
+                packet,
+                retry_at_ms: retry_at_ms.map(read_millis).transpose()?,
+            }));
+        }
         let Some(bytes) = bytes else { return Ok(None) };
         let (revision, _) = state
             .key
@@ -317,6 +470,8 @@ impl Storage {
             epoch: state.key.epoch,
             revision,
             bytes,
+            parts: None,
+            snapshot_id: None,
         };
         Ok(Some(PendingSync {
             packet,
@@ -333,8 +488,9 @@ impl Storage {
         let retry_at_ms = sqlite_millis(retry_at_ms)?;
         require_change(self.connection.execute(
             "UPDATE private_sync_state SET retry_at_ms=max(coalesce(retry_at_ms,0),?3) \
-             WHERE singleton=1 AND enabled=1 AND desktop_id=?1 AND revision=?2 AND packet IS NOT NULL",
-            params![id.to_string(),revision.to_string(),retry_at_ms],
+             WHERE singleton=1 AND enabled=1 AND desktop_id=?1 AND revision=?2 \
+               AND (packet IS NOT NULL OR pending_format IS NOT NULL)",
+            params![id.to_string(), revision.to_string(), retry_at_ms],
         )?)
     }
 
@@ -345,11 +501,19 @@ impl Storage {
         received_at_ms: u64,
     ) -> Result<(), LocalSyncError> {
         let received_at_ms = sqlite_millis(received_at_ms)?;
-        require_change(self.connection.execute(
-            "UPDATE private_sync_state SET packet=NULL,retry_at_ms=NULL,last_sync_at_ms=?3 \
-             WHERE singleton=1 AND enabled=1 AND desktop_id=?1 AND revision=?2 AND packet IS NOT NULL",
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_change(tx.execute(
+            "UPDATE private_sync_state \
+             SET packet=NULL,retry_at_ms=NULL,pending_format=NULL,pending_snapshot_id=NULL,pending_part_count=NULL,last_sync_at_ms=?3 \
+             WHERE singleton=1 AND enabled=1 AND desktop_id=?1 AND revision=?2 \
+               AND (packet IS NOT NULL OR pending_format IS NOT NULL)",
             params![id.to_string(),revision.to_string(),received_at_ms],
-        )?)
+        )?)?;
+        tx.execute("DELETE FROM private_sync_parts", [])?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// A revoked browser cannot use a later packet. Keep issued revisions across key rotation.
@@ -363,11 +527,18 @@ impl Storage {
             return Err(LocalSyncError::Invalid);
         }
         let key = random_key()?;
-        require_change(self.connection.execute(
-            "UPDATE private_sync_state SET key_epoch=?3,snapshot_key=?4,packet=NULL,retry_at_ms=NULL \
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_change(tx.execute(
+            "UPDATE private_sync_state \
+             SET key_epoch=?3,snapshot_key=?4,packet=NULL,retry_at_ms=NULL,pending_format=NULL,pending_snapshot_id=NULL,pending_part_count=NULL \
              WHERE singleton=1 AND desktop_id=?1 AND key_epoch=?2",
             params![id.to_string(),expected_epoch.to_string(),new_epoch.to_string(),key.as_slice()],
-        )?)
+        )?)?;
+        tx.execute("DELETE FROM private_sync_parts", [])?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// A pause discards the packet and retains the credential for later revocation or consent.
@@ -376,11 +547,24 @@ impl Storage {
         id: Uuid,
         enabled: bool,
     ) -> Result<(), LocalSyncError> {
-        require_change(self.connection.execute(
-            "UPDATE private_sync_state SET enabled=?2,packet=CASE WHEN ?2 THEN packet ELSE NULL END, \
-             retry_at_ms=CASE WHEN ?2 THEN retry_at_ms ELSE NULL END WHERE singleton=1 AND desktop_id=?1",
-            params![id.to_string(),enabled],
-        )?)
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_change(tx.execute(
+            "UPDATE private_sync_state SET enabled=?2,\
+             packet=CASE WHEN ?2 THEN packet ELSE NULL END, \
+             retry_at_ms=CASE WHEN ?2 THEN retry_at_ms ELSE NULL END, \
+             pending_format=CASE WHEN ?2 THEN pending_format ELSE NULL END, \
+             pending_snapshot_id=CASE WHEN ?2 THEN pending_snapshot_id ELSE NULL END, \
+             pending_part_count=CASE WHEN ?2 THEN pending_part_count ELSE NULL END \
+             WHERE singleton=1 AND desktop_id=?1",
+            params![id.to_string(), enabled],
+        )?)?;
+        if !enabled {
+            tx.execute("DELETE FROM private_sync_parts", [])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Replaces what this link shares and marks it reviewed. A waiting packet may hold a
@@ -391,18 +575,31 @@ impl Storage {
         excluded: &BTreeSet<SharedSource>,
     ) -> Result<(), LocalSyncError> {
         let excluded = encode_excluded(excluded)?;
-        require_change(self.connection.execute(
-            "UPDATE private_sync_state SET reviewed=1,excluded=?2,packet=NULL,retry_at_ms=NULL \
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_change(tx.execute(
+            "UPDATE private_sync_state \
+             SET reviewed=1,excluded=?2,packet=NULL,retry_at_ms=NULL,pending_format=NULL,pending_snapshot_id=NULL,pending_part_count=NULL \
              WHERE singleton=1 AND desktop_id=?1",
             params![id.to_string(), excluded],
-        )?)
+        )?)?;
+        tx.execute("DELETE FROM private_sync_parts", [])?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn forget_private_sync(&mut self, id: Uuid) -> Result<(), LocalSyncError> {
-        require_change(self.connection.execute(
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_change(tx.execute(
             "DELETE FROM private_sync_state WHERE singleton=1 AND desktop_id=?1",
             [id.to_string()],
-        )?)
+        )?)?;
+        tx.execute("DELETE FROM private_sync_parts", [])?;
+        tx.commit()?;
+        Ok(())
     }
 }
 

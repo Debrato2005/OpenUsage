@@ -2,7 +2,7 @@
 use openusage_desktop::{
     Request, WorkspaceService, leaderboard, leagues, local_logs,
     local_usage::{self, projects as project_usage},
-    private_sync, projects, share, subscriptions, time_zone, weather,
+    private_sync, projects, share, sharing, subscriptions, time_zone, weather,
     workspace::{CommandError, workbench},
 };
 use serde::Serialize;
@@ -54,7 +54,9 @@ commands! {
         leaderboard::cancel_leaderboard,
         leaderboard::open_leaderboard_login_page,
         leaderboard::confirm_leaderboard_sync,
-        leagues::league_request;
+        leagues::league_request,
+        sharing::load_public_profile,
+        sharing::set_public_profile;
     private_sync::Issue: private_sync::Issue::Unavailable =>
         private_sync::load_private_sync,
         private_sync::begin_private_sync_link,
@@ -92,7 +94,9 @@ commands! {
         time_zone::set_time_zone,
         workbench::load_workbench,
         workbench::change_workbench,
-        workbench::subscription_coverage;
+        workbench::subscription_coverage,
+        sharing::load_sharing_overview,
+        sharing::stop_all_sharing;
 }
 
 fn exports(app: &AppHandle) -> Result<PathBuf, CommandError> {

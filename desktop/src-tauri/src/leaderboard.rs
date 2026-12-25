@@ -710,6 +710,17 @@ impl Worker {
             thread.join().map_err(|_| Issue::Unavailable)
         })
     }
+    pub(crate) fn mark_not_joined(&self) {
+        let mut control = self
+            .shared
+            .control
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let view = view_mut(&mut control);
+        view.enrollment = EnrollmentState::NotJoined;
+        view.login = None;
+        view.status_issue = None;
+    }
 }
 impl Drop for Worker {
     fn drop(&mut self) {
@@ -1174,6 +1185,19 @@ fn run_action(
             let accepted = client
                 .sync(enrollment.token(), &approved)
                 .map_err(|e| Failure::Issue(remote_issue(e), RemoteEffect::Unknown))?;
+            if let Ok(mut guard) = workspace.lock()
+                && let Some(ws) = guard.as_mut()
+            {
+                let sent_at_ms = u64::try_from(
+                    ws.wall_time()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis(),
+                )
+                .unwrap_or(1)
+                .max(1);
+                ws.record_sharing_sent("rank", sent_at_ms);
+            }
             Ok(Outcome::Synced {
                 accepted: accepted.to_string(),
             })
