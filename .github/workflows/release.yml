@@ -75,7 +75,7 @@ jobs:
       - name: Build CLI binary
         run: cargo build --locked --release -p openusage-cli
       - name: Build desktop bundles
-        run: bunx tauri build --config desktop/src-tauri/tauri.conf.json --config '{"build":{"beforeBuildCommand":""}}'
+        run: bunx tauri build --config desktop/src-tauri/tauri.conf.json --config desktop/src-tauri/tauri.companion.conf.json --config '{"build":{"beforeBuildCommand":""}}'
       - name: Write SHA-256 checksums
         run: |
           set -euo pipefail
