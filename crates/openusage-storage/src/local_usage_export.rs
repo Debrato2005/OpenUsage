@@ -149,6 +149,230 @@ struct LegacyDayGroup {
     logs_gone: bool,
 }
 
+use rusqlite::Transaction;
+
+pub(crate) fn local_usage_export_in_tx(
+    tx: &Transaction<'_>,
+    filter: &LocalUsageExportFilter,
+) -> Result<LocalUsageExport, ExportError> {
+    let mut rows = Zeroizing::new(Vec::new());
+
+    // 1. Grouped and unplaced records (sessions and project fields are never read).
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT r.tool, r.kind, r.period_key, sc.time_zone, r.retained, \
+                            s.scanner_version, s.observed_at_utc, \
+                            r.total_tokens, r.input_tokens, r.output_tokens, \
+                            r.cache_write_tokens, r.cache_read_tokens, r.reasoning_tokens, \
+                            r.estimated_value_micros \
+                     FROM local_usage_records r \
+                     JOIN local_usage_scopes sc ON sc.tool = r.tool \
+                     JOIN local_usage_scans s ON s.id = r.scan_id \
+                     WHERE r.kind IN ('day', 'unplaced') \
+                     ORDER BY r.tool, CASE r.kind WHEN 'day' THEN 0 ELSE 1 END, r.period_key",
+            )
+            .map_err(read_error)?;
+        let mut query = stmt.query([]).map_err(read_error)?;
+        while let Some(row) = query.next().map_err(read_error)? {
+            let tool: String = row.get(0).map_err(read_error)?;
+            let kind: String = row.get(1).map_err(read_error)?;
+            let period_key: String = row.get(2).map_err(read_error)?;
+            let time_zone: Option<String> = row.get(3).map_err(read_error)?;
+            let retained: bool = row.get(4).map_err(read_error)?;
+            let scanner_version: String = row.get(5).map_err(read_error)?;
+            let observed_at_utc: String = row.get(6).map_err(read_error)?;
+            let total: String = row.get(7).map_err(read_error)?;
+            let input: Option<String> = row.get(8).map_err(read_error)?;
+            let output: Option<String> = row.get(9).map_err(read_error)?;
+            let cache_write: Option<String> = row.get(10).map_err(read_error)?;
+            let cache_read: Option<String> = row.get(11).map_err(read_error)?;
+            let reasoning: Option<String> = row.get(12).map_err(read_error)?;
+            let estimate: Option<String> = row.get(13).map_err(read_error)?;
+
+            if !filter.matches_tool(&tool) {
+                continue;
+            }
+            let (scope_kind, local_date) = match kind.as_str() {
+                "day" => ("grouped", Some(period_key.as_str())),
+                "unplaced" => ("unplaced", None),
+                _ => return Err(ExportError::ReadFailed),
+            };
+            if !filter.matches_date(local_date) {
+                continue;
+            }
+            let total = parse_u128(&total)?;
+            let opt_dec = |value: Option<String>| -> Result<Option<String>, ExportError> {
+                value
+                    .as_deref()
+                    .map(parse_u128)
+                    .transpose()
+                    .map(|opt| opt.map(|v| v.to_string()))
+            };
+            let scope_id = format!("{scope_kind}:{tool}");
+            let source = format!("ccusage {scanner_version}");
+            let coverage = if retained { "logs_gone" } else { "complete" };
+            emit_metrics(
+                &mut rows,
+                RowContext {
+                    tool: &tool,
+                    scope_id: &scope_id,
+                    scope_kind,
+                    local_date,
+                    time_zone: time_zone.as_deref(),
+                    observed_at_utc: Some(&observed_at_utc),
+                    source: &source,
+                    coverage,
+                },
+                [
+                    ("total_tokens", Some(total.to_string()), "tokens"),
+                    ("input_tokens", opt_dec(input)?, "tokens"),
+                    ("output_tokens", opt_dec(output)?, "tokens"),
+                    ("cache_write_tokens", opt_dec(cache_write)?, "tokens"),
+                    ("cache_read_tokens", opt_dec(cache_read)?, "tokens"),
+                    ("reasoning_tokens", opt_dec(reasoning)?, "tokens"),
+                    (
+                        "estimated_value_usd_micros",
+                        opt_dec(estimate)?,
+                        "usd_micros",
+                    ),
+                ],
+            )?;
+        }
+    }
+
+    // 2. Legacy model maxima grouped per (tool, log_source_id, local_date); no observation time.
+    let mut legacy_groups: BTreeMap<(String, String, String), LegacyDayGroup> = BTreeMap::new();
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT d.tool, d.log_source_id, d.local_date, ls.time_zone, \
+                            d.input_tokens, d.output_tokens, d.cache_write_tokens, \
+                            d.cache_read_tokens, d.total_tokens, d.estimated_value_usd_micros, \
+                            d.scanner_version, d.coverage \
+                     FROM local_usage_days d \
+                     JOIN log_sources ls ON ls.id = d.log_source_id \
+                     ORDER BY d.tool, d.log_source_id, d.local_date, d.model",
+            )
+            .map_err(read_error)?;
+        let mut query = stmt.query([]).map_err(read_error)?;
+        while let Some(row) = query.next().map_err(read_error)? {
+            let tool: String = row.get(0).map_err(read_error)?;
+            let source_id: String = row.get(1).map_err(read_error)?;
+            let local_date: String = row.get(2).map_err(read_error)?;
+            if !filter.matches_tool(&tool) || !filter.matches_date(Some(&local_date)) {
+                continue;
+            }
+            let time_zone: Option<String> = row.get(3).map_err(read_error)?;
+            let input = parse_u128(&row.get::<_, String>(4).map_err(read_error)?)?;
+            let output = parse_u128(&row.get::<_, String>(5).map_err(read_error)?)?;
+            let cache_write = parse_u128(&row.get::<_, String>(6).map_err(read_error)?)?;
+            let cache_read = parse_u128(&row.get::<_, String>(7).map_err(read_error)?)?;
+            let total = parse_u128(&row.get::<_, String>(8).map_err(read_error)?)?;
+            let estimate = row
+                .get::<_, Option<String>>(9)
+                .map_err(read_error)?
+                .as_deref()
+                .map(parse_u128)
+                .transpose()?;
+            let version: String = row.get(10).map_err(read_error)?;
+            let coverage: String = row.get(11).map_err(read_error)?;
+            let logs_gone = match coverage.as_str() {
+                "complete" => false,
+                "logs_gone" => true,
+                _ => return Err(ExportError::ReadFailed),
+            };
+            let entry = legacy_groups
+                .entry((tool, source_id, local_date))
+                .or_insert_with(|| LegacyDayGroup {
+                    input: 0,
+                    output: 0,
+                    cache_write: 0,
+                    cache_read: 0,
+                    total: 0,
+                    estimate: Some(0),
+                    time_zone,
+                    versions: BTreeSet::new(),
+                    logs_gone: false,
+                });
+            entry.input = entry
+                .input
+                .checked_add(input)
+                .ok_or(ExportError::ReadFailed)?;
+            entry.output = entry
+                .output
+                .checked_add(output)
+                .ok_or(ExportError::ReadFailed)?;
+            entry.cache_write = entry
+                .cache_write
+                .checked_add(cache_write)
+                .ok_or(ExportError::ReadFailed)?;
+            entry.cache_read = entry
+                .cache_read
+                .checked_add(cache_read)
+                .ok_or(ExportError::ReadFailed)?;
+            entry.total = entry
+                .total
+                .checked_add(total)
+                .ok_or(ExportError::ReadFailed)?;
+            entry.estimate = entry
+                .estimate
+                .zip(estimate)
+                .and_then(|(a, b)| a.checked_add(b));
+            entry.versions.insert(format!("ccusage {version}"));
+            entry.logs_gone |= logs_gone;
+        }
+    }
+    for ((tool, source_id, local_date), group) in legacy_groups {
+        let scope_id = format!("legacy:{source_id}");
+        let source = group.versions.into_iter().collect::<Vec<_>>().join(", ");
+        let coverage = if group.logs_gone {
+            "logs_gone"
+        } else {
+            "complete"
+        };
+        emit_metrics(
+            &mut rows,
+            RowContext {
+                tool: &tool,
+                scope_id: &scope_id,
+                scope_kind: "legacy",
+                local_date: Some(&local_date),
+                time_zone: group.time_zone.as_deref(),
+                observed_at_utc: None,
+                source: &source,
+                coverage,
+            },
+            [
+                ("total_tokens", Some(group.total.to_string()), "tokens"),
+                ("input_tokens", Some(group.input.to_string()), "tokens"),
+                ("output_tokens", Some(group.output.to_string()), "tokens"),
+                (
+                    "cache_write_tokens",
+                    Some(group.cache_write.to_string()),
+                    "tokens",
+                ),
+                (
+                    "cache_read_tokens",
+                    Some(group.cache_read.to_string()),
+                    "tokens",
+                ),
+                ("reasoning_tokens", None, "tokens"),
+                (
+                    "estimated_value_usd_micros",
+                    group.estimate.map(|v| v.to_string()),
+                    "usd_micros",
+                ),
+            ],
+        )?;
+    }
+
+    Ok(LocalUsageExport {
+        columns: &LOCAL_USAGE_COLUMNS,
+        rows,
+    })
+}
+
 impl Storage {
     /// Reads grouped, unplaced, and legacy local-log totals inside one deferred read snapshot.
     /// Avoids the 366-day interactive cap so wide or unbounded exports stay complete.
@@ -161,223 +385,8 @@ impl Storage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(read_error)?;
-        let mut rows = Zeroizing::new(Vec::new());
-
-        // 1. Grouped and unplaced records (sessions and project fields are never read).
-        {
-            let mut stmt = tx
-                .prepare(
-                    "SELECT r.tool, r.kind, r.period_key, sc.time_zone, r.retained, \
-                            s.scanner_version, s.observed_at_utc, \
-                            r.total_tokens, r.input_tokens, r.output_tokens, \
-                            r.cache_write_tokens, r.cache_read_tokens, r.reasoning_tokens, \
-                            r.estimated_value_micros \
-                     FROM local_usage_records r \
-                     JOIN local_usage_scopes sc ON sc.tool = r.tool \
-                     JOIN local_usage_scans s ON s.id = r.scan_id \
-                     WHERE r.kind IN ('day', 'unplaced') \
-                     ORDER BY r.tool, CASE r.kind WHEN 'day' THEN 0 ELSE 1 END, r.period_key",
-                )
-                .map_err(read_error)?;
-            let mut query = stmt.query([]).map_err(read_error)?;
-            while let Some(row) = query.next().map_err(read_error)? {
-                let tool: String = row.get(0).map_err(read_error)?;
-                let kind: String = row.get(1).map_err(read_error)?;
-                let period_key: String = row.get(2).map_err(read_error)?;
-                let time_zone: Option<String> = row.get(3).map_err(read_error)?;
-                let retained: bool = row.get(4).map_err(read_error)?;
-                let scanner_version: String = row.get(5).map_err(read_error)?;
-                let observed_at_utc: String = row.get(6).map_err(read_error)?;
-                let total: String = row.get(7).map_err(read_error)?;
-                let input: Option<String> = row.get(8).map_err(read_error)?;
-                let output: Option<String> = row.get(9).map_err(read_error)?;
-                let cache_write: Option<String> = row.get(10).map_err(read_error)?;
-                let cache_read: Option<String> = row.get(11).map_err(read_error)?;
-                let reasoning: Option<String> = row.get(12).map_err(read_error)?;
-                let estimate: Option<String> = row.get(13).map_err(read_error)?;
-
-                if !filter.matches_tool(&tool) {
-                    continue;
-                }
-                let (scope_kind, local_date) = match kind.as_str() {
-                    "day" => ("grouped", Some(period_key.as_str())),
-                    "unplaced" => ("unplaced", None),
-                    _ => return Err(ExportError::ReadFailed),
-                };
-                if !filter.matches_date(local_date) {
-                    continue;
-                }
-                let total = parse_u128(&total)?;
-                let opt_dec = |value: Option<String>| -> Result<Option<String>, ExportError> {
-                    value
-                        .as_deref()
-                        .map(parse_u128)
-                        .transpose()
-                        .map(|opt| opt.map(|v| v.to_string()))
-                };
-                let scope_id = format!("{scope_kind}:{tool}");
-                let source = format!("ccusage {scanner_version}");
-                let coverage = if retained { "logs_gone" } else { "complete" };
-                emit_metrics(
-                    &mut rows,
-                    RowContext {
-                        tool: &tool,
-                        scope_id: &scope_id,
-                        scope_kind,
-                        local_date,
-                        time_zone: time_zone.as_deref(),
-                        observed_at_utc: Some(&observed_at_utc),
-                        source: &source,
-                        coverage,
-                    },
-                    [
-                        ("total_tokens", Some(total.to_string()), "tokens"),
-                        ("input_tokens", opt_dec(input)?, "tokens"),
-                        ("output_tokens", opt_dec(output)?, "tokens"),
-                        ("cache_write_tokens", opt_dec(cache_write)?, "tokens"),
-                        ("cache_read_tokens", opt_dec(cache_read)?, "tokens"),
-                        ("reasoning_tokens", opt_dec(reasoning)?, "tokens"),
-                        (
-                            "estimated_value_usd_micros",
-                            opt_dec(estimate)?,
-                            "usd_micros",
-                        ),
-                    ],
-                )?;
-            }
-        }
-
-        // 2. Legacy model maxima grouped per (tool, log_source_id, local_date); no observation time.
-        let mut legacy_groups: BTreeMap<(String, String, String), LegacyDayGroup> = BTreeMap::new();
-        {
-            let mut stmt = tx
-                .prepare(
-                    "SELECT d.tool, d.log_source_id, d.local_date, ls.time_zone, \
-                            d.input_tokens, d.output_tokens, d.cache_write_tokens, \
-                            d.cache_read_tokens, d.total_tokens, d.estimated_value_usd_micros, \
-                            d.scanner_version, d.coverage \
-                     FROM local_usage_days d \
-                     JOIN log_sources ls ON ls.id = d.log_source_id \
-                     ORDER BY d.tool, d.log_source_id, d.local_date, d.model",
-                )
-                .map_err(read_error)?;
-            let mut query = stmt.query([]).map_err(read_error)?;
-            while let Some(row) = query.next().map_err(read_error)? {
-                let tool: String = row.get(0).map_err(read_error)?;
-                let source_id: String = row.get(1).map_err(read_error)?;
-                let local_date: String = row.get(2).map_err(read_error)?;
-                if !filter.matches_tool(&tool) || !filter.matches_date(Some(&local_date)) {
-                    continue;
-                }
-                let time_zone: Option<String> = row.get(3).map_err(read_error)?;
-                let input = parse_u128(&row.get::<_, String>(4).map_err(read_error)?)?;
-                let output = parse_u128(&row.get::<_, String>(5).map_err(read_error)?)?;
-                let cache_write = parse_u128(&row.get::<_, String>(6).map_err(read_error)?)?;
-                let cache_read = parse_u128(&row.get::<_, String>(7).map_err(read_error)?)?;
-                let total = parse_u128(&row.get::<_, String>(8).map_err(read_error)?)?;
-                let estimate = row
-                    .get::<_, Option<String>>(9)
-                    .map_err(read_error)?
-                    .as_deref()
-                    .map(parse_u128)
-                    .transpose()?;
-                let version: String = row.get(10).map_err(read_error)?;
-                let coverage: String = row.get(11).map_err(read_error)?;
-                let logs_gone = match coverage.as_str() {
-                    "complete" => false,
-                    "logs_gone" => true,
-                    _ => return Err(ExportError::ReadFailed),
-                };
-                let entry = legacy_groups
-                    .entry((tool, source_id, local_date))
-                    .or_insert_with(|| LegacyDayGroup {
-                        input: 0,
-                        output: 0,
-                        cache_write: 0,
-                        cache_read: 0,
-                        total: 0,
-                        estimate: Some(0),
-                        time_zone,
-                        versions: BTreeSet::new(),
-                        logs_gone: false,
-                    });
-                entry.input = entry
-                    .input
-                    .checked_add(input)
-                    .ok_or(ExportError::ReadFailed)?;
-                entry.output = entry
-                    .output
-                    .checked_add(output)
-                    .ok_or(ExportError::ReadFailed)?;
-                entry.cache_write = entry
-                    .cache_write
-                    .checked_add(cache_write)
-                    .ok_or(ExportError::ReadFailed)?;
-                entry.cache_read = entry
-                    .cache_read
-                    .checked_add(cache_read)
-                    .ok_or(ExportError::ReadFailed)?;
-                entry.total = entry
-                    .total
-                    .checked_add(total)
-                    .ok_or(ExportError::ReadFailed)?;
-                entry.estimate = entry
-                    .estimate
-                    .zip(estimate)
-                    .and_then(|(a, b)| a.checked_add(b));
-                entry.versions.insert(format!("ccusage {version}"));
-                entry.logs_gone |= logs_gone;
-            }
-        }
+        let exported = local_usage_export_in_tx(&tx, filter)?;
         tx.commit().map_err(read_error)?;
-
-        for ((tool, source_id, local_date), group) in legacy_groups {
-            let scope_id = format!("legacy:{source_id}");
-            let source = group.versions.into_iter().collect::<Vec<_>>().join(", ");
-            let coverage = if group.logs_gone {
-                "logs_gone"
-            } else {
-                "complete"
-            };
-            emit_metrics(
-                &mut rows,
-                RowContext {
-                    tool: &tool,
-                    scope_id: &scope_id,
-                    scope_kind: "legacy",
-                    local_date: Some(&local_date),
-                    time_zone: group.time_zone.as_deref(),
-                    observed_at_utc: None,
-                    source: &source,
-                    coverage,
-                },
-                [
-                    ("total_tokens", Some(group.total.to_string()), "tokens"),
-                    ("input_tokens", Some(group.input.to_string()), "tokens"),
-                    ("output_tokens", Some(group.output.to_string()), "tokens"),
-                    (
-                        "cache_write_tokens",
-                        Some(group.cache_write.to_string()),
-                        "tokens",
-                    ),
-                    (
-                        "cache_read_tokens",
-                        Some(group.cache_read.to_string()),
-                        "tokens",
-                    ),
-                    ("reasoning_tokens", None, "tokens"),
-                    (
-                        "estimated_value_usd_micros",
-                        group.estimate.map(|v| v.to_string()),
-                        "usd_micros",
-                    ),
-                ],
-            )?;
-        }
-
-        Ok(LocalUsageExport {
-            columns: &LOCAL_USAGE_COLUMNS,
-            rows,
-        })
+        Ok(exported)
     }
 }

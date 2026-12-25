@@ -4,12 +4,13 @@
 
 use crate::{Request, WorkspaceService, arguments, backup, workspace::CommandError};
 use openusage_storage::mcp_grants::{
-    MAX_MCP_GRANTS_BYTES, MCP_GRANTS_FILE, McpAccountGrant, McpGrants, validate_grants,
+    MAX_MCP_GRANTS_BYTES, MCP_GRANTS_FILE, McpAccountGrant, McpGrants, load_verified_grants,
+    validate_grants,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, OpenOptions},
-    io::{self, Read, Write},
+    fs,
+    io::{self, Write},
     path::Path,
 };
 
@@ -40,73 +41,19 @@ struct SaveArgs {
     confirmed: bool,
 }
 
-#[cfg(target_os = "linux")]
-fn open_read_nofollow(path: &Path) -> io::Result<fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-}
+const TEMP_PREFIX: &str = ".mcp-grants-";
+const TEMP_SUFFIX: &str = ".tmp";
 
-#[cfg(not(target_os = "linux"))]
-fn open_read_nofollow(path: &Path) -> io::Result<fs::File> {
-    OpenOptions::new().read(true).open(path)
+pub(crate) fn is_grants_temp(name: &str) -> bool {
+    name.strip_prefix(TEMP_PREFIX)
+        .and_then(|rest| rest.strip_suffix(TEMP_SUFFIX))
+        .is_some_and(|mid| {
+            !mid.is_empty() && mid.len() <= 32 && mid.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
 }
 
 fn read_grants(workspace_dir: &Path) -> McpGrants {
-    let path = workspace_dir.join(MCP_GRANTS_FILE);
-    let Ok(link_meta) = fs::symlink_metadata(&path) else {
-        return McpGrants::default();
-    };
-    if link_meta.file_type().is_symlink()
-        || !link_meta.is_file()
-        || link_meta.len() > MAX_MCP_GRANTS_BYTES
-    {
-        return McpGrants::default();
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        if link_meta.permissions().mode() & 0o777 != 0o600 || link_meta.nlink() != 1 {
-            return McpGrants::default();
-        }
-    }
-    let Ok(file) = open_read_nofollow(&path) else {
-        return McpGrants::default();
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let Ok(file_meta) = file.metadata() else {
-            return McpGrants::default();
-        };
-        if !file_meta.is_file()
-            || file_meta.dev() != link_meta.dev()
-            || file_meta.ino() != link_meta.ino()
-            || file_meta.permissions().mode() & 0o777 != 0o600
-            || file_meta.nlink() != 1
-            || file_meta.len() > MAX_MCP_GRANTS_BYTES
-        {
-            return McpGrants::default();
-        }
-    }
-    let mut bytes = Vec::new();
-    if file
-        .take(MAX_MCP_GRANTS_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .is_err()
-        || bytes.len() as u64 > MAX_MCP_GRANTS_BYTES
-    {
-        return McpGrants::default();
-    }
-    let Ok(grants) = serde_json::from_slice::<McpGrants>(&bytes) else {
-        return McpGrants::default();
-    };
-    if validate_grants(&grants).is_err() {
-        return McpGrants::default();
-    }
-    grants
+    load_verified_grants(workspace_dir).unwrap_or_default()
 }
 
 fn write_grants_atomic(workspace_dir: &Path, grants: &McpGrants) -> Result<(), CommandError> {
@@ -128,8 +75,8 @@ fn write_grants_atomic(workspace_dir: &Path, grants: &McpGrants) -> Result<(), C
     }
 
     let mut pending = tempfile::Builder::new()
-        .prefix(".mcp-grants-")
-        .suffix(".tmp")
+        .prefix(TEMP_PREFIX)
+        .suffix(TEMP_SUFFIX)
         .tempfile_in(workspace_dir)
         .map_err(|_| CommandError::StorageUnavailable)?;
     pending

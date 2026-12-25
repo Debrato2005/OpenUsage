@@ -3,8 +3,8 @@
 
 use crate::{CliError, Env, SCHEMA_VERSION, status};
 use openusage_storage::{
-    ExportError, LOCAL_USAGE_COLUMNS, LocalUsageExport, LocalUsageExportFilter, READINGS_COLUMNS,
-    ReadingsExport,
+    ExportError, LOCAL_USAGE_COLUMNS, LocalUsageExportFilter, READINGS_COLUMNS,
+    is_readings_csv_numeric_value,
 };
 use serde::{
     Serialize, Serializer,
@@ -16,7 +16,6 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
-use zeroize::Zeroizing;
 
 const MAX_EXPORT_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -186,6 +185,16 @@ fn parse_options(args: &[String]) -> Result<Options, CliError> {
             "--overwrite cannot be combined with --preview.",
         ));
     }
+    if scope == Scope::Readings && (since.is_some() || until.is_some()) {
+        return Err(CliError::usage(
+            "--since and --until are only valid with --scope local or --scope all.",
+        ));
+    }
+    if scope == Scope::Readings && !profiles.is_empty() && !providers.is_empty() {
+        return Err(CliError::usage(
+            "--provider cannot be combined with --profile for --scope readings.",
+        ));
+    }
     if let (Some(start), Some(end)) = (since.as_deref(), until.as_deref())
         && start > end
     {
@@ -269,20 +278,12 @@ fn unsafe_spreadsheet_text(value: &str) -> bool {
             .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
 }
 
-fn ensure_safe_csv(
-    rows: &[Vec<Option<String>>],
-    exempt_unix_seconds: bool,
-) -> Result<(), CliError> {
+fn ensure_safe_csv(rows: &[Vec<Option<String>>], readings_rules: bool) -> Result<(), CliError> {
     let unsafe_cell = rows.iter().any(|row| {
         row.iter().enumerate().any(|(index, value)| {
             value.as_ref().is_some_and(|text| {
-                let numeric_time = exempt_unix_seconds
-                    && index == 6
-                    && row.get(7).and_then(Option::as_deref) == Some("unix_seconds")
-                    && text
-                        .parse::<i64>()
-                        .is_ok_and(|number| number.to_string() == *text);
-                !numeric_time && unsafe_spreadsheet_text(text)
+                !(readings_rules && is_readings_csv_numeric_value(row, index, text))
+                    && unsafe_spreadsheet_text(text)
             })
         })
     });
@@ -383,8 +384,6 @@ fn write_atomic_private(
     overwrite: bool,
     write_fn: impl FnOnce(&mut dyn Write) -> Result<(), CliError>,
 ) -> Result<(), CliError> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-
     check_destination(path, overwrite)?;
     let parent = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
@@ -403,8 +402,12 @@ fn write_atomic_private(
         .suffix(".tmp")
         .tempfile_in(parent)
         .map_err(|_| read_failed("Could not create a temporary export file."))?;
-    fs::set_permissions(pending.path(), fs::Permissions::from_mode(0o600))
-        .map_err(|_| read_failed("Could not restrict temporary export file permissions."))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(pending.path(), fs::Permissions::from_mode(0o600))
+            .map_err(|_| read_failed("Could not restrict temporary export file permissions."))?;
+    }
 
     let exceeded = {
         let mut limited = LimitedWriter {
@@ -445,22 +448,30 @@ fn write_atomic_private(
         .as_file()
         .metadata()
         .map_err(|_| read_failed("Could not verify temporary export file metadata."))?;
-    if !pending_meta.is_file()
-        || pending_meta.permissions().mode() & 0o777 != 0o600
-        || pending_meta.nlink() != 1
-    {
+    if !pending_meta.is_file() {
         return Err(read_failed(
             "Temporary export file failed privacy verification.",
         ));
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if pending_meta.permissions().mode() & 0o777 != 0o600 || pending_meta.nlink() != 1 {
+            return Err(read_failed(
+                "Temporary export file failed privacy verification.",
+            ));
+        }
 
-    let after_parent = fs::symlink_metadata(parent)
-        .map_err(|_| read_failed("The export destination folder changed during export."))?;
-    if after_parent.dev() != before_parent.dev() || after_parent.ino() != before_parent.ino() {
-        return Err(read_failed(
-            "The export destination folder changed during export.",
-        ));
+        let after_parent = fs::symlink_metadata(parent)
+            .map_err(|_| read_failed("The export destination folder changed during export."))?;
+        if after_parent.dev() != before_parent.dev() || after_parent.ino() != before_parent.ino() {
+            return Err(read_failed(
+                "The export destination folder changed during export.",
+            ));
+        }
     }
+    #[cfg(not(unix))]
+    let _ = before_parent;
 
     check_destination(path, overwrite)?;
     if overwrite {
@@ -601,14 +612,6 @@ struct CombinedDocument<'a> {
     local_usage: Table<'a>,
 }
 
-fn empty_readings() -> ReadingsExport {
-    ReadingsExport {
-        columns: READINGS_COLUMNS,
-        rows: Zeroizing::new(Vec::new()),
-        profile_count: 0,
-    }
-}
-
 pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
     if args.len() == 1 && matches!(args[0].as_str(), "--help" | "-h") {
         return Ok(HELP.to_string());
@@ -624,46 +627,24 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
     let exported_at = now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
 
-    let readings = if matches!(opts.scope, Scope::Readings | Scope::All) {
-        let selected_ids = if !opts.profiles.is_empty() {
-            opts.profiles.clone()
-        } else {
-            storage
-                .list_profiles()
-                .map_err(|_| read_failed("OpenUsage could not read the saved profiles."))?
-                .into_iter()
-                .filter(|p| {
-                    !p.archived
-                        && (opts.providers.is_empty()
-                            || opts.providers.contains(p.provider.as_str()))
-                })
-                .map(|p| p.id)
-                .collect()
-        };
-        if selected_ids.is_empty() && opts.scope == Scope::All {
-            empty_readings()
-        } else {
-            storage
-                .readings_export(&selected_ids, opts.include_identifiers)
-                .map_err(export_error)?
-        }
-    } else {
-        empty_readings()
-    };
-
-    let local = if matches!(opts.scope, Scope::Local | Scope::All) {
-        let filter = LocalUsageExportFilter {
+    let local_filter =
+        matches!(opts.scope, Scope::Local | Scope::All).then(|| LocalUsageExportFilter {
             tools: opts.local_tools.iter().map(|s| (*s).to_owned()).collect(),
             since: opts.since.clone(),
             until: opts.until.clone(),
-        };
-        storage.local_usage_export(&filter).map_err(export_error)?
-    } else {
-        LocalUsageExport {
-            columns: &LOCAL_USAGE_COLUMNS,
-            rows: Zeroizing::new(Vec::new()),
-        }
-    };
+        });
+    let combined = storage
+        .export_snapshot(
+            &opts.profiles,
+            &opts.providers,
+            matches!(opts.scope, Scope::Readings | Scope::All),
+            opts.include_identifiers,
+            opts.scope == Scope::All,
+            local_filter.as_ref(),
+        )
+        .map_err(export_error)?;
+    let readings = combined.readings;
+    let local = combined.local_usage;
     drop(storage);
 
     let profile_count = readings.profile_count;
@@ -706,8 +687,15 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                 .map_err(|_| read_failed("Could not encode export preview."));
         }
         let target = destination.unwrap_or("(no destination specified)");
+        let since = opts.since.as_deref().unwrap_or("all");
+        let until = opts.until.as_deref().unwrap_or("all");
+        let fields = preview_fields(opts.scope).join(", ");
         return Ok(format!(
-            "Preview: {row_count} rows across {profile_count} profiles -> {target} (unencrypted, fileExists={file_exists})\n"
+            "Preview: {row_count} rows across {profile_count} profiles -> {target} (unencrypted, fileExists={file_exists})\n\
+             Period: {since}..{until}\n\
+             Fields: {fields}\n\
+             Redactions: identifiers_included={}, project_names_included=false, secrets_included=false\n",
+            opts.include_identifiers
         ));
     }
 

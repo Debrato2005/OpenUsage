@@ -205,12 +205,8 @@ pub fn create(
         && data.rows.iter().any(|row| {
             row.iter().enumerate().any(|(index, value)| {
                 value.as_ref().is_some_and(|value| {
-                    let numeric_time = index == 6
-                        && row.get(7).and_then(Option::as_deref) == Some("unix_seconds")
-                        && value
-                            .parse::<i64>()
-                            .is_ok_and(|number| number.to_string() == *value);
-                    !numeric_time && unsafe_spreadsheet_text(value)
+                    !openusage_storage::is_readings_csv_numeric_value(row, index, value)
+                        && unsafe_spreadsheet_text(value)
                 })
             })
         })

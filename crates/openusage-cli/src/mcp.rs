@@ -5,14 +5,12 @@
 use crate::{CliError, Env, status};
 use openusage_storage::{
     ProfileConnectionState, ProfileProvider, QuotaWindowRole,
-    mcp_grants::{MAX_MCP_GRANTS_BYTES, MCP_GRANTS_FILE, McpGrants, validate_grants},
+    mcp_grants::{McpGrants, load_verified_grants},
 };
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, OpenOptions},
     io::{self, BufRead, Read, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt},
 };
 
 pub const HELP: &str = "Usage: openusage mcp
@@ -32,53 +30,9 @@ const DISABLED_ERROR_TEXT: &str =
 const NOT_AUTHORIZED_TEXT: &str =
     r#"{"error":{"code":"account_not_authorized","message":"Account is not authorized."}}"#;
 
-#[cfg(target_os = "linux")]
-fn open_nofollow_nonblock(path: &std::path::Path) -> io::Result<fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(0x20000 | 0x800) // O_NOFOLLOW | O_NONBLOCK on Linux
-        .open(path)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn open_nofollow_nonblock(path: &std::path::Path) -> io::Result<fs::File> {
-    OpenOptions::new().read(true).open(path)
-}
-
 fn load_live_grants(env: &Env) -> Option<McpGrants> {
     let dir = env.workspace.as_deref()?;
-    let path = dir.join(MCP_GRANTS_FILE);
-    let link_meta = fs::symlink_metadata(&path).ok()?;
-    if link_meta.file_type().is_symlink()
-        || !link_meta.is_file()
-        || link_meta.permissions().mode() & 0o777 != 0o600
-        || link_meta.nlink() != 1
-        || link_meta.len() > MAX_MCP_GRANTS_BYTES
-    {
-        return None;
-    }
-    let file = open_nofollow_nonblock(&path).ok()?;
-    let file_meta = file.metadata().ok()?;
-    if !file_meta.is_file()
-        || file_meta.dev() != link_meta.dev()
-        || file_meta.ino() != link_meta.ino()
-        || file_meta.permissions().mode() & 0o777 != 0o600
-        || file_meta.nlink() != 1
-        || file_meta.len() > MAX_MCP_GRANTS_BYTES
-    {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_MCP_GRANTS_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_MCP_GRANTS_BYTES {
-        return None;
-    }
-    let grants: McpGrants = serde_json::from_slice(&bytes).ok()?;
-    validate_grants(&grants).ok()?;
-    grants.enabled.then_some(grants)
+    load_verified_grants(dir).filter(|grants| grants.enabled)
 }
 
 fn tool_error_raw(text: &str) -> Value {
@@ -189,6 +143,7 @@ fn build_account(
         .map(|v| v.reading.commit.observed_at_utc.as_str());
     let state = quota_state(observed_at, profile.connection_state, now);
 
+    let include_times = fields.contains("observation_times");
     let mut windows = Vec::new();
     let mut used_percents = Vec::new();
     if let Some(view) = &quota_view {
@@ -201,13 +156,27 @@ fn build_account(
                     continue;
                 };
                 used_percents.push(w.used_percent);
-                windows.push(json!({
-                    "limitId": limit.limit_id,
-                    "role": role.as_str(),
-                    "durationMins": w.window_duration_mins,
-                    "usedPercent": w.used_percent,
-                    "remainingPercent": 100 - w.used_percent.min(100),
-                }));
+                let mut item = Map::new();
+                item.insert("limitId".into(), Value::String(limit.limit_id.clone()));
+                item.insert("role".into(), Value::String(role.as_str().to_owned()));
+                item.insert(
+                    "durationMins".into(),
+                    w.window_duration_mins.map_or(Value::Null, Value::from),
+                );
+                item.insert("usedPercent".into(), Value::from(w.used_percent));
+                item.insert(
+                    "remainingPercent".into(),
+                    Value::from(100 - w.used_percent.min(100)),
+                );
+                if include_times {
+                    let reset_at = w
+                        .resets_at_unix
+                        .and_then(|secs| jiff::Timestamp::from_second(secs).ok())
+                        .map(|ts| Value::String(ts.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()))
+                        .unwrap_or(Value::Null);
+                    item.insert("resetsAtUtc".into(), reset_at);
+                }
+                windows.push(Value::Object(item));
             }
         }
     }
@@ -229,7 +198,6 @@ fn build_account(
     }
     if fields.contains("quota_windows") {
         obj.insert("quotaWindows".into(), Value::Array(windows));
-        let include_times = fields.contains("observation_times");
         let balances: Vec<Value> = balance
             .map(|record| {
                 record

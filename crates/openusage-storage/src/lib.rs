@@ -111,7 +111,9 @@ pub use projects::{
     SavedProjectSession, SavedProjects, valid_project_alias,
 };
 mod readings_export;
-pub use readings_export::{ExportError, READINGS_COLUMNS, ReadingsExport};
+pub use readings_export::{
+    CombinedExport, ExportError, READINGS_COLUMNS, ReadingsExport, is_readings_csv_numeric_value,
+};
 mod local_usage_export;
 pub use local_usage_export::{LOCAL_USAGE_COLUMNS, LocalUsageExport, LocalUsageExportFilter};
 mod application_export;
