@@ -5,6 +5,7 @@ import {
   isSchemaCurrent,
   validClientId,
   validHash,
+  validRefreshProof,
 } from './snapshots.mjs';
 
 const WEATHER_PROVIDERS = [
@@ -307,13 +308,15 @@ async function desktopRoute(request, env, id, suffix, now) {
   }
   if (request.method === 'POST' && suffix === '/refresh') {
     sameOrigin(request, env);
-    const { requestedAtMs } = result(await withCredential(request, env, browserToken, 'requestRefresh', [id, now]), 'requested');
+    const { proof } = await readJson(request, ['proof']);
+    if (!validRefreshProof(proof)) refuse(400, 'invalid_request');
+    const { requestedAtMs } = result(await withCredential(request, env, browserToken, 'requestRefresh', [id, now, proof]), 'requested');
     return json(202, { requestedAtMs });
   }
   if (request.method === 'POST' && suffix === '/refresh/claim') {
     const includeOpen = wantsOpenBrowsers(request);
-    const { requested, openBrowsers } = result(await access('claimRefresh', [id, now, includeOpen]), 'loaded');
-    return json(200, openBrowsers === undefined ? { requested } : { requested, openBrowsers });
+    const { requested, proof, openBrowsers } = result(await access('claimRefresh', [id, now, includeOpen]), 'loaded');
+    return json(200, { requested, proof, openBrowsers });
   }
   if (request.method === 'POST' && suffix === '/refresh/result') {
     if (!tokenAccount(desktopToken(request))) refuse(401, 'not_authorized');
@@ -606,7 +609,7 @@ export class Workspace {
       case 'revokeBrowser': return done(this.#revoked(store.revokeBrowser(hash)));
       case 'revokeBrowserFromDesktop': return done(this.#revoked(store.revokeBrowserFromDesktop(args[0], hash, args[1])));
       case 'deleteAccount': return done(this.#deleteAccount(hash));
-      case 'requestRefresh': return done(this.#changed(store.requestRefresh(args[0], hash, args[1]), 'requested', args[0]));
+      case 'requestRefresh': return done(this.#changed(store.requestRefresh(args[0], hash, args[1], args[2]), 'requested', args[0]));
       case 'claimRefresh': {
         const value = store.claimRefresh(args[0], hash, args[1]);
         // Avoid notifying linked browsers on idle polls with no pending refresh.

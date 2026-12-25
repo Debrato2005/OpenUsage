@@ -3,12 +3,14 @@ import type { ActivityDashboard, LocalUsageView, PrivateSyncView, ProfileActivit
 import { accountAlias, privateLabel, type SurfacesState } from './surface-contract.ts';
 import type { TrayState } from './tray-contract.ts';
 
-let mode: boolean | null = null, asked: Promise<void> | null = null;
+// Known is true when the app has said which mode is on. After failed reads the mode is off but not known, so every next read asks again.
+let mode: boolean | null = null, known = false, asked: Promise<void> | null = null;
 const listeners = new Set<() => void>();
-/** Null until the app has said which mode is on. */
+/** Null until the first question has ended. */
 export const presentation = () => mode;
+export const presentationKnown = () => known;
 export const subscribePresentation = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-export function learnPresentation(next: boolean) {
+function setMode(next: boolean) {
   if (next === mode) return;
   mode = next;
   for (const listener of listeners) listener();
@@ -43,12 +45,21 @@ const masks = {
 
 /** The reply as the page may show it. The check of its shape comes first. */
 export function present<T>(command: string, reply: T): T {
-  if (command === 'load_surfaces' || command === 'set_presentation_mode') learnPresentation((reply as SurfacesState).presentationMode);
+  if (command === 'load_surfaces' || command === 'set_presentation_mode') { known = true; setMode((reply as SurfacesState).presentationMode); }
   const mask = (masks as Record<string, ((value: never) => unknown) | undefined>)[command];
   return mode && mask ? mask(reply as never) as T : reply;
 }
-/** A reply with names waits for the mode, so no name shows before it is known. One question serves them all. */
+function answer(state: unknown) {
+  if (known) return;
+  const on = (state as SurfacesState | null)?.presentationMode;
+  if (typeof on !== 'boolean') throw new Error('Unknown presentation mode');
+  known = true;
+  setMode(on);
+}
+/** A reply with names waits for the mode, so no name shows before it is known. One question serves them all.
+ * The first question repeats once, so one failed read shows no name. If the app still gives no answer, names show until it does. */
 export function modeFor(command: string, ask: () => Promise<unknown>): Promise<void> | null {
-  if (mode !== null || !(command in masks) || command === 'load_surfaces' || command === 'set_presentation_mode') return null;
-  return asked ??= ask().then(state => learnPresentation((state as SurfacesState | null)?.presentationMode === true), () => learnPresentation(false));
+  if (known || !(command in masks) || command === 'load_surfaces' || command === 'set_presentation_mode') return null;
+  return asked ??= ask().then(answer).catch(error => { if (mode !== null) throw error; return ask().then(answer); })
+    .catch(() => { if (mode === null) setMode(false); }).finally(() => { asked = null; });
 }

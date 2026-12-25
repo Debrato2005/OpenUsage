@@ -13,7 +13,7 @@ import { Overview } from './overview';
 import { Faults, accountFaults, scanFault, useFailedScan } from './faults';
 import type { AccountAction, AccountActionRequest } from './account-actions';
 import { useMonitoring } from './monitoring';
-import { present, presentation, subscribePresentation } from './presentation';
+import { present, presentation, presentationKnown, subscribePresentation } from './presentation';
 import { providerFailure } from './provider-errors';
 import type { SettingsPaneId } from './settings/board';
 import { PrivacyDetails } from './settings/privacy-details';
@@ -243,6 +243,7 @@ function App() {
   }
   function show(next: WorkspaceView) {
     setView(next);
+    if (!presentationKnown()) void invoke('load_surfaces').catch(() => undefined);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
   function requestAccountAction(action: AccountAction) {

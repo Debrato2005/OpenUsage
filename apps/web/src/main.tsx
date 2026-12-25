@@ -175,7 +175,7 @@ function useWorkspace(stopped: boolean) {
 function refreshText(refresh: RefreshState, now: number) {
   if (now - refresh.requestedAtMs > 3_600_000) return '';
   if (refresh.result === 'ran') return 'Desktop refreshed';
-  if (refresh.result === 'deferred') return 'Desktop paused. Refresh deferred';
+  if (refresh.result === 'deferred') return 'Refresh deferred';
   if (refresh.claimedAtMs !== null) return 'Desktop refreshing';
   return now - refresh.requestedAtMs > 90_000 ? 'Desktop did not receive the refresh' : 'Refresh requested';
 }
@@ -248,7 +248,7 @@ function Privacy() {
     <h2>Private Sync</h2>
     <p>Your desktop encrypts each snapshot before it uploads it. Only your desktop and the browsers you link have the key, so the service cannot read your usage, account labels or limits.</p>
     <ul>
-      <li>The service stores your GitHub user ID, random IDs for your desktops and browsers, hashes of their credentials, the encrypted snapshot, and the times of links, uploads and refresh requests.</li>
+      <li>The service stores your GitHub user ID, random IDs for your desktops and browsers, hashes of their credentials, the encrypted snapshot, an encrypted proof of your last refresh request, and the times of links, uploads and refresh requests.</li>
       <li>A snapshot that no newer one replaces is deleted after 90 days. A link code works once and expires after 10 minutes.</li>
       <li>This browser keeps its key and a sign-in cookie. <b>Forget</b> removes both.</li>
       <li>Unlinking a desktop deletes its snapshot. Deleting your sync account deletes everything the service stores for you.</li>

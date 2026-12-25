@@ -1,4 +1,4 @@
-import { counter, desktopId, manifest, openPacket, openParts, readLimited, record, type Snapshot } from './snapshot';
+import { counter, desktopId, manifest, openPacket, openParts, readLimited, record, sealRefresh, type Snapshot } from './snapshot';
 
 interface BrowserKey {
   id: string;
@@ -95,7 +95,7 @@ export async function link(fragment: string) {
     || !/^ou1\.[1-9][0-9]{0,15}\.[A-Za-z0-9_-]{43}$/.test(code)) throw new Error('Invalid link');
 
   const bytes = Uint8Array.from(atob(encoded.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
+  const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
   bytes.fill(0);
   // Open the key store before spending the one-time offer.
   await keys();
@@ -139,7 +139,8 @@ async function readSnapshot({ key }: BrowserKey, id: string, epoch: string, expe
   }, key, id, parts);
 }
 
-export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promise<WorkspaceDevice[]> {
+// A browser can keep an old key beside a new one, so the current session and epoch choose the key.
+async function readSession() {
   const saved = await keys();
   if (!saved.length) throw new Unlinked();
   const response = await request(`${API}/session`);
@@ -150,8 +151,13 @@ export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promi
     || data.desktops.length > 5 || !data.desktops.every(isDesktop)) throw new Error('Unexpected desktop list');
 
   const browser = data.browserId;
-  return Promise.all(data.desktops.map(async (desktop): Promise<WorkspaceDevice> => {
-    const key = saved.find(entry => entry.browser === browser && entry.desktop === desktop.desktopId && entry.epoch === desktop.keyEpoch);
+  return data.desktops.map(desktop => ({
+    desktop, key: saved.find(entry => entry.browser === browser && entry.desktop === desktop.desktopId && entry.epoch === desktop.keyEpoch),
+  }));
+}
+
+export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promise<WorkspaceDevice[]> {
+  return Promise.all((await readSession()).map(async ({ desktop, key }): Promise<WorkspaceDevice> => {
     if (!key) return { ...desktop, status: 'relink' };
     if (!desktop.revision) return { ...desktop, status: 'waiting' };
 
@@ -171,10 +177,13 @@ export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promi
   }));
 }
 
-// Asks the linked desktop to collect now (OU-SYNC-017). The service allows one request a minute.
+// Asks the linked desktop to collect now (OU-SYNC-017). The proof shows the desktop that the service did not make the request (OU-SYNC-018).
 export async function requestRefresh(desktop: string) {
   if (!desktopId(desktop)) throw new Error('Invalid desktop');
-  const response = await request(`/api/desktops/${desktop}/refresh`, { method: 'POST' });
+  const key = (await readSession()).find(entry => entry.desktop.desktopId === desktop)?.key;
+  if (!key) throw new Error('No key for this desktop');
+  const proof = await sealRefresh(key.key, desktop, key.epoch, Date.now());
+  const response = await request(`/api/desktops/${desktop}/refresh`, { method: 'POST', headers, body: JSON.stringify({ proof }) });
   if (response.status === 429) return 'rate_limited' as const;
   if (!response.ok) throw new Error('Refresh unavailable');
   return 'requested' as const;
