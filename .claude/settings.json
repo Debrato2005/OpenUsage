@@ -1,6 +1,14 @@
 {
   "env": {
-    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+    "CLAUDE_CODE_DISABLE_ARTIFACT": "1"
+  },
+  "disableClaudeAiConnectors": true,
+  "disableBundledSkills": true,
+  "permissions": {
+    "deny": [
+      "Artifact"
+    ]
   },
   "enabledPlugins": {
     "figma@claude-plugins-official": false,
@@ -9,6 +17,35 @@
     "cloudflare@cloudflare": false,
     "consensus-anthropics@anthropic-plugin-directory": false,
     "tinyfish@anthropic-plugin-directory": false,
-    "document-skills@anthropic-plugin-directory": false
-  }
+    "document-skills@anthropic-plugin-directory": false,
+    "frontend-design@claude-plugins-official": false,
+    "frontend-design@synced": false,
+    "unity@synced": false
+  },
+  "skillOverrides": {
+    "hallmark": "off",
+    "anthropic-skills:android-widget-builder": "off",
+    "anthropic-skills:built-in-browser": "off",
+    "anthropic-skills:chrome-browser": "off",
+    "anthropic-skills:computer-use": "off",
+    "anthropic-skills:deep-research": "off",
+    "anthropic-skills:docs": "off",
+    "anthropic-skills:docx": "off",
+    "anthropic-skills:google-workspace": "off",
+    "anthropic-skills:import-memory": "off",
+    "anthropic-skills:iphone-widget-builder": "off",
+    "anthropic-skills:morning": "off",
+    "anthropic-skills:pdf": "off",
+    "anthropic-skills:pptx": "off",
+    "anthropic-skills:skill-creator": "off",
+    "anthropic-skills:xlsx": "off"
+  },
+  "deniedMcpServers": [
+    {
+      "serverName": "github"
+    },
+    {
+      "serverName": "undermind"
+    }
+  ]
 }
