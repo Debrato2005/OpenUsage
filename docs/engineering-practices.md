@@ -82,7 +82,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 15. **Local first.** Commit on local `main` in the owner's checkout. Push `main` when a slice is complete, without asking ([AGENTS.md](../AGENTS.md#publishing) defines complete). Fix red CI without asking. Never discard the owner's local changes. Stage exact paths, because other agents may edit the same tree.
 16. **GitHub writes** follow [Publishing in AGENTS.md](../AGENTS.md#publishing). Confirm the account is `Debrato2005` first. Pull requests, releases, deployments and other branches need approval each time.
-17. **Documents.** Update the owning doc in the same change. When the work and its documents are both yours, commit them together instead of one commit for each. In a frozen build the implementer commits product files only, and the thread that accepts the build updates the status and the handoff. When an owner rule is new, add it here or to an SC entry.
+17. **Documents.** Update the owning doc in the same change. When the work and its documents are both yours, commit them together instead of one commit for each. In a frozen build the implementer commits product files only, and the thread that accepts the build updates the status and the handoff. When an owner rule is new, add it here or to an SC entry. **Audit, triage & bug-hunt reports (owner rule, 2026-12-25):** In the same turn you analyze any report — before replying or moving on — commit every confirmed action item, queued repair and deferred gap into [docs/task-queue.md](task-queue.md) and [docs/session-handoff.md](session-handoff.md) on `main` (behind `flock -w 30 .tools/main-merge.lock` if another thread is active); never leave findings only in chat or defer logging them.
 
 ## Explaining
 
