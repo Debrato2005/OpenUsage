@@ -33,6 +33,19 @@ class Attributes(c.Structure):
         ('backing_planes', c.c_ulong), ('backing_pixel', c.c_ulong), ('save_under', c.c_int), ('colormap', c.c_ulong), ('map_installed', c.c_int), ('map_state', c.c_int),
         ('all_event_masks', c.c_long), ('your_event_mask', c.c_long), ('do_not_propagate_mask', c.c_long), ('override_redirect', c.c_int), ('screen', c.c_void_p)]]
 x.XGetWindowAttributes.argtypes = [Display, Window, c.POINTER(Attributes)]
+x.XTranslateCoordinates.argtypes = [Display, Window, Window, c.c_int, c.c_int, c.POINTER(c.c_int), c.POINTER(c.c_int), c.POINTER(Window)]
+x.XTranslateCoordinates.restype = c.c_int
+class Aspect(c.Structure):
+    _fields_ = [('x', c.c_int), ('y', c.c_int)]
+class SizeHints(c.Structure):
+    _fields_ = [
+        ('flags', c.c_long), ('x', c.c_int), ('y', c.c_int), ('width', c.c_int), ('height', c.c_int),
+        ('min_width', c.c_int), ('min_height', c.c_int), ('max_width', c.c_int), ('max_height', c.c_int),
+        ('width_inc', c.c_int), ('height_inc', c.c_int), ('min_aspect', Aspect), ('max_aspect', Aspect),
+        ('base_width', c.c_int), ('base_height', c.c_int), ('win_gravity', c.c_int),
+    ]
+x.XGetWMNormalHints.argtypes = [Display, Window, c.POINTER(SizeHints), c.POINTER(c.c_long)]
+x.XGetWMNormalHints.restype = c.c_int
 x.XFetchName.argtypes = [Display, Window, c.POINTER(c.c_void_p)]
 x.XFree.argtypes = [c.c_void_p]
 x.XFlush.argtypes = [Display]
@@ -75,12 +88,21 @@ try:
     pid_atom = x.XInternAtom(display, b'_NET_WM_PID', 1)
     protocols = x.XInternAtom(display, b'WM_PROTOCOLS', 1)
     delete = x.XInternAtom(display, b'WM_DELETE_WINDOW', 1)
+    state_atom = x.XInternAtom(display, b'_NET_WM_STATE', 1)
+    above_atom = x.XInternAtom(display, b'_NET_WM_STATE_ABOVE', 1)
+    root_window = x.XDefaultRootWindow(display)
+    root_attrs = Attributes()
+    display_size = (
+        {'displayWidth': root_attrs.width, 'displayHeight': root_attrs.height}
+        if x.XGetWindowAttributes(display, root_window, c.byref(root_attrs))
+        else {}
+    )
     if operation == 'list' and not (pid_atom and protocols and delete):
         # No window with a process ID has been on this display yet.
-        print(json.dumps({'applicationPid': pid, 'ownedWindows': [], 'closable': 0}))
+        print(json.dumps({'applicationPid': pid, 'ownedWindows': [], 'closable': 0, **display_size}))
         raise SystemExit(0)
     assert pid_atom and protocols and delete
-    pending = [x.XDefaultRootWindow(display)]
+    pending = [root_window]
     matches = []
     owned_windows = []
     while pending:
@@ -114,8 +136,35 @@ try:
                 title = c.string_at(name_data, items.value).decode('utf8', errors='replace')
             if name_data:
                 x.XFree(name_data)
-        owned_windows.append({'windowId': window, 'pid': owner, 'title': title, 'mapState': attributes.map_state})
-        if attributes.map_state != 2 or title not in {'OpenUsage', 'OpenUsage — Test workspace', 'OpenUsage panel'} or (only is not None and title != only):
+        rx, ry, child = c.c_int(), c.c_int(), Window()
+        translated = bool(x.XTranslateCoordinates(display, window, root_window, 0, 0, c.byref(rx), c.byref(ry), c.byref(child)))
+        above = False
+        if state_atom and above_atom:
+            s_actual, s_fmt, s_items, s_rem, s_data = Atom(), c.c_int(), c.c_ulong(), c.c_ulong(), c.POINTER(c.c_ubyte)()
+            if x.XGetWindowProperty(display, window, state_atom, 0, 64, 0, 0, c.byref(s_actual), c.byref(s_fmt), c.byref(s_items), c.byref(s_rem), c.byref(s_data)) == 0 and s_fmt.value == 32 and s_data:
+                states = c.cast(s_data, c.POINTER(c.c_ulong))
+                above = any(states[i] == above_atom for i in range(s_items.value))
+            if s_data:
+                x.XFree(s_data)
+        hints, supplied = SizeHints(), c.c_long()
+        resizable = True
+        if x.XGetWMNormalHints(display, window, c.byref(hints), c.byref(supplied)):
+            p_min, p_max = (hints.flags & 0x10) != 0, (hints.flags & 0x20) != 0
+            if p_min and p_max and hints.min_width == hints.max_width and hints.min_height == hints.max_height:
+                resizable = False
+        owned_windows.append({
+            'windowId': window,
+            'pid': owner,
+            'title': title,
+            'mapState': attributes.map_state,
+            'x': rx.value if translated else attributes.x,
+            'y': ry.value if translated else attributes.y,
+            'width': attributes.width,
+            'height': attributes.height,
+            'above': above,
+            'resizable': resizable,
+        })
+        if attributes.map_state != 2 or not (title in {'OpenUsage', 'OpenUsage — Test workspace', 'OpenUsage panel'} or title.startswith('OpenUsage widget')) or (only is not None and title != only):
             continue
         values, length = c.POINTER(Atom)(), c.c_int()
         if x.XGetWMProtocols(display, window, c.byref(values), c.byref(length)):
@@ -124,7 +173,7 @@ try:
             if values:
                 x.XFree(values)
     if operation == 'list':
-        print(json.dumps({'applicationPid': pid, 'ownedWindows': owned_windows, 'closable': len(matches)}))
+        print(json.dumps({'applicationPid': pid, 'ownedWindows': owned_windows, 'closable': len(matches), **display_size}))
         raise SystemExit(0)
     assert len(matches) == 1, f'Expected one visible owned OpenUsage window, found {len(matches)}; owned windows: {owned_windows}.'
     receipt = {'applicationPid': pid, 'windowId': matches[0],

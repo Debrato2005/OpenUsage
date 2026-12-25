@@ -106,7 +106,7 @@ try {
   assert.ok(state.icon, 'The tray icon is a file the host can read.');
   assert.match(lines[0], /^Synthetic tray account · 5h 42% left · resets in 2h \d+m$/);
   assert.match(lines[1], /^Synthetic tray account · 7d 19% left · resets in 3d 0h$/);
-  assert.ok(menuLabels(state).includes('Open dashboard') && menuLabels(state).includes('Refresh now') && menuLabels(state).includes('Monitoring stopped'));
+  assert.ok(menuLabels(state).includes('Open dashboard') && !menuLabels(state).includes('Refresh now') && menuLabels(state).includes('Monitoring stopped'));
   step(`Tray label ${state.label}; menu lines: ${lines.join(' | ')}.`);
   const widget = () => JSON.parse(execFileSync(cli, ['widget', '--waybar'], { env: fixture.environment, encoding: 'utf8', timeout: 30000 }));
   assert.deepEqual({ text: widget().text, class: widget().class, percentage: widget().percentage }, { text: '19%', class: 'critical', percentage: 19 });
