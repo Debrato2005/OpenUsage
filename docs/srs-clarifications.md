@@ -109,8 +109,10 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 
 **The board.**
 
-- `Picture` gets `bed`, a list of places `{x, y, s}` for the dark keys. Each lit key lies on one. The dark keys have their own canvas in `[data-stage]`, painted again only when the view or the size changes.
-- The caption says "One key, 20M tokens". Each part is rounded to whole keys, and a part with tokens keeps at least one.
+- `Picture` gets `bed`, a list of places `{x, y, s, rot}` for the dark keys (`rot` only on a ring). Each lit key lies on one. The dark keys have their own canvas in `[data-stage]`, painted again only when the view or the size changes.
+- Parts, Days and Map say "One key, 20M tokens" in the caption. Each part is rounded to whole keys, and a part with tokens keeps at least one. The table for screen readers has one row for each part with its exact tokens, so the rows add up to the exact total.
+- Total is different. Its keys write the short total, such as 6.9B, and the caption gives the exact one. Race compares two periods, so its rows do not add up to one total.
+- No key lies on another key on the Prototype 4 pictures. The app's own Timeline, Tokens and Duration place sessions freely and can overlap. A long name on the board may end in an ellipsis, because the table holds it in full.
 
 **Pictures of each view**, in this order:
 
@@ -143,6 +145,7 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 
 - An Offline account keeps its reading in the numbers with the mark "Stale", stays in "Least left now" and shows "Offline" in the Left rack. Its details give the last accepted time. It never says "Disconnected" or "Sign in". An account that must sign in again keeps its reading but does not lead.
 - The error bar sits between the view controls and the board, with "Details". A first run keeps the dark board and a list "Tools" with "Not found". Loading shows the dark board in the place where the first picture then appears.
+- A limit without a reserve never says "0%", and a model without a token count has the rank "Not available" (audit of 25 December).
 - The desktop Overview fits one screen at 1280 by 800. Table heads stay in view while the rows scroll.
 
 **Speed.** The build of Slice 10a-2 must reach the limit of half the time for the first Overview, because it replaces the first picture and Slice 10a-3 does not. After three failed attempts, report the measured share and what takes the time. The limit then stays due at the end of Slice 10a.

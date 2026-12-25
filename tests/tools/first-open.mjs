@@ -73,8 +73,8 @@ function replay(replies) {
   } } };
 }
 
-// Runs in the page. It opens each view and follows the frames until the change is long over.
-async function change() {
+// Runs in the page. It opens each view and follows the frames until the change is over.
+async function change(time) {
   const names = ['parts', 'days', 'sessions', 'map', 'clock', 'week', 'year', 'table', 'left', 'total'], out = [];
   for (const name of names) {
     const tasks = [], observer = new PerformanceObserver(list => { for (const entry of list.getEntries()) tasks.push(entry.duration); });
@@ -83,7 +83,7 @@ async function change() {
       const seen = [], began = performance.now();
       let last = began;
       document.querySelector(`[data-overview] [data-scene="${name}"]`).click();
-      const step = now => { if (now > last) seen.push(now - last); last = Math.max(last, now); if (now - began < 1500) requestAnimationFrame(step); else done(seen); };
+      const step = now => { if (now > last) seen.push(now - last); last = Math.max(last, now); if (now - began < time) requestAnimationFrame(step); else done(seen); };
       requestAnimationFrame(step);
     });
     observer.disconnect();
@@ -93,7 +93,7 @@ async function change() {
   return out;
 }
 const browser = await chromium.launch();
-async function open(build, replies) {
+async function open(build, replies, measured = false) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, timezoneId: 'UTC', locale: 'en-US' });
   try {
     const page = await context.newPage(), requests = [];
@@ -110,10 +110,11 @@ async function open(build, replies) {
     const first = await page.evaluate(() => window.firstOverview), early = [...new Set(requests)];
     if (replies) {
       let changes = [];
-      if (views) { await settled(page); await page.evaluate(change); changes = await page.evaluate(change); }
+      // The first pass loads the later parts. Only the second one counts.
+      if (measured) { await settled(page); await page.evaluate(change, 250); changes = await page.evaluate(change, 1000); }
       return { ...first, early, changes, missing: await page.evaluate(() => window.missing) };
     }
-    if (views) await page.evaluate(change);
+    if (views) await page.evaluate(change, 1000);
     // Later parts may ask for more. Wait until the page is quiet, so that the record is complete.
     await page.waitForFunction(() => { const n = Object.keys(window.recorded).length, quiet = window.lastCount === n ? (window.quiet ?? 0) + 1 : 0; window.lastCount = n; window.quiet = quiet; return quiet > 10; }, undefined, { polling: 100, timeout: 60_000 });
     return await page.evaluate(() => window.recorded);
@@ -132,8 +133,10 @@ try {
   }
   // The builds take turns, so load from outside meets both. The first pair warms the browser up and does not count.
   for (let i = -1; i < runs; i++) for (const build of i % 2 ? Object.values(builds).reverse() : Object.values(builds)) {
-    const run = await open(build, build.replies);
-    if (i >= 0) { build.times.push(run.ms); build.changes.push(run.changes); build.elements = run.elements; build.early = run.early; }
+    // Five runs hold about 3,000 frames of view changes, enough for a stable 95th percentile.
+    const measured = views && i >= 0 && i < 5, run = await open(build, build.replies, measured);
+    if (measured) build.changes.push(run.changes);
+    if (i >= 0) { build.times.push(run.ms); build.elements = run.elements; build.early = run.early; }
     for (const call of run.missing) build.missing.add(call);
   }
   const report = Object.fromEntries(Object.entries(builds).map(([name, build]) => [name, {
