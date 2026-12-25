@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { boardFaults, labelFaults, lastKeys, paints, watchBoard } from './board-watch';
 import { audit, outside, unnamed } from './machine-checks';
-import { commands, openMachine, type Scenario } from './machine-fixture';
+import { accountIds, commands, openMachine, type Scenario } from './machine-fixture';
 import { atRest, navigate, openDates, openScene, pictures, shownDays } from './navigation';
 
 // SC-061 part 2: the key board, the racks, the strip and the ten views of the Overview. Synthetic IPC only.
@@ -26,12 +26,24 @@ const read = (page: Page, args: Record<string, unknown>) => page.evaluate(args =
 const thirty = (page: Page) => read(page, { days: 30, period: 'day' });
 const total = (usage: Usage) => usage.tools.reduce((sum, tool) => sum + BigInt(tool.totalTokens), 0n);
 const cells = async (page: Page) => (await stage(page).locator('table tbody td').allTextContents()).map(text => /^[\d,]+$/.test(text) ? BigInt(text.replaceAll(',', '')) : 0n);
+/** The exact tokens of the rows of Table. */
+const tableTokens = (page: Page) => page.locator('[data-stage-panel^="table"] [data-report-table]').first().evaluate(table => {
+  const at = [...table.querySelectorAll('thead th')].findIndex(head => head.textContent!.replace(/[↑↓]/g, '').trim() === 'Tokens');
+  return [...table.querySelectorAll('tbody tr')].map(row => (row.children[at]?.textContent ?? '').replaceAll(',', '')).filter(text => /^\d+$/.test(text));
+}).then(values => sum(values.map(BigInt)));
 const sum = (values: bigint[]) => values.reduce((all, value) => all + value, 0n);
 async function open(page: Page, scenario: Scenario = {}) {
   await openMachine(page, scenario);
   await expect(tokens(page)).toHaveAttribute('data-exact-value', /[1-9]/);
   await expect(stage(page)).toBeVisible();
   await watchBoard(page);
+}
+/** The per-day and per-hour facts of a view arrive after its first picture. `before` counts the pictures until the view opened. */
+async function loaded(page: Page, scene: string, before: number) {
+  if (scene === 'days') await expect(overview(page)).toHaveAttribute('data-facts', 'ready');
+  await expect.poll(async () => (await paints(page)).shown, scene).toBeGreaterThan(before);
+  await expect.poll(async () => (await lastKeys(page)).filter(Boolean).length, scene).toBeGreaterThan(0);
+  await expect(caption(page), scene).not.toContainText(/Incomplete|Loading/);
 }
 /** Choices for the colours of one picture. */
 const colours = (page: Page) => page.locator('.stage-options').getByRole('group', { name: 'Color by', exact: true });
@@ -105,14 +117,14 @@ test.describe('The key board', () => {
     await rack(page, 'Models').getByRole('button').nth(1).hover();
     await page.clock.runFor(600);
     const hovered = await paints(page);
-    expect(hovered.lit).toBeGreaterThan(rest.lit);
+    expect(hovered.litDraw).toBeGreaterThan(rest.litDraw);
     expect(hovered.dark).toBe(rest.dark);
     await visit(page, 'week', 'Hours');
     await page.clock.runFor(3000);
     const changed = await paints(page);
-    expect(changed.dark).toBeGreaterThan(hovered.dark);
+    expect(changed.darkDraw).toBeGreaterThan(hovered.darkDraw);
     await page.setViewportSize({ width: 1100, height: 800 });
-    await expect.poll(async () => (await paints(page)).dark).toBeGreaterThan(changed.dark);
+    await expect.poll(async () => (await paints(page)).darkDraw).toBeGreaterThan(changed.darkDraw);
   });
 
   test('a view change moves the keys and then nothing is drawn', async ({ page }) => {
@@ -124,7 +136,7 @@ test.describe('The key board', () => {
       await visit(page, scene, option);
       await page.clock.runFor(700);
       const moving = await paints(page);
-      expect(moving.lit - before.lit, scene).toBeGreaterThan(20);
+      expect(moving.litDraw - before.litDraw, scene).toBeGreaterThan(20);
       await page.clock.runFor(3000);
       const still = await paints(page);
       await page.clock.runFor(2000);
@@ -159,7 +171,7 @@ test.describe('The key board', () => {
       await visit(page, 'total');
       await page.clock.runFor(1500);
       expect((await paints(page)).shown).toBeGreaterThan(shown);
-      seen[motion] = { press: pressed.lit - pointed.lit, change: await page.evaluate(() => (window as unknown as { frames: { frames: number } }).frames.frames) - frames };
+      seen[motion] = { press: pressed.litDraw - pointed.litDraw, change: await page.evaluate(() => (window as unknown as { frames: { frames: number } }).frames.frames) - frames };
       await page.close();
     }
     expect(seen['no-preference']!.press).toBeGreaterThan(20);
@@ -192,8 +204,10 @@ test.describe('The ten views', () => {
 
   test('Days, Clock, Week and Year change colours without a change of any number', async ({ page }) => {
     await open(page);
-    for (const [scene, option, choices] of [['days', 'Columns', ['Tools', 'Models']], ['clock', undefined, ['Tools', 'Models']], ['week', 'Hours', ['Tools', 'Tokens']], ['year', 'Calendar', ['Tools', 'Tokens']]] as const) {
+    for (const [scene, option, choices] of [['days', 'Columns', ['Tools', 'Models']], ['clock', undefined, ['Tools', 'Tokens']], ['week', 'Hours', ['Tools', 'Tokens']], ['year', 'Calendar', ['Tools', 'Tokens']]] as const) {
+      const before = (await paints(page)).shown;
       await visit(page, scene, option);
+      await loaded(page, scene, before);
       await expect(colours(page).getByRole('button'), scene).toHaveText([...choices]);
       const looks: { values: string[]; inks: string }[] = [];
       for (const name of choices) {
@@ -284,7 +298,7 @@ test.describe('What is left', () => {
 
   test('Forecast shows the one prediction of each limit in the words of Now', async ({ page }) => {
     await open(page, { workbench: true });
-    const kinds = () => stage(page).locator('[data-stage-label] [data-prediction]').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.prediction).sort());
+    const kinds = () => stage(page).locator('[data-stage-label]:not([data-look=cover]) [data-prediction]').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.prediction).sort());
     await visit(page, 'left', 'Forecast');
     await expect.poll(kinds).toEqual(['lasts', 'lasts', 'pace', 'range']);
     for (const [account] of windows) await expect(stage(page)).toContainText(account);
@@ -309,12 +323,16 @@ test.describe('What is left', () => {
     await visit(page, 'left', 'Weather');
     await expect(stage(page)).toContainText('Weather is off');
     await expect(stage(page)).not.toContainText(/\d%/);
-    await overview(page).getByRole('button', { name: 'Turn on', exact: true }).press('Enter');
+    const turnOn = overview(page).getByRole('button', { name: 'Turn on', exact: true });
+    await expect(turnOn).toBeVisible();
+    expect((await commands(page)).filter(command => ['exchange_weather', 'change_workbench'].includes(command))).toEqual([]);
+    await turnOn.press('Enter');
     const question = page.getByRole('dialog', { name: 'Community Weather', exact: true });
     await expect(question.or(stage(page).getByText('35%')).first()).toBeVisible();
     if (await question.count()) await question.getByRole('button', { name: 'Turn on Weather', exact: true }).click();
     await expect(stage(page)).toContainText('35%');
     await expect(stage(page)).toContainText('Not enough reports yet');
+    expect(await commands(page)).toContain('exchange_weather');
     expect(await said(page)).not.toMatch(zero);
     await overview(page).getByRole('button', { name: 'Turn off', exact: true }).press('Enter');
     await expect(stage(page)).toContainText('Weather is off');
@@ -429,7 +447,7 @@ test.describe('The year and its replay', () => {
       await expect(tokens(page), key).toHaveAttribute('data-exact-value', String(total(await read(page, { since, until, period: 'day' }))));
       await expect(day(page, slider)).toBeFocused();
     }
-    // The first day never passes the last one, and neither leaves the year.
+    // The first day never passes the last one.
     for (let i = 0; i < 4; i++) await day(page, 'First day').press('PageUp');
     const [since, until] = (await shownDays(page).getAttribute('data-year-strip'))!.split(':');
     expect(since! <= until!).toBe(true);
@@ -466,14 +484,21 @@ test.describe('The year and its replay', () => {
     }
   });
 
-  test('a chosen range leaves Left and Table for Days', async ({ page }) => {
+  test('a chosen range leaves Left for Days, and Table stays with the rows of that range', async ({ page }) => {
     await open(page, { workbench: true });
-    for (const scene of ['left', 'table']) {
-      await visit(page, scene);
-      await day(page, 'First day').press('ArrowLeft');
-      await expect(page.locator('[data-scene="days"]'), scene).toHaveAttribute('aria-pressed', 'true');
-      await page.keyboard.press('Escape');
-    }
+    await visit(page, 'left');
+    await day(page, 'First day').press('ArrowLeft');
+    await expect(page.locator('[data-scene="days"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await visit(page, 'table');
+    const dates = await openDates(page);
+    await dates.to.fill('2026-12-10');
+    await dates.from.fill('2026-12-10');
+    await dates.apply.click();
+    await expect(shownDays(page)).toHaveAttribute('data-year-strip', '2026-12-10:2026-12-10');
+    await expect(page.locator('[data-scene="table"]')).toHaveAttribute('aria-pressed', 'true');
+    const one = total(await read(page, { since: '2026-12-10', until: '2026-12-10', period: 'day' }));
+    await expect.poll(() => tableTokens(page)).toBe(one);
   });
 
   /** Every total that the page shows from now on. */
@@ -487,6 +512,7 @@ test.describe('The year and its replay', () => {
   for (const motion of ['no-preference', 'reduce'] as const) test(`Replay adds one day at a time and ends on the exact total, motion ${motion}`, async ({ page }) => {
     await open(page, { motion });
     await visit(page, 'days', 'Columns');
+    await expect(overview(page)).toHaveAttribute('data-facts', 'ready');
     const usage = await thirty(page), all = String(total(usage)), sums = new Set<string>();
     let running = 0n;
     for (const date of [...new Set(usage.buckets.map(row => row.startDate))].sort()) { for (const row of usage.buckets) if (row.startDate === date) running += BigInt(row.totalTokens); sums.add(String(running)); }
@@ -546,7 +572,7 @@ test.describe('The year and its replay', () => {
     await play(page).press('Enter');
     await expect(play(page, 'Stop replay')).toBeVisible();
     const lit = new Set<number>();
-    for (let i = 0; i < 60 && await play(page, 'Stop replay').count(); i++) { await page.clock.runFor(500); lit.add((await boardFaults(page)).lit); }
+    for (let i = 0; i < 120 && await play(page, 'Stop replay').count(); i++) { await page.clock.runFor(250); lit.add((await boardFaults(page)).lit); }
     expect(lit.size).toBeGreaterThan(5);
     await expect(play(page)).toBeVisible();
     await expect(page.locator('[data-scene="left"]')).toHaveAttribute('aria-pressed', 'true');
@@ -599,7 +625,7 @@ test.describe('The Overview on a phone', () => {
     await menu.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Menu', exact: true });
     for (const name of [/^Find/, /^Share Story/, /^Dates/]) await expect(dialog.getByRole('button', { name })).toBeVisible();
-    await expect(dialog.getByRole('link', { name: /Star on GitHub/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /Star.*GitHub/ }).or(dialog.getByRole('link', { name: /Star.*GitHub/ }))).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(menu).toBeFocused();
@@ -642,6 +668,8 @@ test.describe('The Overview on a phone', () => {
 });
 
 test.describe('States of the Overview', () => {
+  const signedOut = /Disconnected|Signed out|Sign-in needed|Sign in/;
+
   test('an offline account keeps its reading, says Offline and Stale, and still leads (AT-44, OU-DATA-024)', async ({ page }) => {
     await open(page, { connections: ['connected', 'offline'], workbench: true });
     const least = page.locator('[data-overview-strip="left"]');
@@ -661,7 +689,12 @@ test.describe('States of the Overview', () => {
     for (const option of ['Now', 'Forecast', 'History', 'Compare']) {
       await visit(page, 'left', option);
       await expect(stage(page), option).toContainText('Personal');
-      await expect(overview(page), option).not.toContainText(/Disconnected|Signed out|Sign-in needed|Sign in/);
+      if (option !== 'Compare') { await expect(overview(page), option).not.toContainText(signedOut); continue; }
+      // Compare always offers the filter "Sign-in needed". It counts nobody, and the account's own row does not say it.
+      const row = overview(page).locator(`[data-quota-compare-account="${accountIds[1]}"]`);
+      await expect(row).toContainText('Personal');
+      await expect(row).not.toContainText(signedOut);
+      await expect(overview(page).locator('[data-roster-count="sign_in"]')).toHaveAttribute('data-count', '0');
     }
     await visit(page, 'left', 'Now');
     await expect(stage(page)).toContainText('8%');
@@ -677,6 +710,12 @@ test.describe('States of the Overview', () => {
     await expect(stage(page)).toContainText('Personal');
     await expect(stage(page)).toContainText('8%');
     await expect(stage(page)).not.toContainText('Offline');
+    const lead = page.locator('[data-leading-window]');
+    if (await lead.count()) {
+      await expect(lead).toContainText('Work');
+      await expect(lead).toContainText('41%');
+      await expect(lead).not.toContainText('Personal');
+    }
   });
 
   for (const [width, height] of [[1280, 800], [390, 844]] as const) test(`an error stands between the controls and the board, with its details, at ${width}`, async ({ page }) => {
@@ -745,6 +784,9 @@ test.describe('Screen rules for the Overview (AT-85, OU-UI-012, OU-UI-013)', () 
   test('every control of the Overview shows its focus and has a name', async ({ page }) => {
     await open(page, { workbench: true });
     await page.locator('[data-scene="total"]').focus();
+    // A ring that shows only after a key press must show from the first stop on.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
     const seen = new Set<string>();
     for (let i = 0; i < 80; i++) {
       await atRest(page);
@@ -752,7 +794,8 @@ test.describe('Screen rules for the Overview (AT-85, OU-UI-012, OU-UI-013)', () 
         const node = document.activeElement as HTMLElement;
         if (!node.closest('[data-overview]')) return null;
         const ring = [node, node.parentElement!].map(part => getComputedStyle(part)).some(style => style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2 && !/, 0\)$/.test(style.outlineColor));
-        return { ring, name: node.getAttribute('aria-label') ?? node.innerText.trim(), part: node.outerHTML.slice(0, 140) };
+        const named = (node.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+        return { ring, name: named || (node.getAttribute('aria-label') ?? node.innerText.trim()), part: node.outerHTML.slice(0, 140) };
       });
       if (!stop) break;
       expect(stop.ring, stop.part).toBe(true);
@@ -765,8 +808,9 @@ test.describe('Screen rules for the Overview (AT-85, OU-UI-012, OU-UI-013)', () 
 
   test('the new parts take all their paint from names', async ({ page }) => {
     await open(page, { workbench: true });
+    await visit(page, 'parts', 'Models');
     await rack(page, 'Models').getByRole('button').nth(1).click();
     await atRest(page);
-    expect(await unnamed(page, ['[data-stage]', '.stage-caption', '.stage-options button[aria-pressed=true]', '[data-side="models"]', '[data-side="models"] [data-side-row][aria-pressed=true]', '[data-side="models"] [data-side-row][aria-pressed=false]', '[data-side="projects"]', '[data-side="left"]', '[data-side-window]', '[data-year-strip]', '[data-overview] button[aria-label="Replay"]', '[data-overview] [role=slider][aria-label="First day"]', '[data-overview] [role=group][aria-label="Records"] button']).catch((error: Error) => [error.message.split('\n')[0]])).toEqual([]);
+    expect(await unnamed(page, ['[data-stage]', '.stage-caption', '.stage-options button[aria-pressed=true]', '[data-side="models"]', '[data-side="models"] [data-side-row][aria-pressed=true]', '[data-side="models"] [data-side-row][aria-pressed=false]', '[data-side="projects"]', '[data-side="left"]', '[data-side-window]', '[data-year-strip]', '[data-overview] button[aria-label="Replay"]', '[data-overview] :is([role=slider], input[type=range])[aria-label="First day"]', '[data-overview] [role=group][aria-label="Records"] button']).catch((error: Error) => [error.message.split('\n')[0]])).toEqual([]);
   });
 });

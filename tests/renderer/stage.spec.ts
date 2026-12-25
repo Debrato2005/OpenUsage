@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { localLogToolTints } from '../../desktop/src/local-tools';
 import { mockIpc } from './explore-fixture';
-import { lastKeys, watchBoard } from './board-watch';
+import { lastKeys, places, watchBoard } from './board-watch';
 import { choiceOf, openScene, shownDays } from './navigation';
 import { fixClock } from './fixed-inputs';
 
@@ -58,6 +58,7 @@ test('all ten views fit a wide window, and the keyboard keeps the chosen view in
 
 test('each squares view names its exact values beside the canvas', async ({ page }) => {
   await open(page);
+  await watchBoard(page);
   const usage = await read(page, { days: 30, period: 'day' }), all = total(usage);
   for (const [scene, option] of [['total', undefined], ['parts', 'Model'], ['parts', 'Type'], ['days', 'Squares'], ['map', 'Model'], ['map', 'Project'], ['map', 'Tool']] as const) {
     await openScene(page, scene, option);
@@ -67,11 +68,11 @@ test('each squares view names its exact values beside the canvas', async ({ page
   // A day with no saved usage is Not available, never zero.
   await openScene(page, 'days');
   await expect(page.locator('[data-stage="days"] table')).toContainText('Not available');
-  // Every day of the year is one square, with or without usage.
+  // Every day of the year has one place, with or without usage.
   await openScene(page, 'year');
-  await expect(page.locator('[data-stage="year"]')).toHaveAttribute('data-stage-squares', '365');
+  await expect.poll(() => places(page)).toBe(365);
   await openScene(page, 'left');
-  await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
+  await expect.poll(() => places(page)).toBe(400);
   expect(await cells(page)).toEqual(['62%', '41%', '8%', '77%']);
 });
 

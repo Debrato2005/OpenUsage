@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mockIpc } from './explore-fixture';
 import { workbenchIpc } from './workbench-fixture';
+import { places, watchBoard } from './board-watch';
 import { openScene } from './navigation';
 import { FIXED_NOW, fixClock } from './fixed-inputs';
 
@@ -71,6 +72,7 @@ for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
 
 test('Left follows the tightest window until the user pins a different one', async ({ page }) => {
   await open(page, 'dark', 1538);
+  await watchBoard(page);
   await openScene(page, 'left', 'Squares');
   const lead = page.locator('[data-leading-window]');
   const grids = page.locator('[data-stage-label^="n:window:"]');
@@ -102,7 +104,7 @@ test('Left follows the tightest window until the user pins a different one', asy
   await expect(lead).toContainText('8% left');
   await lead.getByRole('button', { name: 'Ghost Mode: Off' }).click();
   await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(2);
-  await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
+  await expect.poll(() => places(page)).toBe(400);
 });
 
 // SC-056 item 2: five windows are enough for the usual value and not for the badge.

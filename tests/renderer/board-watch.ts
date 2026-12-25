@@ -4,11 +4,11 @@ import type { Page } from '@playwright/test';
 // so its last argument says where each key rests. `bed` lists the places of the dark keys.
 type Key = { x: number; y: number; s: number; w?: number; rot?: number; ink?: string; a?: number; hollow?: boolean; hit?: number; tool?: string | null };
 export type Picture = { targets: (Key | null)[]; bed?: Key[] };
-type Watched = Window & { board: { last: Picture | null; shown: number; lit: number; dark: number; any: number } };
+type Watched = Window & { board: { last: Picture | null; shown: number; lit: number; dark: number; any: number; litDraw: number; darkDraw: number } };
 
 export async function watchBoard(page: Page) {
   await page.evaluate(async source => {
-    const state = (window as unknown as Watched).board = { last: null, shown: 0, lit: 0, dark: 0, any: 0 };
+    const state = (window as unknown as Watched).board = { last: null, shown: 0, lit: 0, dark: 0, any: 0, litDraw: 0, darkDraw: 0 };
     const { Field } = await import(source) as { Field: { prototype: { show: (picture: Picture, ...rest: unknown[]) => unknown } } };
     const show = Field.prototype.show;
     Field.prototype.show = function (picture, ...rest) { Object.assign(state, { last: picture, shown: state.shown + 1 }); return show.call(this, picture, ...rest); };
@@ -16,18 +16,27 @@ export async function watchBoard(page: Page) {
     for (const name of ['clearRect', 'fillRect', 'drawImage', 'fill', 'stroke']) {
       const paint = g[name]!;
       g[name] = function (this: CanvasRenderingContext2D, ...args) {
-        if (this.canvas.isConnected) { state.any++; if (this.canvas.closest('[data-stage]')) state[this.canvas.getAttribute('role') === 'img' ? 'lit' : 'dark']++; }
+        if (this.canvas.isConnected) {
+          state.any++;
+          if (this.canvas.closest('[data-stage]')) {
+            const kind = this.canvas.getAttribute('role') === 'img' ? 'lit' : 'dark';
+            state[kind]++;
+            if (name !== 'clearRect') state[`${kind}Draw`]++;
+          }
+        }
         return paint.apply(this, args);
       };
     }
   }, '/src/stage/field.ts');
 }
-/** How many paint calls the board and the page have made. */
-export const paints = (page: Page) => page.evaluate(() => { const { lit, dark, any, shown } = (window as unknown as Watched).board; return { lit, dark, any, shown }; });
+/** How many paint calls the board and the page have made. `litDraw` and `darkDraw` leave out clearing. */
+export const paints = (page: Page) => page.evaluate(() => { const { lit, dark, any, shown, litDraw, darkDraw } = (window as unknown as Watched).board; return { lit, dark, any, shown, litDraw, darkDraw }; });
+/** How many places the last picture has, with or without a lit key. A picture without dark keys lists every place itself. */
+export const places = (page: Page) => page.evaluate(() => { const last = (window as unknown as Watched).board.last; return (last?.bed ?? last?.targets.filter(Boolean) ?? []).length; });
 /** Where the keys of the last picture rest. A picture also holds page parts that cannot leave the browser. */
 export const lastKeys = (page: Page) => page.evaluate(() => ((window as unknown as Watched).board.last?.targets ?? []).map(key => key && { x: key.x, y: key.y, s: key.s, ink: key.ink, a: key.a, hit: key.hit, hollow: key.hollow }));
 
-/** What a person sees at rest: every key inside the board, no key on another key, every lit key on a dark place. */
+/** What a person sees at rest: every key inside the board, no key on another key, every lit key on a dark place of its size and turn. */
 export const boardFaults = (page: Page) => page.evaluate(() => {
   const picture = (window as unknown as Watched).board.last, canvas = document.querySelector<HTMLCanvasElement>('[data-stage] canvas[role=img]');
   if (!picture || !canvas) return { faults: ['no picture'], lit: 0, bed: 0 };
@@ -58,7 +67,7 @@ export const boardFaults = (page: Page) => page.evaluate(() => {
   };
   const drawn = picture.targets.filter((key): key is Key => !!key && key.s > 0 && (key.a ?? 1) > 0), lit = drawn.filter(key => key.ink !== 'empty' && !key.hollow), bed = picture.bed ?? [];
   inspect(drawn, 'lit'); inspect(bed, 'dark');
-  if (bed.length) for (const key of lit) if (!bed.some(place => Math.hypot(place.x - key.x, place.y - key.y) < Math.max(1, place.s * .25))) wrong.push(`the lit key at ${Math.round(key.x)},${Math.round(key.y)} has no dark place`);
+  if (bed.length) for (const key of lit) if (!bed.some(place => Math.hypot(place.x - key.x, place.y - key.y) < Math.max(1, place.s * .25) && Math.abs(place.s - key.s) <= Math.max(1, place.s * .25) && Math.abs(Math.sin(2 * ((place.rot ?? 0) - (key.rot ?? 0)))) < .05)) wrong.push(`the lit key at ${Math.round(key.x)},${Math.round(key.y)} has no dark place`);
   return { faults: wrong.slice(0, 5), lit: lit.length, bed: bed.length };
 });
 

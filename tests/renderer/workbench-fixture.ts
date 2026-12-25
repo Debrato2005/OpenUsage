@@ -7,8 +7,12 @@ export function workbenchIpc({ now, reserved = true }: { now: number; reserved?:
   const iso = new Date(when).toISOString();
   const reserves: (number | null)[] = reserved ? [20, 10] : [null, null];
   let watch = false, ghost = true, weather = false;
-  const seen = new Set<string>(), blocks: { id: string; start: number; end: number | null }[] = [];
+  const seen = new Set<string>(), blocks = new Map<string, { id: string; start: number; end: number | null }[]>();
+  let started = 0;
+  // The Overview fixture lists the commands of the page. These replies never reach it.
+  const calls = (window as unknown as { machine?: { calls: { command: string; args: Record<string, unknown> }[] } }).machine?.calls;
   core.invoke = async (command, args) => {
+    if (['exchange_weather', 'change_workbench', 'load_workbench', 'list_subscriptions', 'subscription_coverage'].includes(command)) calls?.push({ command, args: args ?? {} });
     if (command === 'exchange_weather') return { voted: false, groups: weather ? [...seen].map(profileId => profileId.startsWith('2')
       ? { provider: 'codex', plan: 'pro', minutes: 300, profileIds: [profileId], report: { status: 'not_enough' } }
       : { provider: 'codex', plan: 'plus', minutes: 300, profileIds: [profileId], report: { status: 'reported', blockStart: new Date(when).toISOString(), sharePercent: 35, unusual: true } }) : [] };
@@ -27,9 +31,10 @@ export function workbenchIpc({ now, reserved = true }: { now: number; reserved?:
     if (command === 'subscription_coverage') return { both: 4, onlyA: 2, onlyB: 1, neither: 2, unknown: 1,
       checks: ['both','both','both','both','a','a','b','neither','neither','unknown'].map((s, i) => [when - (10 - i) * 300000, s]) };
     if (command === 'change_workbench') {
-      const a = args.action as { kind: string; reserve: number | null; enabled: boolean; window: { role: string } };
-      if (a.kind === 'start') blocks.unshift({ id: id(50 + blocks.length), start: Date.now(), end: null });
-      if (a.kind === 'end' && blocks[0]) blocks[0].end = Date.now();
+      const a = args.action as { kind: string; id?: string; reserve: number | null; enabled: boolean; window: { role: string } };
+      const own = blocks.get(profileId) ?? [];
+      if (a.kind === 'start') blocks.set(profileId, [{ id: id(50 + started++), start: Date.now(), end: null }, ...own]);
+      if (a.kind === 'end') { const open = own.find(block => block.id === a.id) ?? own.find(block => block.end === null); if (open) open.end = Date.now(); }
       if (a.kind === 'watch' || a.kind === 'cancel_watch') watch = a.kind === 'watch';
       if (a.kind === 'reserve') reserves[a.window.role === 'primary' ? 0 : 1] = a.reserve;
       if (a.kind === 'ghost') ghost = a.enabled;
@@ -52,6 +57,6 @@ export function workbenchIpc({ now, reserved = true }: { now: number; reserved?:
         prediction: i ? { kind: 'lasts', windows: 3 } : work ? { kind: 'pace', at: when + 92 * 60000, windows: 3 }
           : { kind: 'range', low: when + 20 * 60000, high: when + 35 * 60000, windows: 12 } };
     });
-    return { profileId, bindingId: id(1), runId: id(2), windows, blocks: work ? blocks.map(block => ({ ...block })) : [], events: [], visitedAt: null, ghost, renewal: false, weather, truncated: false };
+    return { profileId, bindingId: id(1), runId: id(2), windows, blocks: (blocks.get(profileId) ?? []).map(block => ({ ...block })), events: [], visitedAt: null, ghost, renewal: false, weather, truncated: false };
   };
 }

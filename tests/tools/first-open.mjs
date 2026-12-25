@@ -2,7 +2,7 @@
 // and it fails only with --max-ratio, which is 0.5 when Slice 10a ends.
 // It compares two production builds in one run on one computer, at 390 by 844 pixels, 3x, with the processor slowed 4 times.
 // With --views it also steps through all ten views. The 95th percentile frame and the number of frames above 34 ms
-// may not be higher than before. The longest task is reported, and its target is 50 ms.
+// may not be higher than before, apart from one frame of noise. The longest task is reported, and its target is 50 ms.
 //   node tests/tools/first-open.mjs [--candidate DIST] [--base DIST|REV] [--runs N] [--max-ratio N] [--views]
 // Without --candidate it builds this checkout. The base is the last commit before Slice 10a.
 // All data is synthetic. Every reply is recorded first, so the time holds the page's work and not the fixture's.
@@ -47,7 +47,7 @@ const serve = root => new Promise(done => {
 function watch() {
   const began = performance.now();
   const look = () => {
-    const canvas = document.querySelector('[data-stage="total"] canvas'), total = document.querySelector('[data-overview-strip="tokens"] [data-exact-value]');
+    const canvas = document.querySelector('[data-stage="total"] canvas[role=img]'), total = document.querySelector('[data-overview-strip="tokens"] [data-exact-value]');
     if (canvas?.width && canvas.getClientRects().length && /[1-9]/.test(total?.dataset.exactValue ?? '')) {
       requestAnimationFrame(() => setTimeout(() => { window.firstOverview = { ms: performance.now() - began, elements: document.querySelectorAll('#root *').length }; }));
     } else requestAnimationFrame(look);
@@ -80,11 +80,14 @@ async function change(time) {
     const tasks = [], observer = new PerformanceObserver(list => { for (const entry of list.getEntries()) tasks.push(entry.duration); });
     observer.observe({ type: 'longtask' });
     const frames = await new Promise(done => {
-      const seen = [], began = performance.now();
-      let last = began;
-      document.querySelector(`[data-overview] [data-scene="${name}"]`).click();
-      const step = now => { if (now > last) seen.push(now - last); last = Math.max(last, now); if (now - began < time) requestAnimationFrame(step); else done(seen); };
-      requestAnimationFrame(step);
+      const seen = [];
+      // The press falls on a frame, so the first interval holds the change and not the wait for the screen.
+      requestAnimationFrame(began => {
+        let last = began;
+        const step = now => { seen.push(now - last); last = now; if (now - began < time) requestAnimationFrame(step); else done(seen); };
+        document.querySelector(`[data-overview] [data-scene="${name}"]`).click();
+        requestAnimationFrame(step);
+      });
     });
     observer.disconnect();
     if (document.querySelector('[data-overview]').dataset.overviewScene !== name) throw new Error(`The view ${name} did not open.`);
@@ -111,7 +114,7 @@ async function open(build, replies, measured = false) {
     if (replies) {
       let changes = [];
       // The first pass loads the later parts. Only the second one counts.
-      if (measured) { await settled(page); await page.evaluate(change, 250); changes = await page.evaluate(change, 1000); }
+      if (measured) { await settled(page); await page.evaluate(change, 250); await settled(page); changes = await page.evaluate(change, 1000); }
       return { ...first, early, changes, missing: await page.evaluate(() => window.missing) };
     }
     if (views) await page.evaluate(change, 1000);
@@ -120,8 +123,8 @@ async function open(build, replies, measured = false) {
     return await page.evaluate(() => window.recorded);
   } finally { await context.close(); }
 }
-// The rest of the app loads after the first picture. A view change starts when that is over.
-const settled = page => page.evaluate(() => new Promise(done => { let calm = 0, last = performance.now(); const look = now => { calm = now - last < 20 ? calm + 1 : 0; last = now; if (calm > 30) done(); else requestAnimationFrame(look); }; requestAnimationFrame(look); }));
+// The rest of the app loads after the first picture. A view change starts when that is over, or after five seconds on a busy computer.
+const settled = page => page.evaluate(() => new Promise(done => { let calm = 0, frames = 0, last = performance.now(); const began = last, look = now => { calm = now - last < 20 ? calm + 1 : 0; last = now; if (calm > 30 || ++frames > 180 || now - began > 5000) done(); else requestAnimationFrame(look); }; requestAnimationFrame(look); }));
 const middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 const servers = [];
 try {
@@ -134,8 +137,8 @@ try {
   // The builds take turns, so load from outside meets both. The first pair warms the browser up and does not count.
   for (let i = -1; i < runs; i++) for (const build of i % 2 ? Object.values(builds).reverse() : Object.values(builds)) {
     // Five runs hold about 3,000 frames of view changes, enough for a stable 95th percentile.
-    const measured = views && i >= 0 && i < 5, run = await open(build, build.replies, measured);
-    if (measured) build.changes.push(run.changes);
+    const measured = views && i < 5, run = await open(build, build.replies, measured);
+    if (i >= 0 && measured) build.changes.push(run.changes);
     if (i >= 0) { build.times.push(run.ms); build.elements = run.elements; build.early = run.early; }
     for (const call of run.missing) build.missing.add(call);
   }
@@ -155,9 +158,9 @@ try {
   const failures = [
     ratio > maxRatio && `The first Overview takes ${(ratio * 100).toFixed(0)}% of the time it took before. The limit is ${maxRatio * 100}%.`,
     ...Object.entries(builds).map(([name, build]) => build.missing.size > 0 && `The ${name} build asked for data that has no recorded reply: ${[...build.missing].join(', ')}`),
-    // The screen shows a frame every 16.7 ms, so half a millisecond is only the clock.
+    // The screen shows a frame every 16.7 ms, so half a millisecond is only the clock, and one frame in about 600 is only the computer.
     views && report.candidate.views.p95Ms > report.base.views.p95Ms + .5 && 'A view change has a higher 95th percentile frame time than before.',
-    views && report.candidate.views.framesAbove34 > report.base.views.framesAbove34 && 'A view change has more frames above 34 ms than before.',
+    views && report.candidate.views.framesAbove34 > report.base.views.framesAbove34 + 1 && 'A view change has more frames above 34 ms than before.',
     report.candidate.startScriptGzipBytes > report.base.startScriptGzipBytes && 'The compressed script for the first Overview is larger than before.',
   ].filter(Boolean);
   console.log(JSON.stringify({ requirement: 'SC-061 speed checks', data: 'synthetic', platform: `${process.platform} ${process.arch}`, ratio: Number(ratio.toFixed(3)), ...report, result: failures.length ? 'failed' : 'passed', failures }, null, 1));

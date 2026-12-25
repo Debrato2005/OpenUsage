@@ -18,7 +18,7 @@ export const outside = (page: Page, root = 'body') => page.evaluate(root => {
     while (scroller && !(scroller.scrollWidth > scroller.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(scroller).overflowX))) scroller = scroller.parentElement;
     if (!scroller && box.width && (box.left < -1 || box.right > innerWidth + 1)) wrong.push(`outside: ${node.textContent!.trim().slice(0, 40)}`);
     // A long name on the board may end in an ellipsis. The table beside the board holds it in full.
-    if (node.matches('[data-stage] *') && getComputedStyle(node).textOverflow === 'ellipsis') continue;
+    if (node.matches('[data-stage-label], [data-stage-label] *') && getComputedStyle(node).textOverflow === 'ellipsis') continue;
     if (node.matches('button') && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible') wrong.push(`cut: ${node.textContent!.trim().slice(0, 40)}`);
   }
   return wrong;

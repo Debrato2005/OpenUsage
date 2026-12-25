@@ -242,7 +242,7 @@ export class NativeDriver {
     const visible = 'const seen=node=>!!node?.getClientRects().length;';
     const key = `${visible}const node=[...document.querySelectorAll("[data-overview] :is(summary,button)")].find(node=>seen(node)&&node.textContent.trim()==="Dates");`;
     await waitFor(async () => this.execute(`${key}node?.click();return !!node;`), 'Dates control');
-    const form = `${visible}const form=[...document.querySelectorAll(":is(dialog,form,[role=dialog])[aria-label=Dates]")].find(seen);`;
+    const form = `${visible}const form=[...document.querySelectorAll("dialog,form,[role=dialog]")].find(node=>seen(node)&&(node.getAttribute("aria-label")||(node.getAttribute("aria-labelledby")??"").split(" ").map(id=>document.getElementById(id)?.textContent??"").join(" ")).trim()==="Dates");`;
     await waitFor(async () => this.execute(`${form}return form?.querySelectorAll("input[type=date]").length===2;`), 'Dates');
     for (const [index, value] of [from, to].entries()) await this.execute(`${form}const input=form.querySelectorAll("input[type=date]")[arguments[0]];` +
       'Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,arguments[1]);input.dispatchEvent(new Event("input",{bubbles:true}));return true;', [index, value]);

@@ -112,6 +112,7 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 - `Picture` gets `bed`, a list of places `{x, y, s, rot}` for the dark keys (`rot` only on a ring). Each lit key lies on one. The dark keys have their own canvas in `[data-stage]`, painted again only when the view or the size changes.
 - Parts, Days and Map say "One key, 20M tokens" in the caption. Each part is rounded to whole keys, and a part with tokens keeps at least one. The table for screen readers has one row for each part with its exact tokens, so the rows add up to the exact total.
 - Total is different. Its keys write the short total, such as 6.9B, and the caption gives the exact one. Race compares two periods, so its rows do not add up to one total.
+- `data-stage-squares` counts the lit keys (`targets`), not the dark places. The tests count places from `bed`: 365 on Calendar and 400 on Now with four limits. Two groupings of Parts can differ by one key for each part, because each part is rounded.
 - No key lies on another key on the Prototype 4 pictures. The app's own Timeline, Tokens and Duration place sessions freely and can overlap. A long name on the board may end in an ellipsis, because the table holds it in full.
 
 **Pictures of each view**, in this order:
@@ -126,15 +127,18 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 | Year | Calendar, Records |
 | Left | Now, Forecast, History, Compare, Weather, Plans |
 
-- Pictures that only the app has (Waffle, Sunburst, Bars, the other Records, Timeline, Tokens, Duration, Average, Months) come after them. The planner can sit under Forecast. No picture is lost.
-- The group "Color by" offers Tools and Models on Days and Clock, and Tools and Tokens on Week and Year.
+- Pictures that only the app has (Tools on Map, Waffle, Sunburst, Bars, the other Records, Timeline, Tokens, Duration, Average, Months) come after them. The planner can sit under Forecast. No picture is lost.
+- The group "Color by" offers Tools and Models on Days, and Tools and Tokens on Clock, Week and Year. The saved hours name no model, so Clock cannot show Models as Prototype 4 does.
 - Blocks has "Start block", "End block" and "Running". One day has "Day before" and "Day after". Agents says "Activity is off" until the person turns activity on.
-- History has the group "Time" with Day and Week, and says "No reading" for a hole. Weather says "Weather is off" with "Turn on", and "Not enough reports yet" for a plan without a result. Plans has "Add plan".
+- History has the group "Time" with Day and Week, and says "No reading" for a hole. Weather says "Weather is off" with "Turn on", and "Not enough reports yet" for a plan without a result. Plans has "Add plan", and writes the price and the renewal short, as "$20" and "Jan 1".
+- Subscription Coverage (Compare plan, Hide and the checks) moves from History to Plans on the Overview.
+- Review opens on the week, Monday to Sunday, that holds the last shown day. Prototype 4 opens the week before.
+- Map keeps Columns by Weekday, Week and Month. Week goes away on 1 year, where its columns would be too narrow.
 
 **Racks, year and replay.**
 
 - The regions Models, Projects and Left and the eight numbers show on every view. Each limit in Left is a button with a dial, named like "Work, Five-hour, 62% left, resets in 2h 10m", which opens the details.
-- The year strip has the sliders "First day" and "Last day". An arrow moves one day, and Page Up and Page Down move seven. The value read aloud is the date. A press on the strip centres the shown days there and keeps their number. Escape brings the chosen period back. A range chosen on Left or Table opens Days.
+- The year strip has the sliders "First day" and "Last day". An arrow moves one day, and Page Up and Page Down move seven. The value read aloud is the date. A press on the strip centres the shown days there and keeps their number. Escape brings the chosen period back. A range chosen on Left opens Days. Table stays, and its rows cover the new range.
 - The group "Records" has "Busiest day", "Longest streak" and "Busiest seven days", and each selects its days.
 - "Replay" becomes "Stop replay". Escape, P, the key itself and another page stop it. On Left it plays the saved readings of History.
 - "Dates" opens a dialog with "First day", "Last day" and "Apply".
@@ -143,7 +147,7 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 
 **States.**
 
-- An Offline account keeps its reading in the numbers with the mark "Stale", stays in "Least left now" and shows "Offline" in the Left rack. Its details give the last accepted time. It never says "Disconnected" or "Sign in". An account that must sign in again keeps its reading but does not lead.
+- An Offline account keeps its reading in the numbers with the mark "Stale", stays in "Least left now" and shows "Offline" in the Left rack. Its details give the last accepted time. It never says "Disconnected" or "Sign in". The filter "Sign-in needed" of Compare stays and counts nobody. An account that must sign in again keeps its reading but does not lead.
 - The error bar sits between the view controls and the board, with "Details". A first run keeps the dark board and a list "Tools" with "Not found". Loading shows the dark board in the place where the first picture then appears.
 - A limit without a reserve never says "0%", and a model without a token count has the rank "Not available" (audit of 25 December).
 - The desktop Overview fits one screen at 1280 by 800. Table heads stay in view while the rows scroll.
