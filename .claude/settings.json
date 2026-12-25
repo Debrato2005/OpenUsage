@@ -4,7 +4,6 @@
     "CLAUDE_CODE_DISABLE_ARTIFACT": "1"
   },
   "disableClaudeAiConnectors": true,
-  "disableBundledSkills": true,
   "permissions": {
     "deny": [
       "Artifact"
@@ -24,6 +23,23 @@
   },
   "skillOverrides": {
     "hallmark": "off",
+    "code-review": "off",
+    "claude-api": "off",
+    "artifact-capabilities": "off",
+    "update-config": "off",
+    "schedule": "off",
+    "claude-approvals": "off",
+    "run": "off",
+    "loop": "off",
+    "plugin-authoring": "off",
+    "keybindings-help": "off",
+    "artifact-diagramming": "off",
+    "eval-builder": "off",
+    "artifact-design": "off",
+    "fewer-permission-prompts": "off",
+    "simplify": "off",
+    "security-review": "off",
+    "init": "off",
     "anthropic-skills:android-widget-builder": "off",
     "anthropic-skills:built-in-browser": "off",
     "anthropic-skills:chrome-browser": "off",
