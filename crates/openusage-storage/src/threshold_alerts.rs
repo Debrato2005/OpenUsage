@@ -17,6 +17,11 @@ pub struct ThresholdAlertPreferences {
     pub enabled: bool,
     pub profile_overrides: Vec<ResetAlertOverride>,
 }
+impl ThresholdAlertPreferences {
+    pub fn is_enabled_for(&self, profile_id: &str) -> bool {
+        enabled(self, profile_id)
+    }
+}
 pub(crate) fn validate_now(value: &str) -> Result<(), ActivityError> {
     require(
         crate::activity::activity_utc_timestamp(value) && value.parse::<jiff::Timestamp>().is_ok(),

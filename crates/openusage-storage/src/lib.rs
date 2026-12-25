@@ -111,8 +111,11 @@ pub use projects::{
     SavedProjectSession, SavedProjects, valid_project_alias,
 };
 mod readings_export;
-pub use readings_export::{ExportError, ReadingsExport};
+pub use readings_export::{ExportError, READINGS_COLUMNS, ReadingsExport};
+mod local_usage_export;
+pub use local_usage_export::{LOCAL_USAGE_COLUMNS, LocalUsageExport, LocalUsageExportFilter};
 mod application_export;
+pub mod mcp_grants;
 pub use application_export::{ApplicationExportError, ApplicationExportSummary};
 mod restore_apply;
 pub use restore_apply::{

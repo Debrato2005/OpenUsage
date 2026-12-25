@@ -87,7 +87,8 @@ const fn with_evidence_columns<const N: usize>(base: &[&'static str]) -> [&'stat
     }
     columns
 }
-const COLUMNS: &[&str] = &with_evidence_columns::<32>(BASE_COLUMNS);
+pub const READINGS_COLUMNS: &[&str] = &with_evidence_columns::<32>(BASE_COLUMNS);
+const COLUMNS: &[&str] = READINGS_COLUMNS;
 const HISTORY_COLUMNS: &[&str] = &with_evidence_columns::<34>(HISTORY_BASE_COLUMNS);
 
 fn evidence_context(
@@ -229,7 +230,13 @@ fn context(
                     base[column] = Some(row.get::<_,String>(index)?);
                 }
                 base[14] = row.get(5)?;
-                if identifiers { base[3] = Some(row.get::<_,String>(8)?); }
+                if identifiers {
+                    let email: String = row.get(8)?;
+                    // Provisional CLI/hook bindings store an internal sentinel that must never leak.
+                    if !email.ends_with("@local.invalid") {
+                        base[3] = Some(email);
+                    }
+                }
                 Ok(())
             },
         ).map_err(read_error)?;
@@ -539,6 +546,45 @@ impl Storage {
                 let mut entry = metric("activity_daily", "tokens", Some(value), "tokens");
                 entry.date = Some(&date);
                 emit(&mut rows, &base, entry)?;
+            }
+            let mut balance_statement = tx
+                .prepare(
+                    "SELECT p.provider, e.entry_key, e.kind, e.unit, e.amount, e.observed_at_utc \
+                     FROM profile_balance_entries e \
+                     JOIN profile_balances b ON b.profile_id = e.profile_id \
+                     JOIN profiles p ON p.id = e.profile_id \
+                     WHERE e.profile_id = ?1 \
+                     ORDER BY e.entry_key \
+                     LIMIT 50001",
+                )
+                .map_err(read_error)?;
+            let mut balances = balance_statement.query([id]).map_err(read_error)?;
+            while let Some(balance) = balances.next().map_err(read_error)? {
+                let provider: String = balance.get(0).map_err(read_error)?;
+                let entry_key: String = balance.get(1).map_err(read_error)?;
+                let kind: String = balance.get(2).map_err(read_error)?;
+                let unit: String = balance.get(3).map_err(read_error)?;
+                let amount: String = balance.get(4).map_err(read_error)?;
+                let observed_at: String = balance.get(5).map_err(read_error)?;
+                let mut base = context(
+                    &tx,
+                    id,
+                    &alias,
+                    label,
+                    None,
+                    EvidenceMethod::Quota,
+                    include_identifiers,
+                )?;
+                base[9] = Some(observed_at);
+                base[10] = Some(format!("{provider}/balance"));
+                base[11] = Some("provider_balance".into());
+                base[13] = Some("account_balance".into());
+                base[14] = Some(entry_key);
+                emit(
+                    &mut rows,
+                    &base,
+                    metric("balance", &kind, Some(amount), &unit),
+                )?;
             }
         }
         tx.commit().map_err(read_error)?;

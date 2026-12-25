@@ -77,6 +77,29 @@ Invalid options exit with code `2` (`usage`). Missing quotas stay `Not available
 
 **Start at login** in the same settings starts OpenUsage in the tray when you sign in. It is off by default.
 
+## Local export and conditional read-only stdio MCP
+
+`openusage export` writes saved readings and/or local usage totals through a read-only database snapshot without starting provider reads, scanning logs, or modifying the database or WAL. Project names, paths, session IDs, secrets, and internal `@local.invalid` sentinels are never exported.
+
+```sh
+openusage export --format json --scope readings --output ~/Downloads/OpenUsage/readings.json --preview --json
+openusage export --format csv --scope local --since 2026-12-01 --until 2026-12-31 --output ~/Downloads/OpenUsage/local.csv --yes
+openusage export --format json --scope all --output ~/Downloads/OpenUsage/all.json --yes
+```
+
+Key flags:
+
+- `--format <csv|json>`: output format (`--scope all` supports `json` only).
+- `--scope <readings|local|all>`: export saved readings (default), the 14-column local usage projection, or combined JSON.
+- `--output <PATH>`: destination file path (required unless `--preview`). Files are written atomically with mode `0600` and symlinks are always refused.
+- `--preview`: inspect selection, fields, destination, and redactions without writing a file.
+- `--yes`: confirm writing the unencrypted export file (omitting it exits `3`, `consent_required`).
+- `--overwrite`: replace an existing regular file (without it, an existing target exits `19`, `file_exists`).
+- `--include-identifiers`: opt into profile IDs, labels, and non-sentinel emails for `readings` exports. CSV refuses cells starting with spreadsheet formula prefixes (exit `20`, `export_unsafe_text`); JSON preserves the original text.
+- `--profile <UUID>`, `--provider <PROVIDER>`, `--since <YYYY-MM-DD>`, `--until <YYYY-MM-DD>`, `--json`.
+
+`openusage mcp` runs a conditional, read-only stdio MCP server (`get_usage_status` and `get_account_status`) over standard input and output with zero network listeners. It is disabled by default, rejects all CLI flags, and reads desktop-only grants from `<workspace>/mcp-grants.v1.json` (mode `0600`) on every call with zero caching. Revoking grants, narrowing fields, restoring a backup, or locking/deleting the workspace takes effect immediately without restarting the client. Budget thresholds are advisory warnings only (`advisoryOnly: true`) and never block or switch accounts.
+
 ## Upgrade
 
 1. In the app, make a backup: **Settings → Backups and exports → Create a backup**.

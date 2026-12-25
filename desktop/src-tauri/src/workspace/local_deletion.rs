@@ -20,13 +20,14 @@ const MANAGED_DIRS: [&str; 7] = [
     "restore-checkpoints",
 ];
 #[cfg(unix)]
-const MANAGED_FILES: [&str; 6] = [
+const MANAGED_FILES: [&str; 7] = [
     DATABASE_FILE,
     "openusage.db-wal",
     "openusage.db-shm",
     KEY_FILE,
     crate::local_logs::SCANNER_FILES[0],
     crate::local_logs::SCANNER_FILES[1],
+    openusage_storage::mcp_grants::MCP_GRANTS_FILE,
 ];
 
 pub(super) fn pending(directory: &Path) -> bool {

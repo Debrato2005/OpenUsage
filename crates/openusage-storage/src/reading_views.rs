@@ -24,6 +24,13 @@ impl ReadingAudit {
             AuditState::LegacyGap => None,
         }
     }
+
+    pub fn source_level(self) -> Option<&'static str> {
+        match self.state {
+            AuditState::Complete { source_level, .. } => Some(source_level),
+            AuditState::LegacyGap => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
