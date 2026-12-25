@@ -433,7 +433,7 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> Result<bool, CommandEr
 }
 
 #[cfg(unix)]
-fn stop_and_reap(
+pub(super) fn stop_and_reap(
     mut child: Child,
     stdin: Option<ChildStdin>,
     graceful: bool,
@@ -484,7 +484,7 @@ fn stop_and_reap(
 }
 
 #[cfg(not(unix))]
-fn stop_and_reap(
+pub(super) fn stop_and_reap(
     mut child: Child,
     stdin: Option<ChildStdin>,
     graceful: bool,
@@ -762,7 +762,7 @@ impl ProviderCoordinator {
     }
 }
 
-fn configure_process_group(cmd: &mut Command) {
+pub(super) fn configure_process_group(cmd: &mut Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -921,7 +921,7 @@ pub(crate) fn sign_in_command(provider: ProfileProvider, home: &Path) -> String 
     }
 }
 
-fn is_executable_file(path: &Path) -> bool {
+pub(super) fn is_executable_file(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
@@ -954,6 +954,9 @@ pub fn find_cli(name: &str) -> Option<PathBuf> {
     }
     if let Some(path_env) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_env) {
+            if !dir.is_absolute() {
+                continue;
+            }
             let candidate = dir.join(name);
             if is_executable_file(&candidate) {
                 return Some(candidate);
@@ -998,6 +1001,9 @@ fn find_terminal() -> Option<(PathBuf, &'static [&'static str])> {
     let path_env = std::env::var_os("PATH")?;
     for (bin, prefix) in candidates {
         for dir in std::env::split_paths(&path_env) {
+            if !dir.is_absolute() {
+                continue;
+            }
             let candidate = dir.join(bin);
             if is_executable_file(&candidate) {
                 return Some((candidate, prefix));

@@ -9,7 +9,6 @@ import { MAX_SYNC_BODY, Refused, batchRows, body, changedOne, day, device, exact
 export const TITLE = 'Self-reported';
 export const TOOLS = ['claude', 'codex', 'opencode', 'amp', 'droid', 'codebuff', 'hermes', 'pi', 'goose', 'kilo', 'copilot', 'gemini', 'antigravity', 'kimi', 'qwen', 'openclaw', 'grok', 'zcode'];
 const MAX_ROWS = 1000;
-const MAX_BATCH_STATEMENTS = 50;
 const PUBLIC_CACHE = 'public, max-age=60, s-maxage=300';
 const MAX_COUNT = 1_000_000_000_000;
 const MAX_DEVICES = 5;
@@ -18,6 +17,9 @@ const LEAVES_PER_HOUR = 3;
 const SYNCS_PER_HOUR = 30;
 /** A user day above this total is flagged and left out of the ranks until a maintainer reviews it. */
 export const DAY_CEILING = 2_000_000_000;
+/** A user day above this estimated value ($10,000 in micros) is flagged before ranking (SEC-01). */
+export const DAY_VALUE_CEILING = 10_000_000_000;
+const SYNC_JSON_CHUNK_ROWS = 100;
 const RANK_LIMIT = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MODEL = /^[a-z0-9.:-]{1,64}$/;
@@ -71,6 +73,12 @@ async function authLimit(request, env, prefix = '') {
   if (!(await env.JOIN_LIMITER.limit({ key: `${prefix}${ip}` })).success) refuse(429, 'rate_limited');
 }
 
+async function readLimit(request, env, prefix = 'read:') {
+  if (!env.READ_LIMITER) return;
+  const ip = request.headers.get('cf-connecting-ip') ?? '';
+  if (!(await env.READ_LIMITER.limit({ key: `${prefix}${ip}` })).success) refuse(429, 'rate_limited');
+}
+
 const validGitHubToken = token => typeof token === 'string' && token.length >= 20 && token.length <= 255;
 
 async function githubAccount(token, deps) {
@@ -117,53 +125,84 @@ async function sync(request, env, now) {
   if (await limited(env.DB, `sync-github:${githubId}`, SYNCS_PER_HOUR, now)) refuse(429, 'rate_limited');
   const input = await body(request, MAX_SYNC_BODY);
   if (!exactKeys(input, ['deviceId', 'rows']) || input.deviceId !== deviceId || !validRows(input.rows, now)) refuse(400, 'invalid_request');
-  // Keep every D1 batch within the 50-statement free-plan limit; guard each chunk with the token check.
-  const authCheck = () => env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2').bind(hash, deviceId);
-  const mutations = input.rows.map(row => env.DB.prepare(
-    `INSERT INTO days (user_id, device_id, date, tool, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, estimated_value_micros)
-     SELECT d.user_id, d.device_id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
-     FROM devices d WHERE d.token_hash = ?1 AND d.device_id = ?2
-     ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
-       cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens, total_tokens = excluded.total_tokens,
-       estimated_value_micros = excluded.estimated_value_micros
-     WHERE input_tokens IS NOT excluded.input_tokens
-        OR output_tokens IS NOT excluded.output_tokens
-        OR cache_read_tokens IS NOT excluded.cache_read_tokens
-        OR cache_write_tokens IS NOT excluded.cache_write_tokens
-        OR total_tokens IS NOT excluded.total_tokens
-        OR estimated_value_micros IS NOT excluded.estimated_value_micros`,
-  ).bind(hash, deviceId, row.date, row.tool, row.model, row.inputTokens ?? null, row.outputTokens ?? null, row.cacheReadTokens ?? null, row.cacheWriteTokens ?? null, row.totalTokens, row.estimatedValueMicros));
-  const dates = [...new Set(input.rows.map(row => row.date))];
-  for (const date of dates) {
-    mutations.push(env.DB.prepare(
-      `INSERT INTO flags (user_id, date) SELECT d.user_id, ?2 FROM devices d WHERE d.token_hash = ?1
-       AND (SELECT coalesce(sum(total_tokens), 0) FROM days WHERE user_id = d.user_id AND date = ?2) > ?3
-       ON CONFLICT (user_id, date) DO NOTHING`,
-    ).bind(hash, date, DAY_CEILING));
+  // Execute the whole sync in one atomic D1 batch within the 50-statement free-plan limit (SEC-05).
+  const statements = [
+    env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2').bind(hash, deviceId),
+  ];
+  for (let offset = 0; offset < input.rows.length; offset += SYNC_JSON_CHUNK_ROWS) {
+    const packed = JSON.stringify(input.rows.slice(offset, offset + SYNC_JSON_CHUNK_ROWS).map(row => [
+      row.date,
+      row.tool,
+      row.model,
+      row.inputTokens ?? null,
+      row.outputTokens ?? null,
+      row.cacheReadTokens ?? null,
+      row.cacheWriteTokens ?? null,
+      row.totalTokens,
+      row.estimatedValueMicros,
+    ]));
+    // Advance cache version before mutating rows only when this chunk actually changes data;
+    // any trigger failure rolls back the whole atomic D1 batch, and identical replays write 0 rows.
+    statements.push(env.DB.prepare(
+      `UPDATE board_meta SET version = version + 1
+       WHERE id = 1 AND EXISTS (
+         SELECT 1 FROM devices d JOIN json_each(?3) j
+         WHERE d.token_hash = ?1 AND d.device_id = ?2
+           AND NOT EXISTS (
+             SELECT 1 FROM days x
+             WHERE x.user_id = d.user_id AND x.device_id = d.device_id
+               AND x.date = json_extract(j.value, '$[0]')
+               AND x.tool = json_extract(j.value, '$[1]')
+               AND x.model = json_extract(j.value, '$[2]')
+               AND x.input_tokens IS json_extract(j.value, '$[3]')
+               AND x.output_tokens IS json_extract(j.value, '$[4]')
+               AND x.cache_read_tokens IS json_extract(j.value, '$[5]')
+               AND x.cache_write_tokens IS json_extract(j.value, '$[6]')
+               AND x.total_tokens = json_extract(j.value, '$[7]')
+               AND x.estimated_value_micros IS json_extract(j.value, '$[8]')
+           )
+       )`,
+    ).bind(hash, deviceId, packed));
+    statements.push(env.DB.prepare(
+      `INSERT INTO days (user_id, device_id, date, tool, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, estimated_value_micros)
+       SELECT d.user_id, d.device_id,
+         json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'),
+         json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), json_extract(j.value, '$[5]'),
+         json_extract(j.value, '$[6]'), json_extract(j.value, '$[7]'), json_extract(j.value, '$[8]')
+       FROM devices d JOIN json_each(?3) j WHERE d.token_hash = ?1 AND d.device_id = ?2
+       ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
+         cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens, total_tokens = excluded.total_tokens,
+         estimated_value_micros = excluded.estimated_value_micros
+       WHERE input_tokens IS NOT excluded.input_tokens
+          OR output_tokens IS NOT excluded.output_tokens
+          OR cache_read_tokens IS NOT excluded.cache_read_tokens
+          OR cache_write_tokens IS NOT excluded.cache_write_tokens
+          OR total_tokens IS NOT excluded.total_tokens
+          OR estimated_value_micros IS NOT excluded.estimated_value_micros`,
+    ).bind(hash, deviceId, packed));
   }
-  const dataMutationCount = mutations.length;
-  // Record service time only in the final batch once auth and all prior chunks succeed; never use client dates.
+  const dates = [...new Set(input.rows.map(row => row.date))];
+  if (dates.length > 0) {
+    statements.push(env.DB.prepare(
+      `INSERT INTO flags (user_id, date)
+       SELECT d.user_id, j.value FROM devices d JOIN json_each(?3) j
+       WHERE d.token_hash = ?1 AND d.device_id = ?2
+         AND (
+           (SELECT coalesce(sum(total_tokens), 0) FROM days WHERE user_id = d.user_id AND date = j.value) > ?4
+           OR (SELECT coalesce(sum(estimated_value_micros), 0) FROM days WHERE user_id = d.user_id AND date = j.value) > ?5
+         )
+       ON CONFLICT (user_id, date) DO NOTHING`,
+    ).bind(hash, deviceId, JSON.stringify(dates), DAY_CEILING, DAY_VALUE_CEILING));
+  }
+  // Record service time only in the same atomic transaction; never use client dates.
   const uploadedAt = now.toISOString();
-  mutations.push(env.DB.prepare(
+  statements.push(env.DB.prepare(
     `UPDATE users SET last_upload_at = ?3
      WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2)
        AND (last_upload_at IS NULL OR last_upload_at < ?3)`,
   ).bind(hash, deviceId, uploadedAt));
-  const chunkSize = MAX_BATCH_STATEMENTS - 1;
-  let dataChanged = false;
-  for (let offset = 0; offset < mutations.length; offset += chunkSize) {
-    const slice = mutations.slice(offset, offset + chunkSize);
-    const statements = [authCheck(), ...slice];
-    const results = await env.DB.batch(statements);
-    if (batchRows(results, statements.length).length !== 1) refuse(401, 'not_joined');
-    const dataEnd = Math.min(slice.length, Math.max(0, dataMutationCount - offset));
-    for (let i = 0; i < dataEnd; i++) {
-      if ((results[i + 1]?.meta?.changes ?? 0) > 0) dataChanged = true;
-    }
-  }
-  if (dataChanged) {
-    await env.DB.prepare('UPDATE board_meta SET version = version + 1 WHERE id = 1').run();
-  }
+  const results = await env.DB.batch(statements);
+  if (batchRows(results, statements.length).length !== 1) refuse(401, 'not_joined');
   return json(200, { accepted: input.rows.length });
 }
 
@@ -449,14 +488,49 @@ async function weatherVote(request, env, now) {
   return json(200, { accepted: votes.length, blockStart: new Date(block * BLOCK_MS).toISOString() });
 }
 
-/** The current block if it is publishable, else the one before it. Never a count below the minimums. */
-async function weatherRead(env, searchParams, now) {
+async function cachedWeather(request, env, searchParams, now, ctx) {
   const keys = [...searchParams.keys()];
   if (keys.length !== 3 || new Set(keys).size !== 3) refuse(400, 'invalid_request');
   const query = { provider: searchParams.get('provider'), plan: searchParams.get('plan'), minutes: Number(searchParams.get('minutes')) };
   if (!/^\d{1,5}$/.test(searchParams.get('minutes') ?? '')) refuse(400, 'invalid_request');
   const group = weatherGroup(query);
   if (!group) refuse(400, 'invalid_request');
+  const cache = globalThis.caches?.default;
+  if (!cache) return await weatherRead(env, query, group, now);
+  const meta = await env.DB.prepare('SELECT version FROM board_meta WHERE id = 1').first();
+  const version = meta?.version ?? 1;
+  const current = weatherBlock(now);
+  const cacheKey = new Request(
+    new URL(`/__cache/v1/weather?v=${version}&b=${current}&provider=${encodeURIComponent(query.provider)}&plan=${encodeURIComponent(query.plan)}&minutes=${query.minutes}`, request.url),
+  );
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    return new Response(await cached.arrayBuffer(), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-store',
+      },
+    });
+  }
+  const response = await weatherRead(env, query, group, now);
+  const cacheable = new Response(await response.clone().arrayBuffer(), {
+    status: 200,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'public, max-age=60',
+    },
+  });
+  const stored = cache.put(cacheKey, cacheable);
+  if (ctx?.waitUntil) ctx.waitUntil(stored);
+  else await stored;
+  return response;
+}
+
+/** The current block if it is publishable, else the one before it. Never a count below the minimums. */
+async function weatherRead(env, query, group, now) {
   const current = weatherBlock(now);
   const { results } = await env.DB.prepare(
     `SELECT block, count(*) AS participants, sum(unusual) AS unusual FROM weather_votes v
@@ -532,6 +606,31 @@ async function cachedLeaderboard(request, env, period, metric, now, ctx) {
   const response = json(200, { title: TITLE, period, metric, entries, field }, PUBLIC_CACHE);
   const stored = cache.put(cacheKey, response.clone());
   if (ctx?.waitUntil) ctx.waitUntil(stored);
+  else await stored;
+  return response;
+}
+
+async function cachedStandingsPage(request, env, period, metric, now, ctx) {
+  const cache = globalThis.caches?.default;
+  if (!cache) {
+    const { entries } = await standings(env.DB, period, metric, now);
+    return standingsPage(TITLE, entries, period, metric);
+  }
+  const meta = await env.DB.prepare('SELECT version FROM board_meta WHERE id = 1').first();
+  const version = meta?.version ?? 1;
+  const cacheKey = new Request(
+    new URL(`/__cache/standings?v=${version}&day=${day(now)}&period=${period}&metric=${metric}`, request.url),
+  );
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const headers = new Headers(cached.headers);
+    return new Response(await cached.arrayBuffer(), { status: 200, headers });
+  }
+  const { entries } = await standings(env.DB, period, metric, now);
+  const response = standingsPage(TITLE, entries, period, metric);
+  const stored = cache.put(cacheKey, response.clone());
+  if (ctx?.waitUntil) ctx.waitUntil(stored);
+  else await stored;
   return response;
 }
 
@@ -551,7 +650,10 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
       if (response) return response;
     }
     if (route === 'POST /v1/weather') return await weatherVote(request, env, now);
-    if (route === 'GET /v1/weather') return await weatherRead(env, searchParams, now);
+    if (route === 'GET /v1/weather') {
+      await readLimit(request, env, 'weather:');
+      return await cachedWeather(request, env, searchParams, now, ctx);
+    }
     if (route === 'GET /leaderboard.css' || route === 'GET /u/profile.css') {
       const css = pathname === '/leaderboard.css' ? STANDINGS_CSS : PROFILE_CSS;
       return new Response(css, {
@@ -563,13 +665,16 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
       });
     }
     const profile = /^\/u\/([^/]+)$/.exec(pathname)?.[1];
-    if (request.method === 'GET' && profile && LOGIN.test(profile)) return await readProfile(env, profile, now);
+    if (request.method === 'GET' && profile && LOGIN.test(profile)) {
+      await readLimit(request, env, 'profile:');
+      return await readProfile(env, profile, now);
+    }
     if (route === 'GET /v1/leaderboard' || route === 'GET /v1/me/rank' || route === 'GET /' || route === 'GET /leaderboard') {
+      if (route !== 'GET /v1/me/rank') await readLimit(request, env, 'board:');
       const { period, metric } = rankSelectors(searchParams);
       if (route === 'GET /v1/me/rank') return await ownRank(request, env, period, metric, now);
       if (route === 'GET /v1/leaderboard') return await cachedLeaderboard(request, env, period, metric, now, ctx);
-      const { entries } = await standings(env.DB, period, metric, now);
-      return standingsPage(TITLE, entries, period, metric);
+      return await cachedStandingsPage(request, env, period, metric, now, ctx);
     }
     return json(404, { error: 'not_found' });
   } catch (error) {

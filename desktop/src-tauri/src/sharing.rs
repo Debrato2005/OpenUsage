@@ -102,37 +102,20 @@ fn sync_origin(service: &WorkspaceService) -> String {
     service.6.origin().map(trim_origin).unwrap_or_default()
 }
 
+fn rank_leave_pending(service: &WorkspaceService) -> bool {
+    service
+        .0
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|ws| ws.rank_leave_pending()))
+        .unwrap_or(true)
+}
+
 fn build_overview(service: &WorkspaceService) -> Result<SharingOverviewView, CommandError> {
     let b_origin = board_origin();
     let s_origin = sync_origin(service);
 
-    let (rank_enabled, profile_enabled, leagues_enabled, login) =
-        match ClientContext::from_current_build() {
-            Ok(ctx) if ctx.client().service_origin().is_none() => {
-                (Some(false), Some(false), Some(false), None)
-            }
-            Ok(ctx) => match ctx.open_session() {
-                Ok(session) => match session.enrollment() {
-                    Ok(enrollment) => {
-                        let login = enrollment.login().to_owned();
-                        match ctx.client().listing_status(enrollment.token()) {
-                            Ok((listed, profile_public)) => {
-                                (Some(listed), Some(profile_public), Some(true), Some(login))
-                            }
-                            Err(_) => (None, None, Some(true), Some(login)),
-                        }
-                    }
-                    Err(openusage_board::SessionError::NotJoined) => {
-                        (Some(false), Some(false), Some(false), None)
-                    }
-                    Err(_) => (None, None, None, None),
-                },
-                Err(_) => (None, None, None, None),
-            },
-            Err(_) => (None, None, None, None),
-        };
-
-    let (rank_last, weather_last, sync_enabled, sync_last, weather_enabled) = {
+    let (rank_last, weather_last, sync_enabled, sync_last, weather_enabled, leave_pending) = {
         let guard = service
             .0
             .lock()
@@ -155,8 +138,39 @@ fn build_overview(service: &WorkspaceService) -> Result<SharingOverviewView, Com
             sync_enabled,
             sync_last,
             weather_enabled,
+            ws.rank_leave_pending(),
         )
     };
+
+    let (rank_enabled, profile_enabled, leagues_enabled, login) =
+        match ClientContext::from_current_build() {
+            Ok(ctx) if ctx.client().service_origin().is_none() => {
+                (Some(false), Some(false), Some(false), None)
+            }
+            Ok(ctx) => match ctx.open_session() {
+                Ok(session) => match session.enrollment() {
+                    Ok(enrollment) => {
+                        let login = enrollment.login().to_owned();
+                        if leave_pending {
+                            (None, None, None, Some(login))
+                        } else {
+                            match ctx.client().listing_status(enrollment.token()) {
+                                Ok((listed, profile_public)) => {
+                                    (Some(listed), Some(profile_public), Some(true), Some(login))
+                                }
+                                Err(_) => (None, None, Some(true), Some(login)),
+                            }
+                        }
+                    }
+                    Err(openusage_board::SessionError::NotJoined) => {
+                        (Some(false), Some(false), Some(false), None)
+                    }
+                    Err(_) => (None, None, None, None),
+                },
+                Err(_) => (None, None, None, None),
+            },
+            Err(_) => (None, None, None, None),
+        };
 
     let profile_dest = match (&login, b_origin.is_empty()) {
         (Some(login), false) => format!("{b_origin}/u/{login}"),
@@ -233,10 +247,11 @@ pub fn stop_all_sharing(
     weather::invalidate();
 
     // 2. Leave Rank (also cascades Leagues, Public Profile, and Weather votes on the server).
-    if let Ok(ctx) = ClientContext::from_current_build() {
-        match ctx.open_session() {
-            Ok(mut session) => {
-                if let Ok(enrollment) = session.enrollment() {
+    match ClientContext::from_current_build() {
+        Ok(ctx) if ctx.client().service_origin().is_none() => {}
+        Ok(ctx) => match ctx.open_session() {
+            Ok(mut session) => match session.enrollment() {
+                Ok(enrollment) => {
                     let remote = ctx.client().leave(enrollment.token());
                     match remote {
                         Ok(()) | Err(openusage_board::Error::NotJoined) => {
@@ -246,19 +261,40 @@ pub fn stop_all_sharing(
                             if let Ok(mut guard) = service.0.lock()
                                 && let Some(ws) = guard.as_mut()
                             {
+                                let _ = ws.clear_rank_leave_pending();
                                 ws.clear_sharing_receipt("rank");
+                            } else {
+                                all_ok = false;
                             }
                             service.5.mark_not_joined();
                         }
                         Err(_) => {
+                            if let Ok(mut guard) = service.0.lock()
+                                && let Some(ws) = guard.as_mut()
+                            {
+                                let _ = ws.mark_rank_leave_pending();
+                            }
                             all_ok = false;
                         }
                     }
                 }
-            }
+                Err(openusage_board::SessionError::NotJoined) => {
+                    if let Ok(mut guard) = service.0.lock()
+                        && let Some(ws) = guard.as_mut()
+                    {
+                        let _ = ws.clear_rank_leave_pending();
+                    }
+                }
+                Err(_) => {
+                    all_ok = false;
+                }
+            },
             Err(_) => {
                 all_ok = false;
             }
+        },
+        Err(_) => {
+            all_ok = false;
         }
     }
 
@@ -336,6 +372,9 @@ pub fn load_public_profile(
     service: &WorkspaceService,
 ) -> Result<PublicProfileView, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    if rank_leave_pending(service) {
+        return Err(Issue::Unavailable);
+    }
     let ctx = ClientContext::from_current_build().map_err(|_| Issue::Unconfigured)?;
     let Some(origin) = ctx.client().service_origin().map(trim_origin) else {
         return Ok(PublicProfileView {
@@ -378,6 +417,9 @@ pub fn set_public_profile(
     service: &WorkspaceService,
 ) -> Result<PublicProfileView, Issue> {
     let args: ProfileToggleArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    if rank_leave_pending(service) {
+        return Err(Issue::Unavailable);
+    }
     let ctx = ClientContext::from_current_build().map_err(|_| Issue::Unconfigured)?;
     let origin = ctx
         .client()

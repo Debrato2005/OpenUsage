@@ -59,6 +59,8 @@ pub(crate) use tray_summary::{PaceReading, TrayLimit, TraySummary, TrayTool, Win
 
 const DATABASE_FILE: &str = "openusage.db";
 const TIME_ZONE_CHOICE_FILE: &str = "time-zone-choice.v1";
+const RANK_LEAVE_PENDING_FILE: &str = ".rank-leave-pending.v1";
+const PRIVATE_SYNC_STOP_PENDING_FILE: &str = ".private-sync-stop-pending.v1";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -546,6 +548,50 @@ impl Workspace {
 
     pub(crate) fn private_sync_storage_mut(&mut self) -> Option<&mut Storage> {
         self.storage.as_mut()
+    }
+
+    pub(crate) fn mark_rank_leave_pending(&mut self) -> Result<(), CommandError> {
+        self.connections.rank_leave_pending = true;
+        crate::private_file::write(&self.directory, RANK_LEAVE_PENDING_FILE, 128, &true)
+    }
+
+    pub(crate) fn clear_rank_leave_pending(&mut self) -> Result<(), CommandError> {
+        self.connections.rank_leave_pending = false;
+        match fs::remove_file(self.directory.join(RANK_LEAVE_PENDING_FILE)) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(CommandError::StorageUnavailable),
+        }
+    }
+
+    pub(crate) fn rank_leave_pending(&self) -> bool {
+        self.connections.rank_leave_pending
+            || !matches!(
+                fs::symlink_metadata(self.directory.join(RANK_LEAVE_PENDING_FILE)),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound
+            )
+    }
+
+    pub(crate) fn mark_private_sync_stop_pending(&mut self) -> Result<(), CommandError> {
+        self.connections.private_sync_stop_pending = true;
+        crate::private_file::write(&self.directory, PRIVATE_SYNC_STOP_PENDING_FILE, 128, &true)
+    }
+
+    pub(crate) fn clear_private_sync_stop_pending(&mut self) -> Result<(), CommandError> {
+        self.connections.private_sync_stop_pending = false;
+        match fs::remove_file(self.directory.join(PRIVATE_SYNC_STOP_PENDING_FILE)) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(CommandError::StorageUnavailable),
+        }
+    }
+
+    pub(crate) fn private_sync_stop_pending(&self) -> bool {
+        self.connections.private_sync_stop_pending
+            || !matches!(
+                fs::symlink_metadata(self.directory.join(PRIVATE_SYNC_STOP_PENDING_FILE)),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound
+            )
     }
 
     pub(crate) fn is_open(&self) -> bool {

@@ -200,6 +200,8 @@ struct Control {
     retry_at_ms: Option<u64>,
     /// Live open-socket count reported by services supporting `open-browsers`, or `None` for legacy peers.
     open_browsers: Option<u32>,
+    /// True after Stop all sharing failed to revoke remotely; blocks all outbound polls until resolved.
+    stop_pending: bool,
 }
 
 impl Control {
@@ -295,10 +297,10 @@ fn clock_now_ms(workspace: &SharedWorkspace) -> u64 {
         .max(1)
 }
 
-fn driven_by_clock(workspace: &SharedWorkspace) -> bool {
+fn ready_for_background(workspace: &SharedWorkspace) -> bool {
     workspace
         .lock()
-        .is_ok_and(|guard| guard.as_ref().is_some_and(Workspace::driven_by_clock))
+        .is_ok_and(|guard| guard.as_ref().is_some_and(|ws| !ws.driven_by_clock()))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -322,6 +324,22 @@ fn credential(workspace: &SharedWorkspace) -> Result<(DesktopCredential, u64, bo
         DesktopCredential::restore(state.origin(), id, Zeroizing::new(state.token().to_owned()))
             .map_err(|_| Issue::InvalidData)?;
     Ok((credential, epoch, state.enabled))
+}
+
+fn stop_pending(workspace: &SharedWorkspace) -> bool {
+    workspace
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(Workspace::private_sync_stop_pending))
+        .unwrap_or(true)
+}
+
+fn rank_leave_pending(workspace: &SharedWorkspace) -> bool {
+    workspace
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(Workspace::rank_leave_pending))
+        .unwrap_or(true)
 }
 
 fn with_storage<T>(
@@ -453,10 +471,10 @@ impl Worker {
             let mut next_refresh_poll = Instant::now();
             loop {
                 *lock(&owned.next_upload) = next_upload;
-                let clock_driven = driven_by_clock(&workspace);
+                let background_ready = ready_for_background(&workspace);
                 let (link, forced) = {
                     let control = lock(&owned.control);
-                    let wait = if clock_driven {
+                    let wait = if !background_ready {
                         Duration::from_millis(50)
                     } else {
                         let due = next_upload.min(next_refresh_poll);
@@ -467,14 +485,14 @@ impl Worker {
                         .wait_timeout_while(control, wait, |state| {
                             !state.stopping
                                 && !state.link_requested
-                                && (clock_driven || !state.sync_requested)
+                                && (!background_ready || !state.sync_requested)
                         })
                         .unwrap_or_else(|p| p.into_inner());
                     if control.stopping {
                         break;
                     }
                     let link = std::mem::take(&mut control.link_requested);
-                    let forced = if clock_driven {
+                    let forced = if !background_ready {
                         false
                     } else {
                         std::mem::take(&mut control.sync_requested)
@@ -496,13 +514,13 @@ impl Worker {
                     control.challenge = None;
                     control.cancel = false;
                     control.issue = result.err();
-                    if control.issue.is_none() && !driven_by_clock(&workspace) {
+                    if control.issue.is_none() && ready_for_background(&workspace) {
                         next_upload = Instant::now();
                     }
                     owned.signal.notify_all();
                     continue;
                 }
-                if driven_by_clock(&workspace) {
+                if !ready_for_background(&workspace) {
                     continue;
                 }
                 let now = Instant::now();
@@ -752,7 +770,13 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
         let _ = client.revoke_desktop(&enrollment.credential, enrollment.credential.device_id());
         return Err(issue);
     }
+    if let Ok(mut guard) = workspace.lock()
+        && let Some(ws) = guard.as_mut()
+    {
+        let _ = ws.clear_private_sync_stop_pending();
+    }
     let mut control = lock(&shared.control);
+    control.stop_pending = false;
     control.browsers = Some(Vec::new());
     control.open_browsers = Some(0);
     control.last_content_digest = None;
@@ -812,6 +836,9 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
         None => return UPLOAD_INTERVAL,
     };
     let _network = lock(&shared.network);
+    if lock(&shared.control).stop_pending || stop_pending(workspace) {
+        return UPLOAD_INTERVAL;
+    }
     let (credential, epoch, enabled) = match credential(workspace) {
         Ok(found) => found,
         Err(_) => return UPLOAD_INTERVAL,
@@ -859,19 +886,20 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
     .unwrap_or(false);
     // On idle ticks with no open browsers, reuse the last accepted league standings instead of
     // hitting Board HTTP or the keyring, while still checking whether local usage changed.
-    let (leagues, fetched_leagues) = if share_leagues && !has_pending {
-        if idle_no_browsers
-            && !forced
-            && !past_keepalive
-            && let Some(cached) = cached_leagues
-        {
-            (cached, false)
+    let (leagues, fetched_leagues) =
+        if share_leagues && !has_pending && !rank_leave_pending(workspace) {
+            if idle_no_browsers
+                && !forced
+                && !past_keepalive
+                && let Some(cached) = cached_leagues
+            {
+                (cached, false)
+            } else {
+                (fetch_snapshot_leagues(), true)
+            }
         } else {
-            (fetch_snapshot_leagues(), true)
-        }
-    } else {
-        (None, false)
-    };
+            (None, false)
+        };
     let built = with_storage(workspace, |storage| {
         let zone = storage.time_zone().unwrap_or_else(|_| "UTC".into());
         let today = now
@@ -1024,6 +1052,9 @@ fn poll_refresh(
         return false;
     };
     let _network = lock(&shared.network);
+    if lock(&shared.control).stop_pending || stop_pending(workspace) {
+        return false;
+    }
     let Ok((credential, epoch, enabled)) = credential(workspace) else {
         return false;
     };
@@ -1120,8 +1151,14 @@ pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
                     .forget_private_sync(credential.device_id())
                     .map_err(local_issue)
             })?;
+            if let Ok(mut guard) = workspace.lock()
+                && let Some(ws) = guard.as_mut()
+            {
+                let _ = ws.clear_private_sync_stop_pending();
+            }
             drop(_network);
             let mut control = lock(&worker.shared.control);
+            control.stop_pending = false;
             control.browsers = None;
             control.open_browsers = None;
             control.issue = None;
@@ -1142,12 +1179,20 @@ pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
                     .set_private_sync_enabled(credential.device_id(), false)
                     .map_err(local_issue)
             });
+            let marked = if let Ok(mut guard) = workspace.lock()
+                && let Some(ws) = guard.as_mut()
+            {
+                ws.mark_private_sync_stop_pending()
+            } else {
+                Err(crate::workspace::CommandError::StorageUnavailable)
+            };
             drop(_network);
-            let issue = match saved {
-                Ok(()) => remote_issue(error),
-                Err(_) => Issue::SaveFailed,
+            let issue = match (saved, marked) {
+                (Ok(()), Ok(())) => remote_issue(error),
+                _ => Issue::SaveFailed,
             };
             let mut control = lock(&worker.shared.control);
+            control.stop_pending = true;
             control.last_leagues = None;
             control.issue = Some(issue);
             control.retry_at_ms = None;

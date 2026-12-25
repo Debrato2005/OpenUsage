@@ -227,6 +227,8 @@ pub(super) struct Connections {
     device: Option<(String, provider::multi::CliLoginLease)>,
     pub(super) device_flows: BTreeMap<String, DeviceFlowState>,
     next_device_flow_generation: u64,
+    pub(super) rank_leave_pending: bool,
+    pub(super) private_sync_stop_pending: bool,
     pub(super) sent: Vec<String>,
 }
 
@@ -767,6 +769,12 @@ impl Workspace {
                     entry.due = None;
                 }
             }
+            Err(CommandError::ProviderUnavailable) => {
+                if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id) {
+                    state.in_flight = false;
+                    state.next_poll = now + state.interval;
+                }
+            }
             Ok(provider::adapters::DevicePoll::Failed) | Err(_) => {
                 self.connections.device_flows.remove(&flow.profile_id);
                 self.revoke_monitoring_profile(&flow.profile_id, MonitoringIssue::SignInRequired);
@@ -1139,6 +1147,26 @@ impl Workspace {
                 })
             }
             O::Transient => {
+                let sign_in_confirmed = self
+                    .monitoring
+                    .entries
+                    .get(id)
+                    .is_some_and(|e| e.issue == Some(MonitoringIssue::SignInRequired));
+                let was_auth_required = !sign_in_confirmed
+                    && self
+                        .storage
+                        .as_ref()
+                        .and_then(|s| s.list_profiles().ok())
+                        .is_some_and(|profiles| {
+                            profiles.iter().any(|p| {
+                                p.id == id
+                                    && p.connection_state
+                                        == ProfileConnectionState::AuthenticationRequired
+                            })
+                        });
+                if was_auth_required {
+                    self.commit_cli_connection_state(id, home_ref, ProfileConnectionState::Error)?;
+                }
                 self.monitoring.entries.entry(id.into()).or_default().group =
                     provider.as_str().into();
                 Ok(multi_provider::ProviderRefreshResult {

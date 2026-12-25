@@ -234,15 +234,23 @@ impl Storage {
     /// Atomically consume one eligible event before any external OS side effect.
     /// An interrupted attempt stays uncertain and is never automatically retried.
     pub fn claim_reset_notification(&mut self, now_utc: &str) -> Result<Option<ResetNotification>> {
-        self.claim_quota_notification(now_utc, false)
+        self.claim_quota_notification(now_utc, false, None)
     }
     pub fn claim_usage_notification(&mut self, now_utc: &str) -> Result<Option<ResetNotification>> {
-        self.claim_quota_notification(now_utc, true)
+        self.claim_quota_notification(now_utc, true, None)
+    }
+    pub(crate) fn claim_usage_notification_since(
+        &mut self,
+        now_utc: &str,
+        not_before: Option<&str>,
+    ) -> Result<Option<ResetNotification>> {
+        self.claim_quota_notification(now_utc, true, not_before)
     }
     fn claim_quota_notification(
         &mut self,
         now_utc: &str,
         include_thresholds: bool,
+        not_before: Option<&str>,
     ) -> Result<Option<ResetNotification>> {
         let now = timestamp(now_utc)?;
         let tx = self
@@ -321,6 +329,10 @@ impl Storage {
                 || now.as_millisecond() - recorded.as_millisecond() > 86_400_000;
             if obsolete {
                 tx.execute("UPDATE reset_notification_outbox SET state='suppressed' WHERE event_id=?1 AND state='queued'",[&candidate.id]).map_err(write)?;
+                continue;
+            }
+            // Never replay an alert from a snooze window whose suppression has not yet committed.
+            if not_before.is_some_and(|until| candidate.evidence.as_str() < until) {
                 continue;
             }
             // Wall-clock rollback cannot manufacture eligibility. Wait for a fresh reading.

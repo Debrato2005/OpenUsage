@@ -34,4 +34,4 @@ export class PrivateWorkspace extends DurableObject {
   }
 }
 
-export default { fetch: (request, env) => handle(request, env) };
+export default { fetch: (request, env, ctx) => handle(request, env, undefined, undefined, ctx) };

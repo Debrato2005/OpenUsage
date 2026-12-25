@@ -18,6 +18,7 @@ PlasmoidItem {
     property string problem: i18n("Loading…")
     property double now: Date.now()
     property bool openFailed: false
+    property bool globalPresentationMode: false
     property int page: 0
     property double used: 0
 
@@ -43,7 +44,7 @@ PlasmoidItem {
 
     function accountName(limit) {
         const isPrivate = /[@\/\\]/.test(limit.label) || /^\s*(?:sk-|Bearer )/.test(limit.label);
-        return settings.presentationMode && isPrivate ? i18n("Account %1", limit.profile.slice(0, 8)) : limit.label;
+        return (settings.presentationMode || root.globalPresentationMode) && isPrivate ? i18n("Account %1", limit.profile.slice(0, 8)) : limit.label;
     }
     function windowName(minutes) {
         if (minutes === null) return "";
@@ -107,16 +108,20 @@ PlasmoidItem {
     }
     function take(code, output) {
         now = Date.now();
-        let next = [], text = "";
+        let next = [], text = "", globalPresentation = false;
         try {
             const reply = JSON.parse(output);
             if (reply.error) text = reply.error.message;
             else if (reply.schemaVersion !== 2) text = i18n("This widget and the openusage command have different versions.");
-            else next = rowsOf(reply);
+            else {
+                globalPresentation = reply.presentationMode === true;
+                next = rowsOf(reply);
+            }
         } catch (error) {
             next = [];
             text = code === 127 ? i18n("The openusage command was not found.") : i18n("The saved readings could not be read.");
         }
+        globalPresentationMode = globalPresentation;
         limits = next;
         problem = text || (next.length ? "" : i18n("No accounts yet"));
     }
