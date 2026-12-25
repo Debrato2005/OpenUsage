@@ -233,7 +233,7 @@ function Race({ slices, series, name, text }: { slices: Slice[]; series: Series[
     <p className="model-race-date" aria-live="off">{slices[now] && name(slices[now])}</p>
     <div className="model-race-field" style={{ height: runners.length * 40 }}>{runners.map(r => <div key={r.s.key} className="model-race-row viz-dimmable" data-race-row={r.s.key} data-tint={r.s.tool ? localLogToolTints[r.s.tool] : undefined} data-step={step(r.s.step)} data-other={r.s.tool ? undefined : ''}
       data-dim={relates(focus, r.s.key, r.s.tool) ? undefined : ''} onMouseEnter={() => setFocus(r.s.key)} onMouseLeave={() => setFocus(null)} style={{ transform: `translateY(${ranked.indexOf(r) * 40}px)` }}>
-      <span><bdi>{r.s.name}</bdi>{r.s.tool && <span className="sr-only"> {localLogToolNames[r.s.tool]}</span>}</span><i style={{ width: `${max > 0n ? Number((r.sum ?? 0n) * 10_000n / max) / 100 : 0}%` }} /><b>{text(r.sum)}</b></div>)}</div>
+      <span><bdi>{r.s.name}</bdi>{r.s.tool && <span className="sr-only"> {localLogToolNames[r.s.tool]}</span>}</span><i style={{ width: `${max > 0n ? Number((r.sum ?? 0n) * 10_000n / max) / 100 : 0}%` }} /><b data-none={r.sum === null ? '' : undefined}>{text(r.sum)}</b></div>)}</div>
     <div className="model-race-controls"><Button variant="outline" onClick={() => { if (!playing && now >= last) setFrame(0); setPlaying(!playing); }} data-race-play>{playing ? 'Pause' : 'Replay'}</Button>
       <input type="range" min={0} max={Math.max(0, last)} value={now} aria-label="Replay position" aria-valuetext={slices[now] ? name(slices[now]) : ''} onChange={event => { setPlaying(false); setFrame(Number(event.target.value)); }} /></div>
   </div>;
