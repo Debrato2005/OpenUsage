@@ -58,7 +58,7 @@
   "build": {
     "workingDirectory": ".tools/upstream/ccusage-8995f3b7-codex-snapshot",
     "command": [
-      "/home/debrato/Projects/OpenUsage/.tools/rust/install/bin/cargo",
+      "/home/synthetic/Projects/OpenUsage/.tools/rust/install/bin/cargo",
       "build",
       "--release",
       "--manifest-path",
