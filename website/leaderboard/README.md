@@ -77,7 +77,7 @@ Every read and write checks the device token, membership, bans and blocks in one
 
 The profile uses the authenticated device's account. Joining and syncing leave it private. A device can change the setting without uploading any rows. A device token must still be valid when SQLite writes the setting.
 
-The public page shows tokens and estimated value by UTC date and tool across devices. It includes today and the previous 399 dates. A missing estimate stays unavailable. The page excludes flagged dates and hidden accounts. If more than one stored account matches the login, the response is `404`.
+The public page shows the totals, a board of the last 30 days up to the latest upload, and tokens and estimated value by UTC date and tool across devices. A day without usage is a gap on the board. It includes today and the previous 399 dates. A missing estimate stays unavailable. The page excludes flagged dates and hidden accounts. If more than one stored account matches the login, the response is `404`.
 
 New and existing accounts start with profiles off. Opting out removes the page without deleting leaderboard totals. The page uses no cache, scripts, or external assets. Its stylesheet is at `/u/profile.css`.
 

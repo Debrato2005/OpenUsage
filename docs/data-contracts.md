@@ -393,11 +393,11 @@ Fingerprint v1 uses 16 radial levels, scaled to the largest saved day. Each leve
 
 ## Private sync snapshot
 
-**Release gap under [§17](SRS.md#17-data-contracts-and-numeric-rules).** The following v1 record documents current behavior. A shorter fallback period cannot satisfy OU-SCALE-002. The desktop writer, Worker and browser reader must agree on a versioned multipart contract before AT-138 can pass. Keep v1 for a complete bounded snapshot. Exercise interrupted uploads, out-of-order delivery, identical retries, conflicting indexes, mixed epochs, supersession and revocation. No partial receipt may clear the pending revision or replace the previous complete view. The wire format and service limits still need implementation and qualification.
+A snapshot that fits one packet uses envelope format 1. A larger one uses [format 2](#multipart-snapshot), so the desktop never shortens the history to fit (OU-SCALE-002). The writer, the Worker and the browser reader support both formats. Local tests cover them on Linux. The hosted service is not qualified.
 
 The native writer projects selected saved quota, activity, subscription terms, and local usage into UTF-8 JSON. It accepts a capture time, display zone, and nonzero revision. The JSON contains a separate observation time for each reading that has one. It preserves pinned log zones, the selected date range, unplaced periods, and retained coverage. Grouped and legacy scopes stay separate. Exact counts, estimates, durations, prices in minor units, and revisions use decimal strings. Unknown values stay `null`. Percentages, schema numbers, and currency scales use bounded JSON numbers. [Projection](../crates/openusage-storage/src/private_sync/projection.rs)
 
-The native caller supplies random sync IDs and explicitly selected aliases. The projection checks account ownership against local IDs without including those IDs in the snapshot. It omits local labels, folders, session records, project names, and evidence identifiers. Quota limits use ordinals within a snapshot. Provider free text and user-entered subscription labels stay local. A model with a path or address separator has a null label. The calling workflow must check consent for every source in a grouped scan and read the approved inputs together before projection. The desktop builder (`Storage::queue_private_sync_snapshot`) sends every active account and every tool with granted log consent. It derives each account and legacy source ID from SHA-256 over the snapshot key and the local ID, so IDs stay stable within one key epoch. It sends the last 365 local days and falls back to 90, then 30, when the packet would exceed its cap.
+The native caller supplies random sync IDs and explicitly selected aliases. The projection checks account ownership against local IDs without including those IDs in the snapshot. It omits local labels, folders, session records, project names, and evidence identifiers. Quota limits use ordinals within a snapshot. Provider free text and user-entered subscription labels stay local. A model with a path or address separator has a null label. The calling workflow must check consent for every source in a grouped scan and read the approved inputs together before projection. The desktop builder (`Storage::queue_private_sync_snapshot`) sends every active account and every tool with granted log consent. It derives each account and legacy source ID from SHA-256 over the snapshot key and the local ID, so IDs stay stable within one key epoch. It sends the last 365 local days.
 
 The binary envelope uses these fields in order. Integers use unsigned big-endian bytes.
 
@@ -414,7 +414,24 @@ The binary envelope uses these fields in order. Integers use unsigned big-endian
 
 The desktop encrypts with its 256-bit key for the current epoch. The additional authenticated data is the first 22 header bytes followed by the 16 network-order bytes of the desktop UUID. The next 12 bytes are the random nonce. Give the ciphertext and tag together to Web Crypto. [Rust envelope](../crates/openusage-storage/src/private_sync.rs) · [Shared test vector](../website/private-sync/test/fixtures/snapshot-v1.json)
 
-Before encryption, the writer places the gzip member length in four bytes, appends the member, and pads with zeros to a multiple of 4 KiB. The packet cap is 1 MiB. The writer caps decoded JSON at 4 MiB. The browser must verify the tag before it reads the length or decompresses. It must enforce the same decoded size cap. The queue must reuse the sealed bytes on retry. [Snapshot store](../website/private-sync/README.md) · [Architecture clarification](srs-clarifications.md#sc-034-private-sync-architecture)
+Before encryption, the writer places the gzip member length in four bytes, appends the member, and pads with zeros to a multiple of 4 KiB. The packet cap is 1 MiB. The writer caps decoded JSON at 16 MiB. The browser must verify the tag before it reads the length or decompresses. It must enforce the same decoded size cap. The queue must reuse the sealed bytes on retry. [Snapshot store](../website/private-sync/README.md) · [Architecture clarification](srs-clarifications.md#sc-034-private-sync-architecture)
+
+#### Multipart snapshot
+
+The writer seals 2 to 16 parts when the padded body does not fit one packet. The body has the same layout as in format 1, split at multiples of 4 KiB. Each part is at most 1 MiB and has its own nonce and tag. Its header holds these fields before the nonce:
+
+| Field | Bytes |
+|---|---:|
+| ASCII `OUSN` | 4 |
+| Envelope format `2` | 1 |
+| Desktop key epoch | 8 |
+| Snapshot revision | 8 |
+| JSON schema version `1` | 1 |
+| Part index, from zero | 2 |
+| Part count | 2 |
+| Random snapshot ID, not zero | 32 |
+
+The additional authenticated data is the 58 header bytes followed by the 16 bytes of the desktop UUID. The Worker stages parts in any order and commits the revision only when it has all of them. The browser reads the manifest, then every part of that revision. It opens a snapshot only if the epoch, revision, index, count and snapshot ID of every part match the manifest and every tag is valid. Otherwise it keeps the previous complete view. [Browser reader](../apps/web/src/snapshot.ts)
 
 ### Desktop private sync state
 

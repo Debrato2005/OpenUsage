@@ -1,46 +1,32 @@
-import { Art } from './art';
-import { Periods } from './periods';
-import { useState } from 'react';
-import { localLogToolNames } from '../../../desktop/src/local-tools';
-import { compactCount } from '../../../desktop/src/usage-format';
+import { useMemo, useState } from 'react';
+import { localLogToolNames, localLogToolTints, orderedTools, type LocalLogTool } from '../../../desktop/src/local-tools';
+import { KeyBoard, spelled } from '../../../desktop/src/machine/board';
+import { Frame, Leds } from '../../../desktop/src/machine/parts';
+import { calendar, shiftDay, type Bucket } from '../../../desktop/src/stage/calendar';
+import { compactCount, monthDay } from '../../../desktop/src/usage-format';
 import { money, whole } from '../../../desktop/src/rank/field';
-import { pixels } from '../../../desktop/src/stage/glyphs';
-import type { QuotaWindow, Snapshot } from './snapshot';
-
-function dateTime(value: string | null, zone: string) {
-  return value === null ? 'Unavailable' : new Intl.DateTimeFormat('en', {
-    timeZone: zone, dateStyle: 'medium', timeStyle: 'short',
-  }).format(new Date(value));
-}
-
-function PixelNumber({ value }: { value: string }) {
-  const { out, columns } = pixels(value);
-  return <svg className="pixel-number" viewBox={`0 0 ${columns} 7`} aria-hidden="true" shapeRendering="crispEdges">
-    {out.filter(pixel => pixel.on).map(({ x, y }) => <rect key={`${x}.${y}`} x={x} y={y} width=".82" height=".82" />)}
-  </svg>;
-}
-
-type Group = NonNullable<Snapshot['usage']>['grouped'][number];
-
-function DayChart({ rows }: { rows: Group['dated'] }) {
-  const height = 20;
-  const values = rows.map(row => BigInt(row.tokens));
-  const max = values.reduce((highest, value) => value > highest ? value : highest, 0n);
-  return <svg className="day-chart" aria-hidden="true" viewBox={`0 0 ${rows.length * 2} ${height}`} preserveAspectRatio="none">
-    {values.map((value, index) => {
-      const count = max === 0n ? 0 : Number((value * BigInt(height) + max - 1n) / max);
-      return <path key={index} data-retained={rows[index]?.retained || undefined}
-        d={Array.from({ length: count }, (_, y) => `M${index * 2} ${height - y - 1}h1.6v.8h-1.6z`).join('')} />;
-    })}
-  </svg>;
-}
+import { percentText } from '../../../desktop/src/viz';
+import { Art } from './art';
+import { dayColumns, dayGrid } from './boards';
+import { Display, Lamps, Switch } from './parts';
+import { Periods } from './periods';
+import type { Snapshot } from './snapshot';
+import { dateTime } from './time';
 
 type Usage = NonNullable<Snapshot['usage']>;
-const sum = (values: (string | null)[]) => values.some(value => value === null) ? null
+type Group = Usage['grouped'][number];
+type Legacy = Usage['legacy'][number];
+type Tool = { key: string; name: string; grouped: Group | null; legacy: Legacy | null };
+type Period = 'today' | '7' | '30' | 'all';
+type View = 'total' | 'days' | 'Fingerprint' | 'Records' | 'Compare';
+
+const sum = (values: (string | null)[]) => values.length === 0 || values.some(value => value === null) ? null
   : values.reduce((total, value) => total + BigInt(value!), 0n).toString();
+const totals = (rows: { tokens: string; micros: string | null }[]) => rows.length
+  ? { tokens: sum(rows.map(row => row.tokens))!, micros: sum(rows.map(row => row.micros)) } : null;
 
 /** Every tool and source added together by day. Undated totals and values stay unknown when any part is unknown. */
-export function combined(usage: Usage, zone: string): Group {
+export function combined(usage: Pick<Usage, 'grouped' | 'legacy'>, zone: string): Omit<Group, 'tool'> {
   const days = new Map<string, { tokens: bigint; micros: bigint | null; retained: boolean; observed: string }>();
   const add = (date: string, tokens: string, micros: string | null, retained: boolean, observed: string) => {
     const day = days.get(date) ?? { tokens: 0n, micros: 0n, retained: false, observed };
@@ -55,147 +41,152 @@ export function combined(usage: Usage, zone: string): Group {
   const dated = [...days.entries()].sort(([a], [b]) => a < b ? -1 : 1)
     .map(([date, day]) => ({ date, retained: day.retained, observed: day.observed, tokens: day.tokens.toString(), micros: day.micros?.toString() ?? null }));
   const observed = [...usage.grouped, ...usage.legacy].map(row => row.observed).filter((v): v is string => v !== null).sort().at(-1) ?? null;
-  const unplaced = usage.grouped.filter(group => group.unplaced);
-  return {
-    tool: usage.grouped[0]?.tool ?? usage.legacy[0]!.tool, zone, observed, dated,
-    total: { tokens: sum(dated.map(day => day.tokens))!, micros: sum(dated.map(day => day.micros)) },
-    unplaced: unplaced.length ? { tokens: sum(unplaced.map(g => g.unplaced!.tokens))!, micros: sum(unplaced.map(g => g.unplaced!.micros)) } : null,
-  };
+  return { zone, observed, dated, total: totals(dated), unplaced: totals(usage.grouped.flatMap(group => group.unplaced ?? [])) };
 }
 
-export function Overview({ snapshot }: { snapshot: Snapshot }) {
-  const [hidden, setHidden] = useState<string[]>([]);
-  const [view, setView] = useState<'total' | 'days' | 'Compare' | 'Records' | 'Fingerprint'>('total');
-  const [cut, select] = useState<{ from: string; to: string } | null>(null);
+const dateIn = (zone: string, now: number) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+
+/** Keeps the days of one period. "Today" is the date in the zone of each source, not of this browser. */
+function during(tools: Tool[], period: Period, today: Map<string, string>): Tool[] {
+  if (period === 'all') return tools;
+  const keep = (zone: string) => {
+    const to = today.get(zone)!, from = shiftDay(to, period === 'today' ? 0 : 1 - Number(period));
+    return (row: { date: string }) => row.date >= from && row.date <= to;
+  };
+  return tools.map(tool => {
+    if (tool.legacy) return { ...tool, legacy: { ...tool.legacy, days: tool.legacy.days.filter(keep(tool.legacy.zone)) } };
+    const dated = tool.grouped!.dated.filter(keep(tool.grouped!.zone));
+    return { ...tool, grouped: { ...tool.grouped!, dated, total: totals(dated), unplaced: null } };
+  });
+}
+
+const buckets = ({ grouped, legacy }: Tool): Bucket[] => {
+  const { tool } = (grouped ?? legacy)!;
+  return (grouped?.dated ?? legacy!.days).map(row => ({ startDate: row.date, tool, totalTokens: row.tokens, retained: row.retained }));
+};
+const ink = (tool: LocalLogTool) => String(localLogToolTints[tool]);
+
+export function Overview({ snapshot, now }: { snapshot: Snapshot; now: number }) {
   const usage = snapshot.usage;
-  const tools = usage ? [
+  const tools = useMemo((): Tool[] => usage ? [
     ...usage.grouped.map(row => ({ key: row.tool, name: localLogToolNames[row.tool], grouped: row, legacy: null })),
     ...usage.legacy.map((row, index) => ({ key: row.id, name: `${localLogToolNames[row.tool]} · Source ${index + 1}`, grouped: null, legacy: row })),
-  ] : [];
+  ] : [], [usage]);
+  return usage && tools.length ? <Sources usage={usage} tools={tools} zone={snapshot.zone} now={now} />
+    : <><header className="page-head"><h1>Overview</h1></header><p className="panel-state">No synced usage sources</p></>;
+}
+
+/** `tools` is never empty. */
+function Sources({ usage, tools, zone, now }: { usage: Usage; tools: Tool[]; zone: string; now: number }) {
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [view, setView] = useState<View>('total');
+  const [period, setPeriod] = useState<Period>('all');
+  const [cut, select] = useState<{ from: string; to: string } | null>(null);
   // Every tool counts by default. A person can leave tools out; one left in shows that tool alone.
-  const picked = tools.filter(tool => !hidden.includes(tool.key));
-  const toggle = (key: string) => { select(null); setHidden(hidden.includes(key) ? hidden.filter(k => k !== key) : picked.length > 1 ? [...hidden, key] : hidden); };
-  const selected = !usage || !picked.length ? undefined : picked.length === 1 ? picked[0]
-    : { key: 'all', name: picked.length === tools.length ? 'All tools' : picked.map(tool => tool.name).join(' + '),
-      grouped: combined({ ...usage, grouped: picked.flatMap(t => t.grouped ? [t.grouped] : []), legacy: picked.flatMap(t => t.legacy ? [t.legacy] : []) }, snapshot.zone), legacy: null };
-  const group = selected?.grouped;
-  const saved = group ?? selected?.legacy;
-  const history = group?.dated ?? selected?.legacy?.days ?? [];
-  const filtered = cut ? history.filter(d => d.date >= cut.from && d.date <= cut.to) : history;
-  const buckets = saved ? history.map(d => ({ startDate: d.date, tool: saved.tool, totalTokens: d.tokens, retained: d.retained })) : [];
+  // A new revision can drop the last tool that was shown. The rest then show again.
+  const left = tools.filter(tool => !hidden.includes(tool.key)), picked = left.length ? left : tools;
+  const toggle = (key: string) => {
+    select(null);
+    if (!picked.some(tool => tool.key === key)) setHidden(hidden.filter(k => k !== key));
+    else if (picked.length > 1) setHidden([...(left.length ? hidden : []), key]);
+  };
+  const zones = [...new Set(picked.map(tool => (tool.grouped ?? tool.legacy)!.zone))];
+  const dates = zones.map(zone => dateIn(zone, now));
+  const own = `${picked.map(tool => tool.key).join()} ${dates.join()}`;
+  // Compare chooses its own days, so the period of the other views does not cut it.
+  const span: Period = view === 'Compare' ? 'all' : period;
+  const parts = useMemo(() => during(picked, span, new Map(zones.map((zone, index) => [zone, dates[index]!]))), [tools, own, span]);
+  const rows = useMemo(() => parts.flatMap(buckets), [parts]);
+  const sources = useMemo(() => parts.map(({ grouped, legacy }) => ({ tool: (grouped ?? legacy)!.tool, rows: grouped?.dated ?? legacy!.days })), [parts]);
+  const only = parts.length === 1 ? parts[0]! : null;
+  const group = useMemo(() => only?.grouped ?? combined({
+    grouped: parts.flatMap(tool => tool.grouped ?? []), legacy: parts.flatMap(tool => tool.legacy ?? []),
+  }, only?.legacy?.zone ?? zone), [parts, zone]);
+  const last = dates.reduce((a, b) => a > b ? a : b), first = dates.reduce((a, b) => a < b ? a : b);
+  const to = span === 'all' ? usage.to : last;
+  const from = span === 'all' ? usage.from : shiftDay(first, span === 'today' ? 0 : 1 - Number(span));
+  const days = useMemo(() => calendar(from > shiftDay(to, -365) ? from : shiftDay(to, -365), to, rows), [from, to, rows]);
+  const shares = useMemo(() => {
+    const byTool = new Map<LocalLogTool, bigint>();
+    for (const row of rows) byTool.set(row.tool, (byTool.get(row.tool) ?? 0n) + BigInt(row.totalTokens));
+    return orderedTools([...byTool.keys()]).map(tool => ({ tool, tokens: byTool.get(tool)! }));
+  }, [rows]);
+  const total = group.total === null ? null : BigInt(group.total.tokens);
+  const board = useMemo(() => {
+    if (view === 'days') {
+      const list = days.map(day => ({ parts: day.total === null ? null : orderedTools([...day.tools.keys()]).map(tool => ({ ink: ink(tool), amount: day.tools.get(tool)! })), faded: day.retained }));
+      return list.length > 62 ? dayGrid(list, days[0]!.date) : dayColumns(list);
+    }
+    const all = shares.reduce((all, row) => all + row.tokens, 0n);
+    const at = (share: number) => {
+      let left = BigInt(Math.floor(share * 10_000)) * all;
+      for (const { tool, tokens } of shares) { left -= tokens * 10_000n; if (left < 0n) return ink(tool); }
+      return shares.length ? ink(shares.at(-1)!.tool) : 'other';
+    };
+    return (w: number, h: number) => spelled(total === null ? '--' : compactCount(total), at, w, h, total === null ? .4 : 1);
+  }, [view, days, shares, total]);
+
+  const name = only?.name ?? (picked.length === tools.length ? 'All tools' : picked.map(tool => tool.name).join(' + '));
+  const history = only?.legacy?.days ?? group.dated;
+  const listed = cut ? history.filter(row => row.date >= cut.from && row.date <= cut.to) : history;
+  const active = new Set(history.filter(row => row.tokens !== '0').map(row => row.date)).size;
+  const range = from === to ? monthDay(to) : `${monthDay(from)} to ${monthDay(to)}`;
+  const legend = <Lamps tools={shares.map(row => row.tool)} />;
+  const empty = !rows.length;
   return <>
-    <header className="view-bar">
+    <header className="page-head">
       <h1>Overview</h1>
-      <div className="tab-group" role="group" aria-label="Usage view" onClick={e => { if (e.target instanceof HTMLButtonElement) select(null); }}>
-        <button type="button" aria-pressed={view === 'total'} onClick={() => setView('total')}>Total</button>
-        <button type="button" aria-pressed={view === 'days'} onClick={() => setView('days')}>Days</button>
-        {(['Fingerprint', 'Records', 'Compare'] as const).map(id => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{id}</button>)}
-      </div>
-      {tools.length > 1 && <div className="tab-group tool-picker" role="group" aria-label="Tools">
-        {tools.map(tool => <button key={tool.key} type="button" aria-pressed={!hidden.includes(tool.key)} onClick={() => toggle(tool.key)}>{tool.name}</button>)}
-      </div>}
+      {view !== 'Compare' && <Switch label="Period" value={period} change={next => { select(null); setPeriod(next); }}
+        options={[['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']]} />}
+      <Switch label="Usage view" className="views" value={view} change={next => { select(null); setView(next); }}
+        options={[['total', 'Total'], ['days', 'Days'], ['Fingerprint', 'Fingerprint'], ['Records', 'Records'], ['Compare', 'Compare']]} />
     </header>
-    {!selected || !saved || !usage ? <p className="panel-state">No synced usage sources</p> : <>
-      <div className="overview-layout">
-        <section className="usage-stage" aria-label={view === 'total' ? 'Token total' : 'Token history'}>
-          <div className="stage-heading"><h2>{selected.name}</h2><span>{usage.from} – {usage.to}</span></div>
-          {view === 'Compare' ? <Periods key={selected.key + hidden.join() + usage.to} rows={history} from={usage.from} to={usage.to} zone={saved.zone} />
-            : !cut && (view === 'Fingerprint' || view === 'Records') ? <Art key={selected.key + hidden.join() + usage.from + view} mode={view} from={usage.from} to={usage.to} rows={buckets} open={(from, to) => select({ from, to })} />
-            : view === 'total' && group ? <div className="metric-hero">
-            {group.total && <PixelNumber value={compactCount(BigInt(group.total.tokens))} />}
-            <div><strong>{group.total ? whole(group.total.tokens) : 'Unavailable'}</strong> <span>tokens</span></div>
-          </div> : <>
-            {cut && <button type="button" className="outline" onClick={() => select(null)}>Back to {view}</button>}
-            {!cut && !!group?.dated.length && <DayChart rows={group.dated} />}
-            <ul className="reading-list">
-              {filtered.slice().reverse().map((row, index) =>
+    {tools.length > 1 && <div className="tool-keys" role="group" aria-label="Tools">
+      {tools.map(tool => <button key={tool.key} type="button" className="key" aria-pressed={picked.includes(tool)} onClick={() => toggle(tool.key)}
+        data-tint={localLogToolTints[(tool.grouped ?? tool.legacy)!.tool]}><i className="lamp" aria-hidden="true" />{tool.name}</button>)}
+    </div>}
+    {view !== 'Compare' && <dl className="displays plate">
+      <Display name="Tokens" value={total === null ? 'Not available' : whole(String(total))} />
+      <Display name="Estimated value" value={money(group.total?.micros ?? null)} />
+      <Display name="Active days" value={empty ? 'Not available' : active} />
+      {group.unplaced && <Display name="Undated tokens" value={whole(group.unplaced.tokens)} />}
+      {group.unplaced && <Display name="Undated estimated value" value={money(group.unplaced.micros)} />}
+    </dl>}
+    <div className="stage" data-wide={view === 'Compare' || undefined}>
+      <section aria-label={view === 'total' ? 'Token total' : 'Token history'}>
+        <h2 className={view === 'Compare' ? 'sr-only' : 'stage-name'}>{name}</h2>
+        {view === 'Compare' ? <Periods key={own + usage.to} rows={history} from={usage.from} to={usage.to} zone={only?.legacy?.zone ?? group.zone}
+          sources={sources} />
+          : !cut && !empty && (view === 'Fingerprint' || view === 'Records') ? <Art key={own + from + view} mode={view} from={days[0]!.date} to={to} rows={rows} open={(from, to) => select({ from, to })} />
+          : <>
+            {cut ? <button type="button" className="key" onClick={() => select(null)}>Back to {view}</button>
+              : <Frame rim={<>{legend}<span>{view === 'total' && total !== null ? <><strong>{whole(String(total))}</strong> tokens</> : range}</span></>}>
+                <KeyBoard className="stage-board" label={null} make={board} />
+              </Frame>}
+            {empty ? <p className="muted">No saved usage in this period</p> : (cut || view === 'days') && <ul className="reading-list plate rack">
+              {listed.slice().reverse().map((row, index) =>
                 <li key={index}><span>{row.date}{'model' in row && row.model && <small>{row.model}</small>}
                   {row.retained && <small>Retained</small>}</span><strong>{whole(row.tokens)} <small>tokens</small></strong></li>)}
-            </ul>
-            {!filtered.length && <p className="panel-state">No saved days</p>}
+            </ul>}
           </>}
-        </section>
-        <aside className="facts-side">
+      </section>
+      {view !== 'Compare' && <div className="stage-side">
+        {shares.length > 1 && total !== null && total > 0n && <section className="plate rack" aria-label="Share by tool">
+          <h2>Share by tool</h2>
+          <ul className="shares">{[...shares].sort((a, b) => a.tokens < b.tokens ? 1 : -1).map(({ tool, tokens }) => <li key={tool} data-tint={localLogToolTints[tool]}>
+            <span>{localLogToolNames[tool]}</span><span>{compactCount(tokens)} <b>{percentText(tokens, total)}</b></span>
+            <Leds share={Number(tokens * 1000n / total) / 1000} /></li>)}</ul>
+        </section>}
+        <section className="plate rack">
           <h2>Source details</h2>
           <dl className="details-list">
-            <div><dt>Scope</dt><dd>{selected.key === 'all' ? `${picked.length} sources combined` : group ? 'Grouped local logs' : 'Legacy local logs'}</dd></div>
-            <div><dt>Time zone</dt><dd>{saved.zone}</dd></div>
-            <div><dt>Observed</dt><dd>{dateTime(saved.observed, saved.zone)}</dd></div>
-            <div><dt>Period end</dt><dd>{usage.to}</dd></div>
+            <div><dt>Scope</dt><dd>{!only ? `${picked.length} sources combined` : only.grouped ? 'Grouped local logs' : 'Legacy local logs'}</dd></div>
+            <div><dt>Time zone</dt><dd>{group.zone}</dd></div>
+            <div><dt>Observed</dt><dd>{dateTime(group.observed, group.zone)}</dd></div>
+            <div><dt>Synced days</dt><dd>{usage.from} to {usage.to}</dd></div>
           </dl>
-        </aside>
-      </div>
-      {group && <dl className="metrics-strip">
-        <div><dt>Dated tokens</dt><dd>{group.total ? whole(group.total.tokens) : 'Unavailable'}</dd></div>
-        <div><dt>Estimated value</dt><dd>{money(group.total?.micros ?? null)}</dd></div>
-        <div><dt>Undated tokens</dt><dd>{group.unplaced ? whole(group.unplaced.tokens) : 'Unavailable'}</dd></div>
-        <div><dt>Undated estimated value</dt><dd>{money(group.unplaced?.micros ?? null)}</dd></div>
-      </dl>}
-    </>}
-  </>;
-}
-
-const windowName = (minutes: string | null) => minutes === '300' ? 'Five-hour' : minutes === '10080' ? 'Weekly'
-  : minutes ? `${whole(minutes)}-minute` : 'Quota window';
-
-function Quota({ window, zone, stale, now }: { window: QuotaWindow; zone: string; stale: boolean; now: number }) {
-  const name = windowName(window.minutes);
-  const percent = 100 - window.used;
-  const expired = window.reset !== null && Date.parse(window.reset) <= now;
-  return <div className="quota-reading" data-low={percent <= 10 || undefined}>
-    <div><b>{name}</b><span>{window.reset === null ? 'Reset unavailable' :
-      `${expired ? 'Scheduled reset' : 'Reset'} · ${dateTime(window.reset, zone)}`}</span></div>
-    <div className="quota-value"><strong>{percent}%</strong><span>{stale ? 'Stale' : 'Remaining'}</span></div>
-    <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
-      <rect width="100" height="4" />
-      <rect className="progress" width={percent} height="4" />
-      <path d="M0 2H100" strokeDasharray="0.45 4.55" strokeWidth="4" />
-    </svg>
-  </div>;
-}
-
-function planAmount(amount: string, scale: number) {
-  const padded = amount.padStart(scale + 1, '0');
-  return scale === 0 ? whole(padded) : `${whole(padded.slice(0, -scale))}.${padded.slice(-scale)}`;
-}
-
-const providerNames: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', gemini: 'Gemini CLI', antigravity: 'Antigravity' };
-
-export function Accounts({ snapshot, now, offline }: { snapshot: Snapshot; now: number; offline: boolean }) {
-  const active = snapshot.profiles.filter(profile => !profile.archived);
-  return <>
-    <header className="view-bar"><h1>Accounts</h1></header>
-    {!active.length ? <p className="panel-state">No synced accounts</p> : <div className="accounts-grid">
-      {active.map((profile, index) => {
-        const quota = profile.quota;
-        const stale = offline || profile.state !== 'connected' || (quota !== null
-          && (now - Date.parse(quota.observed) >= 600_000 || Date.parse(quota.observed) > now));
-        const plans = profile.subscriptions.filter(plan => !plan.archived);
-        const provider = providerNames[profile.provider] ?? profile.provider;
-        return <section className="account-panel" key={profile.id}>
-          <header className="account-heading"><h2>{profile.alias ?? `${provider} ${index + 1}`}</h2>
-            <span>{provider} · {profile.state.replaceAll('_', ' ')}</span></header>
-          <div className="quota-windows">
-            {quota?.windows.map((window, index) => <Quota key={index} window={window} zone={snapshot.zone} stale={stale
-              || (window.reset !== null && Date.parse(window.reset) <= now)} now={now} />)}
-            {!quota?.windows.length && <p className="panel-state">Quota unavailable</p>}
-          </div>
-          {quota && <details><summary>Reading details</summary><dl className="details-list">
-            <div><dt>Source</dt><dd>{quota.method}</dd></div>
-            <div><dt>Scope</dt><dd>{quota.scope.replaceAll('_', ' ')}</dd></div>
-            <div><dt>Observed</dt><dd>{dateTime(quota.observed, snapshot.zone)}</dd></div>
-            {quota.windows.map((window, index) => <div key={index}><dt>{windowName(window.minutes)} reset</dt>
-              <dd>{window.resetState?.replaceAll('_', ' ') ?? 'Unavailable'}</dd></div>)}
-          </dl></details>}
-          {plans.length > 0 && <details><summary>Subscriptions</summary><ul className="reading-list">
-            {plans.map((plan, index) => <li key={index}><span>{plan.amount === null ? 'Price unavailable' :
-              `${plan.currency} ${planAmount(plan.amount, plan.scale)}`}
-              {plan.cadence && <small>{plan.interval} {plan.cadence}</small>}
-              {plan.renewal && <small>Renews {plan.renewal}</small>}</span>
-              <small>Confirmed {dateTime(plan.observed, snapshot.zone)}</small></li>)}
-          </ul></details>}
-        </section>;
-      })}
-    </div>}
+        </section>
+      </div>}
+    </div>
   </>;
 }

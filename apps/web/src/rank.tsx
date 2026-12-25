@@ -77,7 +77,7 @@ function Filter<T extends string>({ label, options, value, change }: {
 }) {
   const entries = Object.entries(options) as [T, string][];
   return <>
-    <div className="segments" role="group" aria-label={label}>
+    <div className="switch" role="group" aria-label={label}>
       {entries.map(([key, name]) => <button type="button" key={key} aria-pressed={value === key}
         onClick={() => change(key)}>{name}</button>)}
     </div>
@@ -117,7 +117,7 @@ function RankField({ results, people, metric, band, choose, showBoard, pick }: {
           </select>
         </label>
         <p className="rank-band-count" role="status"><strong>{whole(band.count)}</strong> in this range</p>
-        {hasListedPeople ? <button className="outline" type="button" onClick={() => showBoard(band.low)}>Show on Board</button>
+        {hasListedPeople ? <button className="key" type="button" onClick={() => showBoard(band.low)}>Show on Board</button>
           : <span className="rank-no-rows">No listed people</span>}
       </div>
     </section>
@@ -359,7 +359,7 @@ export function Rank() {
     <header className="rank-header">
       <div className="rank-heading"><h1>Rank</h1><span>Self-reported</span></div>
       <div className="rank-controls">
-        <div className="tab-group" role="group" aria-label="Rank view">
+        <div className="switch" role="group" aria-label="Rank view">
           <button type="button" aria-pressed={view === 'field'} onClick={() => update({ ...scope, view: 'field', band: null })}>Field</button>
           <button type="button" aria-pressed={view === 'board'} onClick={() => update({ ...scope, view: 'board' })}>Board</button>
           <button type="button" aria-pressed={view === 'leagues'} onClick={() => update({ ...scope, view: 'leagues', band: null })}>Leagues</button>
@@ -374,12 +374,12 @@ export function Rank() {
       : current === undefined ? <p className="panel-state" role="status">Loading rank</p>
       : current === null ? <div className="rank-error">
         <p role="status">Rank unavailable</p>
-        <button className="outline" type="button" onClick={() => { setResult(undefined); retry(attempt + 1); }}>Retry</button>
+        <button className="key" type="button" onClick={() => { setResult(undefined); retry(attempt + 1); }}>Retry</button>
       </div>
       : !current.entries.length ? <p className="panel-state">No entries in this period</p>
       : view === 'field' && !activeBand ? <div className="rank-error">
         <p role="status">No estimates in this period</p>
-        <button className="outline" type="button" onClick={() => showBoard(null)}>View Board</button>
+        <button className="key" type="button" onClick={() => showBoard(null)}>View Board</button>
       </div>
       : view === 'field' && activeBand ? <RankField key={key} results={current} people={people} metric={metric} band={activeBand}
         choose={low => setSelection({ key, low })} showBoard={showBoard} pick={select} />
@@ -387,7 +387,7 @@ export function Rank() {
         clearBand={() => showBoard(null)} pick={select} />}
     <dialog ref={dialog} id="rank-person" aria-labelledby="rank-person-name" onClose={() => select(null)}>
       <div className="dialog-bar"><h2 id="rank-person-name">{picked?.login ?? 'Rank details'}</h2>
-        <form method="dialog"><button className="outline" type="submit">Close</button></form></div>
+        <form method="dialog"><button className="key" type="submit">Close</button></form></div>
       {picked && rival && <Duel first={player(picked)} second={player(rival)} initial={metric} />}
       {picked && <dl className="details-list">
         <div><dt>Rank</dt><dd>#{picked.rank}</dd></div>

@@ -2,10 +2,10 @@ import { allTools, type LocalLogTool } from '../../../desktop/src/local-tools';
 
 const MAX_U64 = 18_446_744_073_709_551_615n;
 const MAX_PACKET = 1024 * 1024;
-const MAX_JSON = 4 * 1024 * 1024;
+// The desktop refuses to seal more than this (OU-SCALE-002).
+const MAX_JSON = 16 * 1024 * 1024;
 const HEADER = 22;
-const BODY_OFFSET = HEADER + 12;
-const OVERHEAD = BODY_OFFSET + 16;
+const PART_HEADER = 58;
 
 export const desktopId = (value: unknown): value is string => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
@@ -21,7 +21,8 @@ export const date = (value: unknown): value is string => typeof value === 'strin
 const label = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._:+-]{1,128}$/.test(value);
 const alias = (value: unknown): value is string => typeof value === 'string'
   && /^[A-Za-z0-9 ._-]{1,48}$/.test(value) && value.trim() === value;
-const providers = ['codex', 'claude', 'gemini', 'antigravity'] as const;
+export const providers = ['codex', 'claude', 'gemini', 'antigravity', 'github-copilot', 'kiro',
+  'openrouter', 'glm', 'deepseek', 'kimi', 'minimax', 'cline'] as const;
 export type ProfileProvider = (typeof providers)[number];
 const isProvider = (value: unknown): value is ProfileProvider => providers.some(item => item === value);
 const sourceMethod = (value: unknown): value is string => typeof value === 'string'
@@ -53,12 +54,26 @@ function amount(value: unknown) { return check(value, decimal); }
 function instant(value: unknown) { return check(value, utc); }
 function day(value: unknown) { return check(value, date); }
 function text(value: unknown) { return check(value, label); }
+const paceState = (value: unknown): value is 'idle' | 'on_pace' | 'fast_burn' | 'not_available' =>
+  value === 'idle' || value === 'on_pace' || value === 'fast_burn' || value === 'not_available';
+const whole = (value: unknown): value is number => Number.isSafeInteger(value);
+
+function pace(value: unknown) {
+  const row = check(value, record);
+  return {
+    state: check(row.state, paceState),
+    even: optional(row.evenPaceBp, value => check(value, whole)),
+    projected: optional(row.projectedUsedBp, value => check(value, whole)),
+  };
+}
+
 function windowReading(value: unknown) {
   const row = check(value, record);
   if (!int(row.usedPercent, 100)) invalid();
   return {
     used: row.usedPercent, minutes: optional(row.windowDurationMins, amount),
     reset: optional(row.resetsAtUtc, instant), resetState: optional(row.resetState, text),
+    pace: optional(row.pace ?? null, pace),
   };
 }
 
@@ -226,29 +241,62 @@ export async function readLimited(stream: ReadableStream<Uint8Array> | null, cap
   return bytes;
 }
 
-export async function openPacket(stream: ReadableStream<Uint8Array> | null, key: CryptoKey, id: string, epoch: string) {
-  const packet = await readLimited(stream, MAX_PACKET);
-  const padded = packet.length - OVERHEAD;
-  if (padded < 4096 || padded % 4096 !== 0 || !desktopId(id) || !counter(epoch)) invalid();
+type Envelope = { epoch: string; revision: string; part?: { index: number; count: number; id: string } };
+
+async function unseal(packet: Uint8Array<ArrayBuffer>, key: CryptoKey, id: string, expected: Envelope | { epoch: string }) {
+  const part = 'part' in expected ? expected.part : undefined;
+  const size = part ? PART_HEADER : HEADER;
+  const padded = packet.length - size - 28;
+  if (padded < 4096 || padded % 4096 !== 0 || !desktopId(id)) invalid();
   const view = new DataView(packet.buffer);
-  if (view.getUint32(0) !== 0x4f55534e || packet[4] !== 1 || packet[21] !== 1
-    || view.getBigUint64(5).toString() !== epoch || view.getBigUint64(13) === 0n) invalid();
+  const epoch = view.getBigUint64(5).toString(), revision = view.getBigUint64(13).toString();
+  if (view.getUint32(0) !== 0x4f55534e || packet[4] !== (part ? 2 : 1) || packet[21] !== 1
+    || epoch !== expected.epoch || !counter(revision) || 'revision' in expected && revision !== expected.revision) invalid();
+  if (part && (view.getUint16(22) !== part.index || view.getUint16(24) !== part.count
+    || Array.from(packet.subarray(26, PART_HEADER), byte => byte.toString(16).padStart(2, '0')).join('') !== part.id)) invalid();
 
-  const aad = new Uint8Array(HEADER + 16);
-  aad.set(packet.subarray(0, HEADER));
+  const aad = new Uint8Array(size + 16);
+  aad.set(packet.subarray(0, size));
   const hex = id.replaceAll('-', '');
-  for (let index = 0; index < 16; index++) aad[HEADER + index] = parseInt(hex.slice(index * 2, index * 2 + 2), 16);
-
+  for (let index = 0; index < 16; index++) aad[size + index] = parseInt(hex.slice(index * 2, index * 2 + 2), 16);
   const body = new Uint8Array(await crypto.subtle.decrypt({
-    name: 'AES-GCM', iv: packet.subarray(HEADER, BODY_OFFSET), additionalData: aad, tagLength: 128,
-  }, key, packet.subarray(BODY_OFFSET)));
+    name: 'AES-GCM', iv: packet.subarray(size, size + 12), additionalData: aad, tagLength: 128,
+  }, key, packet.subarray(size + 12)));
+  return { body, revision };
+}
+
+async function read(body: Uint8Array<ArrayBuffer>, id: string, revision: string) {
   const end = 4 + new DataView(body.buffer).getUint32(0);
   if (end === 4 || end > body.length || body.length - end >= 4096 || body.subarray(end).some(byte => byte !== 0)) invalid();
-
   const decoded = await readLimited(
     new Blob([body.subarray(4, end)]).stream().pipeThrough(new DecompressionStream('gzip')), MAX_JSON,
   );
-  const revision = view.getBigUint64(13).toString();
-  const snapshot = projection(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decoded)), id, revision);
-  return { revision, snapshot };
+  return projection(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decoded)), id, revision);
+}
+
+export async function openPacket(stream: ReadableStream<Uint8Array> | null, key: CryptoKey, id: string, epoch: string) {
+  const { body, revision } = await unseal(await readLimited(stream, MAX_PACKET), key, id, { epoch });
+  return { revision, snapshot: await read(body, id, revision) };
+}
+
+/** A snapshot that is too large for one packet arrives as a list of its parts (OU-SCALE-002). */
+export function manifest(value: unknown, epoch: string, revision: string) {
+  const row = check(value, record);
+  if (row.format !== 2 || row.revision !== revision || row.keyEpoch !== epoch || !int(row.partCount, 16) || row.partCount < 2
+    || typeof row.snapshotId !== 'string' || !/^(?!0{64})[0-9a-f]{64}$/.test(row.snapshotId)) invalid();
+  return { id: row.snapshotId, count: row.partCount, epoch, revision };
+}
+
+/** Opens every part before it reads any of them, so a mixed or incomplete set shows nothing. */
+export async function openParts(
+  part: (index: number) => Promise<ReadableStream<Uint8Array> | null>, key: CryptoKey, id: string,
+  { id: snapshotId, count, epoch, revision }: ReturnType<typeof manifest>,
+) {
+  const bodies = await Promise.all(Array.from({ length: count }, async (_, index) => (await unseal(
+    await readLimited(await part(index), MAX_PACKET), key, id, { epoch, revision, part: { index, count, id: snapshotId } },
+  )).body));
+  const body = new Uint8Array(bodies.reduce((size, own) => size + own.length, 0));
+  let offset = 0;
+  for (const own of bodies) { body.set(own, offset); offset += own.length; }
+  return { revision, snapshot: await read(body, id, revision) };
 }

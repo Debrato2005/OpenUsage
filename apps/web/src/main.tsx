@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Accounts, Overview } from './views';
+import { Wordmark } from '../../../desktop/src/icons';
+import { KeyBoard } from '../../../desktop/src/machine/board';
+import { Frame } from '../../../desktop/src/machine/parts';
+import { linkBoard } from './boards';
+import { Accounts } from './quota';
+import { Overview } from './views';
 import { Rank } from './rank';
 import { forget, link, readWorkspace, requestRefresh, takeLink, Unlinked, workspaceUpdates, type RefreshState, type WorkspaceDevice } from './sync';
+import { dateTime } from './time';
 import './web.css';
 
 const linking = location.pathname === '/link';
@@ -15,13 +21,6 @@ const page = location.pathname === '/accounts' ? 'accounts'
 const contactEmail = 'debrato2005@gmail.com';
 const repository = 'https://github.com/Debrato2005/OpenUsage';
 const support = 'https://onlychai.neocities.org/support?name=debrato&upi=debrato2005%40oksbi';
-
-function Mark() {
-  return <svg viewBox="0 0 32 32" width="24" height="24" fill="currentColor" aria-hidden="true">
-    <path d="M16 3a13 13 0 1 0 13 13h-4.4A8.6 8.6 0 1 1 16 7.4Z" />
-    <path d="M14 17h3.6v9H14zm5.4-4H23v13h-3.6z" />
-  </svg>;
-}
 
 function Cup() {
   return <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -37,7 +36,7 @@ function Star() {
 
 function Navigation() {
   return <nav className="navigation" aria-label="Workspace">
-    <a className="brand" href="/" aria-label="OpenUsage"><Mark /><span>OpenUsage</span></a>
+    <a className="brand" href="/" aria-label="OpenUsage"><Wordmark /></a>
     <div className="navigation-tabs">
       <a href="/" aria-current={!linking && page === 'overview' ? 'page' : undefined}>Overview</a>
       <a href="/accounts" aria-current={page === 'accounts' ? 'page' : undefined}>Accounts</a>
@@ -50,17 +49,26 @@ function Navigation() {
   </nav>;
 }
 
+const command = `git clone ${repository}.git`;
+
 function Install({ failed = false }: { failed?: boolean }) {
-  return <section className="install">
-    <h1>Link website</h1>
-    {failed && <p role="status">Link unavailable. Open a new link from the desktop app.</p>}
-    <ol>
-      <li><a href={repository}>Install OpenUsage from source</a></li>
-      <li>Open <b>Link website</b> in the desktop app.</li>
-      <li>Scan the QR code or open the link on this device.</li>
-    </ol>
-    <pre><code>git clone {repository}.git</code></pre>
-  </section>;
+  const [copied, copy] = useState('Copy');
+  return <div className="link-page">
+    <section>
+      <h1>Link website</h1>
+      {failed && <p role="status" className="caution">Link unavailable. Open a new link from the desktop app.</p>}
+      <ol className="steps">
+        <li className="plate"><span><a href={repository}>Install OpenUsage from source</a></span>
+          <div className="command"><code className="lcd" tabIndex={0}>{command}</code>
+            <button type="button" className="key" onClick={() => { void navigator.clipboard.writeText(command).then(() => copy('Copied'), () => copy('Copy failed')); }}>{copied}</button></div></li>
+        <li className="plate"><span>Open <b>Link website</b> in the desktop app</span></li>
+        <li className="plate"><span>Scan the QR code, or open the link on this device</span></li>
+      </ol>
+    </section>
+    <Frame rim={<><span>Your desktop</span><span>This browser</span></>}>
+      <KeyBoard className="stage-board" label={null} make={linkBoard} />
+    </Frame>
+  </div>;
 }
 
 function Link() {
@@ -177,7 +185,9 @@ function Workspace() {
   const [forgetStatus, forgot] = useState('');
   const view = useWorkspace(stopped);
   const [choice, choose] = useState('');
-  const [now, tick] = useState(Date.now);
+  // The timer only draws again. A saved time would be older than a reading that has just arrived.
+  const [, tick] = useState(0);
+  const now = Date.now();
   useEffect(() => {
     const interval = window.setInterval(() => tick(Date.now()), 15_000);
     return () => clearInterval(interval);
@@ -207,7 +217,7 @@ function Workspace() {
   const snapshot = active?.snapshot;
   const stale = view.status === 'offline' || active?.status === 'unavailable';
   const formatted = snapshot && active.receivedAtMs !== null
-    ? new Intl.DateTimeFormat('en', { timeZone: snapshot.zone, dateStyle: 'medium', timeStyle: 'short' }).format(active.receivedAtMs) : null;
+    ? dateTime(active.receivedAtMs, snapshot.zone) : null;
   return <>
     <div className="workspace-bar">
       {active && <label className="select-label">Device <select value={active.desktopId} onChange={event => choose(event.target.value)}>
@@ -218,35 +228,66 @@ function Workspace() {
         {stale && <span className="caution">Updates unavailable</span>}
         {asking ? <span>{asking}</span> : active?.refresh && <span>{refreshText(active.refresh, now)}</span>}
       </div>
-      {active && <button className="outline" type="button" onClick={() => { void askRefresh(active.desktopId); }}>Refresh</button>}
-      <button className="outline forget" type="button" onClick={() => { void forgetBrowser(); }}>Forget</button>
+      {active && <button className="key" type="button" onClick={() => { void askRefresh(active.desktopId); }}>Refresh</button>}
+      <button className="key forget" type="button" onClick={() => { void forgetBrowser(); }}>Forget</button>
     </div>
     {!snapshot ? <p className="panel-state" role="status">{active?.status === 'waiting' ? 'Waiting for the desktop to sync'
       : active?.status === 'unavailable' ? 'Snapshot unavailable' : active ? 'Link this device again' : 'No linked desktops'}</p>
       : page === 'accounts' ? <Accounts snapshot={snapshot} now={now} offline={stale} />
-        : <Overview key={active.desktopId} snapshot={snapshot} />}
+        : <Overview key={active.desktopId} snapshot={snapshot} now={now} />}
   </>;
 }
 
+const unaffiliated = 'OpenUsage is not affiliated with, endorsed by or sponsored by OpenAI, Anthropic, Google, GitHub or any other provider it lists.';
+const Contact = () => <a href={`mailto:${contactEmail}`}>{contactEmail}</a>;
+
 function Privacy() {
-  return <article className="install legal-page">
-    <h1>Privacy Policy</h1>
-    <p>OpenUsage is not affiliated with OpenAI, Anthropic, Google, GitHub, or any listed AI provider. Contact: <code>{contactEmail}</code>.</p>
-    <h2>Private Sync (end-to-end encrypted)</h2>
-    <p>Stored in one SQLite Durable Object per GitHub account: device IDs and hashed credentials (<code>desktops</code>), end-to-end encrypted snapshot blobs with digest and revision timestamps (<code>snapshots</code>), browser session records (<code>browsers</code>, <code>browser_desktops</code>), SHA-256 link offer hashes expiring in 10 minutes (<code>link_offers</code>), refresh requests (<code>refresh_requests</code>), and hourly link counts (<code>link_limits</code>). The server cannot decrypt prompts, labels, tokens, or quota values.</p>
-    <p>Silent snapshots are deleted automatically after 90 days. Unlinking or deleting the account removes the entire Durable Object store immediately.</p>
-    <h2>Public Leaderboard, Profiles, Leagues, and Community Weather</h2>
-    <p>Stored in D1 only after opt-in: GitHub user ID and login (<code>users</code>; no IP address, no GitHub token, no free text), device UUIDs and SHA-256 token hashes (<code>devices</code>), daily per-tool/model token counts and optional USD estimates without prompts or file paths (<code>days</code>), folded monthly totals after 400 days (<code>monthly_days</code>), day-ceiling flags (<code>flags</code>), hourly user-keyed rate limits pruned after 2 hours (<code>limits</code>), invite-only league memberships using aliases instead of GitHub logins (<code>leagues</code>, <code>league_members</code>, <code>league_invites</code> expiring in 24 hours, <code>league_blocks</code>, <code>league_bans</code>, <code>league_reports</code> with fixed reasons deleted after 30 days), and yes/no unusual-drain votes deleted within 24 hours (<code>weather_votes</code>) aggregated into anonymous blocks of at least 25 participants and 5 per answer (<code>weather_blocks</code>).</p>
-    <p>Accounts idle for 12 months are deleted automatically. Leaving via the app or GitHub deletes your <code>users</code> row and cascades deletion across devices, days, monthly totals, flags, league memberships, and weather votes immediately.</p>
+  return <article className="legal-page plate rack">
+    <h1>Privacy</h1>
+    <p>OpenUsage keeps your usage on your computer. Data leaves it only through a service that you turn on: Private Sync, or the public services below. This site has no analytics, advertising or third-party scripts.</p>
+    <h2>Private Sync</h2>
+    <p>Your desktop encrypts each snapshot before it uploads it. Only your desktop and the browsers you link have the key, so the service cannot read your usage, account labels or limits.</p>
+    <ul>
+      <li>The service stores your GitHub user ID, random IDs for your desktops and browsers, hashes of their credentials, the encrypted snapshot, and the times of links, uploads and refresh requests.</li>
+      <li>A snapshot that no newer one replaces is deleted after 90 days. A link code works once and expires after 10 minutes.</li>
+      <li>This browser keeps its key and a sign-in cookie. <b>Forget</b> removes both.</li>
+      <li>Unlinking a desktop deletes its snapshot. Deleting your sync account deletes everything the service stores for you.</li>
+    </ul>
+    <h2>Rank and public profiles</h2>
+    <p>Rank shows your GitHub login, token totals, estimated value, active days and last active day. A profile shows the same amounts by day and tool, and stays off until you turn it on.</p>
+    <ul>
+      <li>The service stores your GitHub user ID and login, a random ID and a credential hash for each device, and daily token counts and estimates by tool and model. It never receives messages, file paths, project names, account emails or provider credentials.</li>
+      <li>Daily rows are kept for 400 days. Older days become monthly totals without the tool or model.</li>
+      <li>An account without an upload for 12 months is deleted.</li>
+    </ul>
+    <h2>Leagues</h2>
+    <p>Members of a league see your alias in that league, your weekly token total, estimated value, active days and rank. They do not see your GitHub login. An invite expires after 24 hours. Reports have a fixed reason and are deleted after 30 days.</p>
+    <h2>Community Weather</h2>
+    <p>If you turn on Weather, your desktop sends one yes or no for each provider, plan and limit window in a three-hour period. Single votes are deleted within 24 hours. A share is public only when at least 25 people voted and at least 5 gave each answer.</p>
+    <h2>Leaving</h2>
+    <p>Leaving the public services, in the app or with a new GitHub sign-in, deletes your account, devices, usage, profile, league membership and Weather votes at once. You can also leave one league and stay in the others.</p>
+    <h2>Sign-in and network addresses</h2>
+    <p>The services use your GitHub token once to read your user ID and login, and do not store it. Cloudflare hosts the services and uses your IP address to limit repeated requests. The services do not store it.</p>
+    <h2>Contact</h2>
+    <p>For a question or a deletion request, write to <Contact />. {unaffiliated}</p>
   </article>;
 }
 
 function Terms() {
-  return <article className="install legal-page">
-    <h1>Terms of Service</h1>
-    <p>OpenUsage is open-source software provided &ldquo;as is&rdquo; under the Apache-2.0 license, with no warranty of availability or accuracy. Contact: <code>{contactEmail}</code>.</p>
-    <p>OpenUsage is not affiliated with, endorsed by, or sponsored by OpenAI, Anthropic, Google, GitHub, or any listed AI provider. You remain responsible for complying with each provider&rsquo;s terms of service.</p>
-    <p>Leaderboard entries are self-reported. Automated abuse, falsified uploads, or attempts to circumvent hourly rate limits may result in entries being flagged, hidden, or removed. Local usage logs are read by <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage</a> (MIT License), modified with OpenUsage patches.</p>
+  return <article className="legal-page plate rack">
+    <h1>Terms</h1>
+    <p>These terms cover the OpenUsage hosted services: Private Sync, Rank, public profiles, leagues and Community Weather. All of them are optional.</p>
+    <h2>The software</h2>
+    <p>OpenUsage is open source under the Apache-2.0 license. The software and the services come as they are, without a warranty of availability or accuracy. Local logs are read by <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage</a> (MIT License), modified with OpenUsage patches.</p>
+    <h2>Rank, profiles and leagues</h2>
+    <p>All amounts are self-reported. The service checks the form of an upload and cannot prove a total. Upload only usage from your own local logs. A very large day is flagged and leaves the ranks until a maintainer reviews it.</p>
+    <p>Moderation can hide or delete an entry that uses false data, a GitHub account made to fill the ranks, or an attempt to pass the limits of the service. League organizers can remove a member from their league.</p>
+    <h2>Private Sync and Weather</h2>
+    <p>Private Sync is not a backup. It keeps the latest snapshot only. Weather shows what people report and says nothing about the cause.</p>
+    <h2>Providers</h2>
+    <p>{unaffiliated} You remain responsible for the terms of each provider you use.</p>
+    <h2>Contact</h2>
+    <p>For a report or an appeal, write to <Contact />.</p>
   </article>;
 }
 

@@ -16,7 +16,10 @@ The API works at the exact configured HTTPS `WEB_ORIGIN`. Desktop calls use `Aut
 | `GET /api/browsers/session` | The browser lists its linked desktops, epochs, accepted snapshot revisions and receive times, and each desktop's latest `refresh` request, claim time and result. |
 | `GET /api/browsers/updates` | A same-origin browser session opens a receive-only WebSocket. An accepted revision sends a change signal to browsers linked to that desktop. Session revocation sends an end signal. |
 | `PUT /api/desktops/<id>/snapshot` | The named desktop sends `application/octet-stream`. Returns `revision` and `receivedAtMs`. |
-| `GET /api/desktops/<id>/snapshot` | A browser linked to that desktop receives the unchanged encrypted packet. |
+| `PUT /api/desktops/<id>/snapshot/parts/<index>` | The named desktop sends one part of a [multipart snapshot](../../docs/data-contracts.md#multipart-snapshot). Returns `202` while parts are missing and commits the revision with the last one. |
+| `DELETE /api/desktops/<id>/snapshot/parts` | The named desktop discards its staged parts. |
+| `GET /api/desktops/<id>/snapshot` | A browser linked to that desktop receives the unchanged encrypted packet. A multipart snapshot returns JSON with `format`, `revision`, `keyEpoch`, `snapshotId`, `partCount` and `receivedAtMs`. |
+| `GET /api/desktops/<id>/snapshot/revisions/<revision>/parts/<index>` | A browser linked to that desktop receives one unchanged part. A superseded revision returns `404`. |
 | `POST /api/desktops/<id>/refresh` | A same-origin browser linked to that desktop asks it to refresh (OU-SYNC-017). One request a minute. Returns `requestedAtMs`. |
 | `POST /api/desktops/<id>/refresh/claim` | The named desktop takes an unclaimed request once. Returns `requested`. |
 | `POST /api/desktops/<id>/refresh/result` with `ran` | The named desktop reports whether the claimed request ran. |
@@ -40,7 +43,9 @@ New snapshots from a desktop must be at least 20 seconds apart. The desktop can 
 The Worker reads public standings through the `BOARD` service binding to `openusage-leaderboard`. Cloudflare refuses a public fetch between two workers.dev Workers on one account. Without the binding, the Worker fetches `BOARD_ORIGIN` over HTTPS.
 
 
-The Worker serves the `apps/web/dist` build. The site shares number formats, pixel glyphs, and the Field chart with the desktop. Overview and Accounts open the selected desktop's snapshots with an origin-scoped, non-extractable key. Grouped and legacy sources stay separate. The browser checks the current session after a change signal or when the tab returns to the foreground. A revoked browser loses its socket and access. The account object admits up to 16 update sockets.
+The Worker serves the `apps/web/dist` build. The site shares the theme, the machine parts, the key board, number formats and the Field chart with the desktop. Overview and Accounts open the selected desktop's snapshots with an origin-scoped, non-extractable key. Grouped and legacy sources stay separate. The browser checks the current session after a change signal or when the tab returns to the foreground. A revoked browser loses its socket and access. The account object admits up to 16 update sockets.
+
+Weather on Accounts reads one group through `GET /api/public/weather` with a provider, a plan and a window. It sends no cookie. The pace choices stay in the browser's local storage.
 
 Rank reads the public leaderboard through `GET /api/public/leaderboard`. The Worker forwards only the period and metric to `BOARD_ORIGIN`. The leaderboard and public profiles keep their own service and data.
 

@@ -338,7 +338,7 @@ async function desktopRoute(request, env, id, suffix, now) {
 
 async function staticAsset(request, url, env) {
   const page = WEB_PAGES.has(url.pathname);
-  const asset = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|ttf)$/.test(url.pathname);
+  const asset = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|ttf|png)$/.test(url.pathname);
   if (!env.ASSETS || (request.method !== 'GET' && request.method !== 'HEAD') || (!page && !asset)) {
     refuse(404, 'not_found');
   }
