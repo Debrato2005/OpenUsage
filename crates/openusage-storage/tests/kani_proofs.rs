@@ -1019,3 +1019,188 @@ fn bounded_storage_kernels_match_live_api_and_kani_obligations() {
     assert_eq!(checked_token_sum(MAX_COUNT, 1, 0, 0), None);
     assert_eq!(checked_token_sum(10, 20, 30, 40), Some(100));
 }
+
+/// Multi-window regression test killing `quota_resets.rs:88` `&&` -> `||`:
+/// `old.limit_id == limit.limit_id && old.window_role == role` must never let one window's
+/// confirmation state, generation run ID, or pending reset leak into a sibling window (same
+/// `limit_id`, opposite role) or another limit (different `limit_id`, same role).
+#[cfg(not(kani))]
+#[test]
+fn quota_reset_multi_window_keeps_primary_and_secondary_assessments_separate() {
+    use openusage_storage::{
+        ActivitySourceKind, ProfileAuthMode, ProfileBinding, ProfileIdentityEvidence,
+        ProfileProvider, QuotaLimit, QuotaReading, QuotaResetState, QuotaWindow, QuotaWindowRole,
+        ReadingEvidenceContext, ReadingEvidenceInput, ResponseEvidenceInput, Storage,
+    };
+
+    const KEY: [u8; 32] = [0x93; 32];
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let dir = builder.tempdir().unwrap();
+    let db_path = dir.path().join("multi-window.db");
+    let mut db = Storage::create(&db_path, &KEY).unwrap();
+
+    let profile_id = uuid_for(10);
+    let home_id = uuid_for(20);
+    let binding_id = uuid_for(30);
+    db.create_profile_for(
+        &profile_id,
+        "Synthetic Multi-Window",
+        &home_id,
+        ProfileProvider::Codex,
+        ProfileAuthMode::DeviceCode,
+    )
+    .unwrap();
+
+    let build_packet = |run_num: u32,
+                        observed_unix: i64,
+                        codex_primary: QuotaWindow,
+                        codex_secondary: QuotaWindow,
+                        other_primary: QuotaWindow,
+                        other_secondary: QuotaWindow| {
+        let run_id = uuid_for(run_num);
+        let observed = utc_at(observed_unix);
+        QuotaReading {
+            run_id: run_id.clone(),
+            binding: ProfileBinding {
+                profile_id: profile_id.clone(),
+                home_reference: home_id.clone(),
+                binding_id: binding_id.clone(),
+            },
+            identity_evidence: ProfileIdentityEvidence {
+                email: "synthetic-mw@example.invalid".into(),
+                plan: Some("synthetic-plan".into()),
+            },
+            provider_version: "0.163.0".into(),
+            source_kind: ActivitySourceKind::TestFixture,
+            started_at_utc: observed.clone(),
+            observed_at_utc: observed.clone(),
+            completed_at_utc: observed.clone(),
+            limits: vec![
+                QuotaLimit {
+                    limit_id: "codex".into(),
+                    limit_name: Some("Codex".into()),
+                    primary: Some(codex_primary),
+                    secondary: Some(codex_secondary),
+                    reached_type: None,
+                    monthly_credit_limit: None,
+                    spend_control_reached: None,
+                },
+                QuotaLimit {
+                    limit_id: "other".into(),
+                    limit_name: Some("Other".into()),
+                    primary: Some(other_primary),
+                    secondary: Some(other_secondary),
+                    reached_type: None,
+                    monthly_credit_limit: None,
+                    spend_control_reached: None,
+                },
+            ],
+            available_reset_credits: None,
+            reset_credit_details: None,
+            evidence: Some(ReadingEvidenceInput {
+                context: ReadingEvidenceContext {
+                    method: openusage_storage::EvidenceMethod::Quota,
+                    run_id,
+                    profile_id: profile_id.clone(),
+                    binding_id: binding_id.clone(),
+                    provider_version: "0.163.0".into(),
+                    source_kind: ActivitySourceKind::TestFixture,
+                    observed_at_utc: observed,
+                },
+                adapter_revision: 1,
+                response: ResponseEvidenceInput {
+                    projection_version: 1,
+                    redacted_response_hash: "c".repeat(64),
+                    format_fingerprint: "d".repeat(64),
+                    unused_fields: vec![],
+                },
+            }),
+        }
+    };
+
+    let win = |used_percent: u8, mins: u64, reset: i64| QuotaWindow {
+        used_percent,
+        window_duration_mins: Some(mins),
+        resets_at_unix: Some(reset),
+    };
+
+    let r0 = build_packet(
+        100,
+        1_000,
+        win(80, 300, 1_000),
+        win(50, 10_080, 5_000),
+        win(70, 300, 1_000),
+        win(90, 10_080, 900),
+    );
+    db.accept_quota(r0.clone(), Some(binding_for(&r0, None)))
+        .unwrap();
+
+    // r1 confirms codex/primary and other/secondary while leaving codex/secondary and other/primary unconfirmed.
+    let r1 = build_packet(
+        101,
+        2_000,
+        win(10, 300, 20_000),
+        win(60, 10_080, 5_000),
+        win(75, 300, 1_000),
+        win(10, 10_080, 30_000),
+    );
+    db.accept_quota(r1.clone(), None).unwrap();
+
+    // r2 must look up each exact (limit_id, window_role) predecessor independently.
+    let r2 = build_packet(
+        102,
+        2_100,
+        win(15, 300, 20_000),
+        win(65, 10_080, 5_000),
+        win(78, 300, 1_000),
+        win(12, 10_080, 30_000),
+    );
+    db.accept_quota(r2, None).unwrap();
+
+    let assert_all = |saved: &openusage_storage::StoredQuota| {
+        let find = |limit_id: &str, role: QuotaWindowRole| {
+            saved
+                .reset_assessments
+                .iter()
+                .find(|a| a.limit_id == limit_id && a.window_role == role)
+                .unwrap_or_else(|| panic!("missing assessment for ({limit_id}, {role:?})"))
+        };
+        let cp = find("codex", QuotaWindowRole::Primary);
+        assert_eq!(cp.state, QuotaResetState::Confirmed);
+        assert_eq!(cp.pending_reset_at_unix, Some(20_000));
+        assert_eq!(cp.generation_run_id, Some(uuid_for(101)));
+
+        let cs = find("codex", QuotaWindowRole::Secondary);
+        assert_eq!(cs.state, QuotaResetState::NotConfirmed);
+        assert_eq!(cs.pending_reset_at_unix, Some(5_000));
+        assert_eq!(cs.generation_run_id, None);
+
+        let op = find("other", QuotaWindowRole::Primary);
+        assert_eq!(op.state, QuotaResetState::NotConfirmed);
+        assert_eq!(op.pending_reset_at_unix, Some(1_000));
+        assert_eq!(op.generation_run_id, None);
+
+        let os = find("other", QuotaWindowRole::Secondary);
+        assert_eq!(os.state, QuotaResetState::Confirmed);
+        assert_eq!(os.pending_reset_at_unix, Some(30_000));
+        assert_eq!(os.generation_run_id, Some(uuid_for(101)));
+    };
+
+    let saved = db.current_quota(&profile_id).unwrap().unwrap();
+    assert_all(&saved);
+
+    let snapshot = db.backup_snapshot().unwrap();
+    openusage_storage::validate_backup_snapshot(
+        &snapshot.bytes,
+        openusage_storage::CURRENT_SCHEMA_VERSION,
+    )
+    .unwrap();
+    drop(db);
+    let reopened = Storage::open(&db_path, &KEY).unwrap();
+    assert_all(&reopened.current_quota(&profile_id).unwrap().unwrap());
+}

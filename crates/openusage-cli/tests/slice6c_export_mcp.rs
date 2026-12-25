@@ -2412,3 +2412,242 @@ mod fixed_clock {
         );
     }
 }
+
+#[test]
+fn export_negative_balance_csv_and_plain_text_preview_regressions() {
+    let home = tempfile::tempdir().unwrap();
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let (_workspace, mut storage) = create_key_file_workspace(home.path());
+    let out_dir = home.path().join("exports");
+    fs::create_dir_all(&out_dir).unwrap();
+    fs::set_permissions(&out_dir, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let observed = "2026-12-19T08:00:00.000Z";
+    let profile_id = "6c100000-0000-4000-8000-000000000001";
+    let home_ref = "6c100000-0000-4000-8000-000000001001";
+    storage
+        .create_profile_for(
+            profile_id,
+            "Overdrawn OpenRouter",
+            home_ref,
+            openusage_storage::ProfileProvider::OpenRouter,
+            openusage_storage::ProfileAuthMode::ApiKey,
+        )
+        .unwrap();
+    storage
+        .record_profile_connection(
+            profile_id,
+            home_ref,
+            openusage_storage::ProfileConnectionState::Connected,
+        )
+        .unwrap();
+    storage
+        .save_profile_balance(
+            profile_id,
+            observed,
+            &[
+                openusage_storage::BalanceEntryInput {
+                    entry_key: "available_usd".into(),
+                    kind: "available".into(),
+                    unit: "USD".into(),
+                    amount: "-12.50".into(),
+                },
+                openusage_storage::BalanceEntryInput {
+                    entry_key: "grant_usd".into(),
+                    kind: "grant".into(),
+                    unit: "USD".into(),
+                    amount: "4.25".into(),
+                },
+            ],
+            true,
+        )
+        .unwrap();
+    let source = storage
+        .set_log_source(
+            "claude",
+            home.path().join("claude-logs").to_str().unwrap(),
+            openusage_storage::LogConsent::Granted,
+            observed,
+        )
+        .unwrap();
+    let period = openusage_locallogs::AgentPeriod {
+        period: openusage_locallogs::UsagePeriod::Day("2026-12-18".into()),
+        total_tokens: 1_500,
+        details: openusage_locallogs::TokenDetails {
+            input_tokens: Some(1_000),
+            output_tokens: Some(500),
+            cache_write_tokens: Some(0),
+            cache_read_tokens: Some(0),
+            reasoning_tokens: None,
+        },
+        estimated_value_micros: Some(25_000),
+        models: vec![openusage_locallogs::ModelDetail {
+            model: "claude-sonnet-4-5".into(),
+            total_tokens: Some(1_500),
+            details: openusage_locallogs::TokenDetails {
+                input_tokens: Some(1_000),
+                output_tokens: Some(500),
+                cache_write_tokens: Some(0),
+                cache_read_tokens: Some(0),
+                reasoning_tokens: None,
+            },
+            estimated_value_micros: Some(25_000),
+        }],
+    };
+    storage
+        .save_grouped_local_scan(&openusage_storage::GroupedLocalScan {
+            tool: "claude",
+            source_ids: std::slice::from_ref(&source.id),
+            time_zone: Some("UTC"),
+            scanner_version: "20.0.48",
+            observed_at_utc: observed,
+            periods: std::slice::from_ref(&period),
+            sessions: None,
+        })
+        .unwrap();
+    drop(storage);
+
+    // B2: Negative-balance CSV export preserves exact signed decimal without formula refusal.
+    let neg_csv = out_dir.join("negative-balance.csv");
+    let (code, _out, err) = run_cli(
+        home.path(),
+        Some(observed),
+        &[
+            "export",
+            "--format",
+            "csv",
+            "--scope",
+            "readings",
+            "--output",
+            neg_csv.to_str().unwrap(),
+            "--yes",
+        ],
+    );
+    assert_eq!((code, err.as_str()), (0, ""), "negative balance CSV failed");
+    let csv_text = fs::read_to_string(&neg_csv).unwrap();
+    let parse_row = |line: &str| -> Vec<String> {
+        line.split(',')
+            .map(|cell| {
+                cell.strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .unwrap_or(cell)
+                    .to_owned()
+            })
+            .collect()
+    };
+    let mut lines = csv_text.lines();
+    let header = parse_row(lines.next().unwrap());
+    let kind_idx = header.iter().position(|c| c == "record_kind").unwrap();
+    let value_idx = header.iter().position(|c| c == "value").unwrap();
+    let unit_idx = header.iter().position(|c| c == "unit").unwrap();
+    let status_idx = header.iter().position(|c| c == "status").unwrap();
+    let has_negative_row = lines.any(|line| {
+        let cols = parse_row(line);
+        cols.get(kind_idx).map(String::as_str) == Some("balance")
+            && cols.get(value_idx).map(String::as_str) == Some("-12.50")
+            && cols.get(unit_idx).map(String::as_str) == Some("USD")
+            && cols.get(status_idx).map(String::as_str) == Some("available")
+    });
+    assert!(
+        has_negative_row,
+        "expected exact -12.50 USD balance row in CSV:\n{csv_text}"
+    );
+
+    // B4: Plain-text `--preview` (without `--json`) emits full 4-line summary and writes no file.
+    let all_preview_path = out_dir.join("all-preview.json");
+    let (code, all_text, err) = run_cli(
+        home.path(),
+        Some(observed),
+        &[
+            "export",
+            "--format",
+            "json",
+            "--scope",
+            "all",
+            "--output",
+            all_preview_path.to_str().unwrap(),
+            "--preview",
+        ],
+    );
+    assert_eq!((code, err.as_str()), (0, ""), "all plain-text preview");
+    let all_lines: Vec<&str> = all_text.lines().collect();
+    assert_eq!(all_lines.len(), 4, "unexpected preview text:\n{all_text}");
+    assert!(
+        all_lines[0].starts_with("Preview: ")
+            && all_lines[0].contains(&format!(
+                "across 1 profiles -> {} (unencrypted, fileExists=false)",
+                all_preview_path.display()
+            )),
+        "line 0: {}",
+        all_lines[0]
+    );
+    assert_eq!(all_lines[1], "Period: all..all");
+    let all_fields: Vec<&str> = all_lines[2]
+        .strip_prefix("Fields: ")
+        .expect("Fields line")
+        .split(", ")
+        .collect();
+    for required in openusage_storage::READINGS_COLUMNS
+        .iter()
+        .chain(openusage_storage::LOCAL_USAGE_COLUMNS.iter())
+    {
+        assert!(
+            all_fields.contains(required),
+            "plain-text all preview missing field `{required}`: {all_fields:?}"
+        );
+    }
+    assert_eq!(
+        all_lines[3],
+        "Redactions: identifiers_included=false, project_names_included=false, secrets_included=false"
+    );
+    assert!(!all_preview_path.exists());
+
+    let local_preview_path = out_dir.join("local-preview.csv");
+    let (code, local_text, err) = run_cli(
+        home.path(),
+        Some(observed),
+        &[
+            "export",
+            "--format",
+            "csv",
+            "--scope",
+            "local",
+            "--since",
+            "2026-12-18",
+            "--until",
+            "2026-12-19",
+            "--output",
+            local_preview_path.to_str().unwrap(),
+            "--preview",
+        ],
+    );
+    assert_eq!((code, err.as_str()), (0, ""), "local plain-text preview");
+    let local_lines: Vec<&str> = local_text.lines().collect();
+    assert_eq!(
+        local_lines.len(),
+        4,
+        "unexpected preview text:\n{local_text}"
+    );
+    assert!(
+        local_lines[0].starts_with("Preview: ")
+            && local_lines[0].contains(&format!(
+                "-> {} (unencrypted, fileExists=false)",
+                local_preview_path.display()
+            )),
+        "line 0: {}",
+        local_lines[0]
+    );
+    assert_eq!(local_lines[1], "Period: 2026-12-18..2026-12-19");
+    let local_fields_line = local_lines[2]
+        .strip_prefix("Fields: ")
+        .expect("Fields line");
+    assert_eq!(
+        local_fields_line,
+        openusage_storage::LOCAL_USAGE_COLUMNS.join(", ")
+    );
+    assert_eq!(
+        local_lines[3],
+        "Redactions: identifiers_included=false, project_names_included=false, secrets_included=false"
+    );
+    assert!(!local_preview_path.exists());
+}

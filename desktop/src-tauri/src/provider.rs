@@ -2796,9 +2796,9 @@ pub(crate) mod tests {
             2
         );
         gone(fixture.child(0));
-        for index in 0..3 {
+        for home in &fixture.homes[..3] {
             assert_eq!(
-                fs::read(fixture.homes[index].1.join("synthetic-existing-marker")).unwrap(),
+                fs::read(home.1.join("synthetic-existing-marker")).unwrap(),
                 b"preserve"
             );
         }

@@ -746,3 +746,265 @@ server.listen(0, '127.0.0.1', () => {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Slice 8 B1 regression: when leagues are shared and `open_browsers == Some(0)`, an idle
+/// `native_sync_tick` must reuse cached league standings instead of returning early, so changed
+/// local usage still uploads immediately on the next idle tick.
+#[cfg(feature = "native-test")]
+#[test]
+fn leagues_shared_zero_browsers_uploads_changed_usage_on_idle_tick() {
+    use openusage_desktop::private_sync::{load_private_sync, native_sync_tick};
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    if std::env::var_os("OPENUSAGE_SLICE8_LEAGUES_IDLE_CHILD").is_some() {
+        let root = PathBuf::from(std::env::var_os("OPENUSAGE_SLICE8_LEAGUES_IDLE_DIR").unwrap());
+        let origin = std::env::var("OPENUSAGE_NATIVE_WEB_ORIGIN").unwrap();
+        let counts_file = root.join("counts.json");
+        let ws_dir = root.join("workspace");
+        make_private_dir(&ws_dir);
+        let db_path = ws_dir.join("openusage.db");
+
+        let vault = MemoryVault::new();
+        let mut ws = open_workspace(ws_dir.clone());
+        assert_eq!(ws.setup(Ok(&vault)).unwrap().storage, StorageState::Ready);
+        let key = vault.key();
+        drop(ws);
+
+        let sync_id = Uuid::parse_str(SYNC_DEVICE).unwrap();
+        {
+            let mut storage = Storage::open(&db_path, &key).unwrap();
+            storage
+                .enroll_private_sync(&origin, sync_id, SYNC_TOKEN, 1)
+                .unwrap();
+            // Empty exclusion set => reviewed = true AND SharedSource::Leagues is shared.
+            storage
+                .set_private_sync_sharing(sync_id, &BTreeSet::new())
+                .unwrap();
+        }
+
+        let service = WorkspaceService::start(Memory::default(), false);
+        {
+            let mut guard = service.0.lock().unwrap();
+            let mut unlocked = open_workspace(ws_dir.clone());
+            assert_eq!(unlocked.bootstrap(Ok(&vault)).storage, StorageState::Ready);
+            *guard = Some(unlocked);
+        }
+
+        let read_counts = || -> serde_json::Value {
+            serde_json::from_str(&fs::read_to_string(&counts_file).unwrap()).unwrap()
+        };
+
+        // Tick 1: initial upload caches league state and /state sets open_browsers = Some(0).
+        native_sync_tick(&service);
+        let counts1 = read_counts();
+        assert_eq!(
+            counts1["state"], 1,
+            "tick 1 must poll /state once to learn open_browsers=0: {counts1}"
+        );
+        assert_eq!(
+            counts1["snapshot"], 1,
+            "tick 1 must upload revision 1: {counts1}"
+        );
+        let view1 =
+            serde_json::to_value(load_private_sync(Some(&json!({})), &service).unwrap()).unwrap();
+        assert_eq!(view1["sharing"]["leagues"], true);
+        assert_eq!(view1["pending"], false);
+        assert!(view1["lastSyncAtMs"].is_number());
+
+        // Record new local usage so the content digest changes while open_browsers remains 0.
+        let now_str = jiff::Timestamp::now()
+            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string();
+        let today = jiff::Timestamp::now()
+            .in_tz("UTC")
+            .unwrap()
+            .date()
+            .to_string();
+        {
+            let mut storage = Storage::open(&db_path, &key).unwrap();
+            let source = storage
+                .set_log_source(
+                    "claude",
+                    root.join("claude-logs").to_str().unwrap(),
+                    LogConsent::Granted,
+                    &now_str,
+                )
+                .unwrap();
+            let period = AgentPeriod {
+                period: UsagePeriod::Day(today),
+                total_tokens: 9_001,
+                details: TokenDetails {
+                    input_tokens: Some(8_000),
+                    output_tokens: Some(1_001),
+                    cache_write_tokens: Some(0),
+                    cache_read_tokens: Some(0),
+                    reasoning_tokens: None,
+                },
+                estimated_value_micros: Some(42_000),
+                models: vec![ModelDetail {
+                    model: "claude-sonnet-4-5".into(),
+                    total_tokens: Some(9_001),
+                    details: TokenDetails {
+                        input_tokens: Some(8_000),
+                        output_tokens: Some(1_001),
+                        cache_write_tokens: Some(0),
+                        cache_read_tokens: Some(0),
+                        reasoning_tokens: None,
+                    },
+                    estimated_value_micros: Some(42_000),
+                }],
+            };
+            storage
+                .save_grouped_local_scan(&GroupedLocalScan {
+                    tool: "claude",
+                    source_ids: std::slice::from_ref(&source.id),
+                    time_zone: Some("UTC"),
+                    scanner_version: "20.0.48",
+                    observed_at_utc: &now_str,
+                    periods: std::slice::from_ref(&period),
+                    sessions: None,
+                })
+                .unwrap();
+        }
+
+        // Tick 2 (non-forced idle tick with leagues shared + 0 browsers): must upload revision 2.
+        native_sync_tick(&service);
+        let counts2 = read_counts();
+        let view2 =
+            serde_json::to_value(load_private_sync(Some(&json!({})), &service).unwrap()).unwrap();
+        service.quit();
+
+        assert_eq!(
+            counts2["snapshot"], 2,
+            "idle tick with leagues shared and 0 browsers must upload changed usage: {counts2}, view={view2}"
+        );
+        assert_eq!(view2["pending"], false);
+        assert_eq!(view2["issue"], json!(null));
+        return;
+    }
+
+    let dir = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let cert = dir.path().join("board-ca.pem");
+    let key = dir.path().join("board-key.pem");
+    let status = Command::new("openssl")
+        .args([
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-sha256",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-keyout",
+        ])
+        .arg(&key)
+        .arg("-out")
+        .arg(&cert)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("run openssl for loopback cert");
+    assert!(status.success(), "openssl cert generation failed");
+
+    let counts_file = dir.path().join("counts.json");
+    fs::write(&counts_file, r#"{"state":0,"snapshot":0,"claim":0}"#).unwrap();
+    let script = r#"
+const fs = require('node:fs');
+const https = require('node:https');
+const [, certPath, keyPath, countsPath] = process.argv;
+const counts = { state: 0, snapshot: 0, claim: 0 };
+const browserId = '88888888-8888-4888-8888-8888888888aa';
+const writeCounts = () => fs.writeFileSync(countsPath, JSON.stringify(counts));
+const sendJson = (res, status, obj) => {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+  res.end(body);
+};
+const server = https.createServer(
+  { cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) },
+  (req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const url = req.url || '';
+      if (req.method === 'GET' && /\/state$/.test(url)) {
+        counts.state += 1;
+        writeCounts();
+        sendJson(res, 200, { keyEpoch: '1', browsers: [{ browserId }], openBrowsers: 0 });
+      } else if (req.method === 'PUT' && /\/snapshot$/.test(url)) {
+        counts.snapshot += 1;
+        writeCounts();
+        sendJson(res, 200, { revision: String(counts.snapshot), receivedAtMs: 1797681600000 + counts.snapshot * 1000 });
+      } else if (req.method === 'POST' && /\/refresh\/claim$/.test(url)) {
+        counts.claim += 1;
+        writeCounts();
+        sendJson(res, 200, { requested: false, openBrowsers: 0 });
+      } else {
+        sendJson(res, 404, { error: 'not_found' });
+      }
+    });
+  },
+);
+server.listen(0, '127.0.0.1', () => {
+  process.stdout.write(`https://127.0.0.1:${server.address().port}/\n`);
+});
+"#;
+    let mut node = Command::new("node")
+        .args(["-e", script])
+        .arg(&cert)
+        .arg(&key)
+        .arg(&counts_file)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start loopback HTTPS sync server");
+    let mut origin = String::new();
+    BufReader::new(node.stdout.take().unwrap())
+        .read_line(&mut origin)
+        .expect("read loopback server origin");
+    let _guard = ChildGuard(node);
+    let origin = origin.trim();
+    assert!(
+        origin.starts_with("https://127.0.0.1:"),
+        "bad origin: {origin}"
+    );
+
+    let exe = std::env::current_exe().expect("current test binary path");
+    let output = Command::new(exe)
+        .args([
+            "--exact",
+            "leagues_shared_zero_browsers_uploads_changed_usage_on_idle_tick",
+            "--nocapture",
+        ])
+        .env("OPENUSAGE_SLICE8_LEAGUES_IDLE_CHILD", "1")
+        .env("OPENUSAGE_SLICE8_LEAGUES_IDLE_DIR", dir.path())
+        .env("OPENUSAGE_NATIVE_WEB_ORIGIN", origin)
+        .env("OPENUSAGE_PRIVATE_KEYRING_FIXTURE", dir.path())
+        .output()
+        .expect("spawn child process");
+    assert!(
+        output.status.success(),
+        "child failed ({:?}):\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
