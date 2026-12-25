@@ -11,7 +11,7 @@
   "sourceManifestAlgorithm": "SHA256 of compact JSON array of explicit path/sha256 records",
   "baseCandidatePin": {
     "path": "tests/tools/fixtures/claude-capture-candidate/pin.json",
-    "sha256": "3d02bc0d4a20a8975e13ae0dbed84ead39b9559b3235179ef670acab73e568e4"
+    "sha256": "327dbf4b982ed759aa5ad914f612379f396f44f0e1cd4f5bb82938aa6bccd08f"
   },
   "patches": [
     {
@@ -70,7 +70,7 @@
   "build": {
     "workingDirectory": ".tools/upstream/ccusage-8995f3b7-codex-legacy-identity",
     "command": [
-      "/home/debrato/Projects/OpenUsage/.tools/rust/install/bin/cargo",
+      "/home/synthetic/Projects/OpenUsage/.tools/rust/install/bin/cargo",
       "build",
       "--release",
       "--manifest-path",
@@ -185,7 +185,7 @@
       "executedForThisCandidate": false,
       "baseCandidatePin": {
         "path": "tests/tools/fixtures/claude-capture-candidate/pin.json",
-        "sha256": "3d02bc0d4a20a8975e13ae0dbed84ead39b9559b3235179ef670acab73e568e4"
+        "sha256": "327dbf4b982ed759aa5ad914f612379f396f44f0e1cd4f5bb82938aa6bccd08f"
       }
     }
   },

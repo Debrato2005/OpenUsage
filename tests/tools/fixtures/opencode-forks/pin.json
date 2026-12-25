@@ -1064,7 +1064,7 @@
     "version": "20.0.48-openusage.opencode-records-candidate.1",
     "executableSha256": "b6d6f34c7ae1f2465fcca4ea77de9d72d6488adac3198b71b541fab2b18b1a3c"
   },
-  "runtimePinSha256": "a69d142dc3c982ca3ba47e92a7b0b864ff40c1e18e6c724d6140fea53904d83d",
+  "runtimePinSha256": "cf0764fec4cdcdc54659e39ae830c94f2002a03a30deb1259dfa4a71eb634bfd",
   "additionalSourceFiles": [
     "packages/core/src/id/id.ts"
   ],
@@ -1159,7 +1159,7 @@
   "fixtureFiles": [
     {
       "path": "README.md",
-      "sha256": "0ed2743dc172c3c17446e35f1acd076d9146d76b1ecf524f4840f5c95d92bc8c"
+      "sha256": "4c8d635b5e98aa1810e06b316f0b62ab34afa173ef85b03a97c5a707a3bee535"
     },
     {
       "path": "bootstrap.ts",
