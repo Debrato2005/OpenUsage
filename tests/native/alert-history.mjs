@@ -96,7 +96,7 @@ process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'S
 try {
   evidence.application = { path: application, sha256: await hash(application) }; evidence.seeder = { path: seeder, sha256: await hash(seeder) }; evidence.verifier = { path: verifier, sha256: await hash(verifier) };
   evidence.sourceCommit = sourceCommit(repository);
-  fixture = await createFixture('alert-history', tmpdir()); workspace = dirname(fixture.database);
+  fixture = await createFixture('alert-history', { fallbackRoot: tmpdir() }); workspace = dirname(fixture.database);
   fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   await open(true);
   assert.deepEqual(await call('load_alert_history'), { events: [], truncated: false });

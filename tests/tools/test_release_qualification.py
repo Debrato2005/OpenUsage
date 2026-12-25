@@ -202,7 +202,7 @@ class ReleaseQualificationStaticTests(unittest.TestCase):
         literal = r"""["'`]([a-z0-9_-]+)["'`]"""
         sequence = re.compile(rf"{literal}(?:\s*[,|]\s*{literal})+")
         copies = []
-        excluded = {"node_modules", "target", "dist", "tests", "fixtures", "generated"}
+        excluded = {"node_modules", "target", "dist", "test", "tests", "fixtures", "generated"}
         for folder in ("crates", "desktop", "website", "apps", "packaging", "scripts"):
             for directory, dirs, files in os.walk(ROOT / folder):
                 dirs[:] = [name for name in dirs if name not in excluded]
@@ -214,7 +214,9 @@ class ReleaseQualificationStaticTests(unittest.TestCase):
                     if path.suffix == ".rs":
                         source = source.partition("#[cfg(test)]\nmod tests")[0]
                     for match in sequence.finditer(source):
-                        if ids <= set(re.findall(literal, match.group())):
+                        # A new catalog entry must not hide yesterday's list. Short provider groups are legitimate.
+                        found = set(re.findall(literal, match.group()))
+                        if len(ids & found) >= max(8, len(ids) // 2):
                             line = source.count("\n", 0, match.start()) + 1
                             copies.append(f"{path.relative_to(ROOT)}:{line}")
         self.assertEqual(sorted(copies), [], "derive tool IDs from tools.json")

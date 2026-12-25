@@ -15,21 +15,29 @@ export function stopGroup(child, signal = 'SIGTERM') {
   try { process.kill(-child.pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
 }
 
-export async function createFixture(name, fallbackRoot) {
+export async function createFixture(name, options) {
+  const fallbackRoot = options?.fallbackRoot;
   const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   // The trusted runner gives a short root, because a long checkout path breaks the D-Bus socket limit.
   const short = process.env.OPENUSAGE_NATIVE_FIXTURE_ROOT;
   let temporary = join(repository, '.recovery', 'tmp');
   if (short) temporary = resolve(short);
-  else if (fallbackRoot) temporary = await realpath(fallbackRoot);
+  else if (fallbackRoot) temporary = fallbackRoot;
   if (short || !fallbackRoot) {
     for (const path of short ? [temporary] : [join(repository, '.recovery'), temporary]) {
       try { await mkdir(path, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
       const metadata = await lstat(path);
-      assert.ok(metadata.isDirectory() && !metadata.isSymbolicLink(), 'Native temporary storage must be a real directory.');
+      if (short && metadata.isSymbolicLink()) {
+        const target = await lstat(await realpath(path));
+        assert.ok(target.isDirectory() && target.uid === process.getuid() && (target.mode & 0o777) === 0o700,
+          'A linked runner root must already be private and owned.');
+      } else {
+        assert.ok(metadata.isDirectory(), 'Native temporary storage must be a real directory.');
+        if (path === temporary) await chmod(path, 0o700);
+      }
     }
-    await chmod(temporary, 0o700);
   }
+  temporary = await realpath(temporary);
   // A short owned name keeps the private D-Bus Unix socket below its path limit.
   const root = await mkdtemp(join(temporary, 'n-'));
   let bus;

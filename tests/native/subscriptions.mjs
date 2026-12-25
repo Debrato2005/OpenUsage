@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CODEX_SENTINEL, createFixture, stopGroup } from './private-fixture.mjs';
@@ -70,7 +71,7 @@ async function oracle(label,archive){
 function terms(record){const {provider:_,id:__,profileId:___,amountMinor:____,currencyScale:_____,archived:______,revision:_______,source:________,createdAtUtc:_________,confirmedAtUtc:__________,updatedAtUtc:___________,...input}=record;return input;}
 try{
   await mkdir(output,{recursive:true,mode:0o700});evidence.applicationSha256=await hash(application);evidence.verifierSha256=await hash(verifier);
-  fixture=await createFixture('subscriptions',output);await open(true);
+  fixture=await createFixture('subscriptions', { fallbackRoot: tmpdir() });await open(true);
   const a=(await call('create_profile',{label:'Synthetic account A'})).profiles[0];
   const profiles=(await call('create_profile',{label:'Synthetic account B'})).profiles;const b=profiles.find(p=>p.id!==a.id);
   await driver.execute('location.reload();return true;');await waitFor(()=>driver.execute('return Boolean(document.querySelector("[data-workspace-nav=settings]"));'),'reloaded native renderer');

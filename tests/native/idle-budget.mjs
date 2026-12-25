@@ -34,7 +34,7 @@ const report = { cases: ['AT-52', 'AT-125'], preflight, result: 'failed', platfo
   scope: 'Stock release build, ten synthetic cached accounts, no swap, no collection.', targetsMiB: { tray: 30, open: 200 }, failures: [] };
 const check = (ok, text) => { console.log(ok ? 'ok -' : 'FAILED -', text); if (!ok) report.failures.push(text); };
 
-const fixture = await createFixture('idle-budget', tmpdir());
+const fixture = await createFixture('idle-budget', { fallbackRoot: tmpdir() });
 const unit = `openusage-idle-${process.pid}.scope`;
 let driver, app;
 

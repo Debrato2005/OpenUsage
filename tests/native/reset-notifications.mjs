@@ -85,7 +85,7 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(service, 'SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   evidence.application = { path: application, sha256: await hash(application) }; evidence.seederSha256 = await hash(seeder);
-  fixture = await createFixture('reset-notifications', tmpdir()); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
+  fixture = await createFixture('reset-notifications', { fallbackRoot: tmpdir() }); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   service = spawn('/usr/bin/python3', [join(repository, 'tests/native/notification-service.py'), fixture.root], { env: fixture.environment, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let ready = '', serviceFailure = ''; service.stdout.on('data', chunk => { ready += chunk; }); service.stderr.on('data', chunk => { serviceFailure += chunk; });
   service.once('error', error => { serviceFailure += error.message; });

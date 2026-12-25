@@ -58,7 +58,13 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as ready:
                 probe.bind(("127.0.0.1", port))
                 assert time.monotonic() <= deadline
             finally:
-                os.close(pidfd)
+                # A scanner in a different process group survives killpg. A pidfd cannot target a reused PID.
+                try:
+                    signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    os.close(pidfd)
     finally:
         try:
             os.killpg(parent.pid, signal.SIGKILL)
