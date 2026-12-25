@@ -23,6 +23,17 @@ impl Workspace {
         ActivityStore::new(&self.directory)
     }
 
+    /// Folds waiting journal events without building session views for unused background ticks.
+    pub(crate) fn ingest_agent_activity(&self) {
+        let now = self
+            .wall_time()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|time| i64::try_from(time.as_millis()).ok())
+            .unwrap_or(0);
+        self.activity_store().ingest_pending(now);
+    }
+
     /// Takes in the waiting events and shows the state of each session at the app clock.
     pub fn agent_activity(&self) -> AgentActivityView {
         let now = self

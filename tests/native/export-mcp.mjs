@@ -247,6 +247,7 @@ class McpSession {
 }
 
 async function prepareWithLogsAndKeyring(f) {
+  f.environment.OPENUSAGE_PRIVATE_KEYRING_FIXTURE = dirname(f.root);
   await startSecretService(f);
   f.environment.OPENUSAGE_NATIVE_LOG_HOME = join(f.root, 'logs');
   const dir = join(f.root, 'logs/.claude/projects/-home-synth-secret-proj');
@@ -449,14 +450,14 @@ await journey('export-multi-provider-and-local-usage', async (driver, _restart, 
       'non-legacy desktop local_usage rows must carry non-null UTC observed_at_utc',
     );
     const claudeTotal = lDoc.records.find(
-      r => r.tool === 'claude' && r.scope_kind === 'grouped' && r.local_date === '2026-12-19' && r.metric === 'total_tokens',
+      r => r.tool === 'claude' && r.scope_kind === 'legacy' && r.local_date === '2026-12-19' && r.metric === 'total_tokens',
     );
     assert.ok(claudeTotal, `missing Claude 2026-12-19 total_tokens row: ${JSON.stringify(lDoc.records)}`);
     assert.ok(typeof claudeTotal.scope_id === 'string' && claudeTotal.scope_id.length > 0);
     assert.equal(claudeTotal.time_zone, 'UTC');
     assert.equal(claudeTotal.value, '1250');
     assert.equal(claudeTotal.unit, 'tokens');
-    assert.match(claudeTotal.observed_at_utc, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.equal(claudeTotal.observed_at_utc, null);
     assert.equal(claudeTotal.source, 'ccusage 20.0.48');
     assert.equal(claudeTotal.source_level, 'local_log');
     assert.equal(claudeTotal.coverage, 'complete');

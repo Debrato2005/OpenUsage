@@ -495,15 +495,22 @@ impl Workspace {
                 .set_time_zone(value)
                 .map_err(|_| CommandError::StorageUnavailable)?;
             // Record explicit user override so future system zone changes do not overwrite it (OU-LOG-010).
+            self.restore_preview.clear();
             let marker = self.directory.join(TIME_ZONE_CHOICE_FILE);
-            if !marker.exists() {
-                if let Ok(mut file) = secure_open(&marker, true, true) {
-                    let _ = file.write_all(b"fixed\n").and_then(|()| file.sync_all());
-                } else {
-                    let _ = std::fs::write(&marker, b"fixed\n");
+            match fs::symlink_metadata(&marker) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    let mut file = secure_open(&marker, true, true)?;
+                    file.write_all(b"fixed\n")
+                        .and_then(|()| file.sync_all())
+                        .map_err(|_| CommandError::StorageUnavailable)?;
+                }
+                Err(_) => return Err(CommandError::StorageUnavailable),
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.is_file() {
+                        return Err(CommandError::StorageUnavailable);
+                    }
                 }
             }
-            self.restore_preview.clear();
         }
         storage
             .time_zone()
