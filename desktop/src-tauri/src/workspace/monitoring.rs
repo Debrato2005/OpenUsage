@@ -476,10 +476,7 @@ pub(crate) struct ScheduledCollection {
 
 impl Workspace {
     pub(crate) fn driven_by_clock(&self) -> bool {
-        if self.monitoring.simulation.is_some() {
-            return true;
-        }
-        false
+        self.monitoring.simulation.is_some()
     }
 
     pub(crate) fn wall_time(&self) -> std::time::SystemTime {
@@ -1270,6 +1267,7 @@ impl Workspace {
                     self.connections
                         .device_flows
                         .values()
+                        .filter(|flow| !flow.in_flight)
                         .map(|flow| flow.next_poll),
                 )
                 .min()
@@ -1285,7 +1283,6 @@ impl Workspace {
         now: Instant,
     ) -> Option<ScheduledCollection> {
         self.monitoring.collect_starts();
-        let _ = self.poll_due_device_flows(now);
         let id = self.monitoring.next(now)?;
         let Some(binding) = self.monitoring.entries[&id].eligibility.clone() else {
             let Some(provider) = self.live_adapter_provider(&id) else {

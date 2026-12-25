@@ -180,7 +180,43 @@ pub(super) struct DeviceFlowState {
     pub(super) device_code: Zeroizing<String>,
     pub(super) next_poll: Instant,
     pub(super) interval: Duration,
+    pub(super) generation: u64,
+    pub(super) in_flight: bool,
     pub(super) _lease: provider::multi::CliLoginLease,
+}
+
+pub struct PendingCopilotDeviceFlow {
+    origin: Option<SocketAddrV4>,
+    lease: provider::multi::CliLoginLease,
+}
+
+pub struct StartedCopilotDeviceFlow {
+    start: provider::adapters::DeviceStart,
+    lease: provider::multi::CliLoginLease,
+}
+
+impl PendingCopilotDeviceFlow {
+    pub fn start(self) -> Result<StartedCopilotDeviceFlow, CommandError> {
+        let start = provider::adapters::start_copilot_device(self.origin)?;
+        Ok(StartedCopilotDeviceFlow {
+            start,
+            lease: self.lease,
+        })
+    }
+}
+
+pub(crate) struct DueDeviceFlow {
+    profile_id: String,
+    generation: u64,
+    origin: Option<SocketAddrV4>,
+    device_code: Zeroizing<String>,
+    interval: Duration,
+}
+
+impl DueDeviceFlow {
+    pub(crate) fn poll(&self) -> Result<provider::adapters::DevicePoll, CommandError> {
+        provider::adapters::poll_copilot_device(self.origin, &self.device_code)
+    }
 }
 
 #[derive(Default)]
@@ -190,6 +226,7 @@ pub(super) struct Connections {
     memory: BTreeMap<String, Zeroizing<Vec<u8>>>,
     device: Option<(String, provider::multi::CliLoginLease)>,
     pub(super) device_flows: BTreeMap<String, DeviceFlowState>,
+    next_device_flow_generation: u64,
     pub(super) sent: Vec<String>,
 }
 
@@ -593,24 +630,44 @@ impl Workspace {
         self.list_profiles()
     }
 
-    pub fn start_adapter_device_flow(
+    pub fn prepare_adapter_device_flow(
         &mut self,
         id: &str,
+    ) -> Result<PendingCopilotDeviceFlow, CommandError> {
+        let (provider, _, _, _) = self.cli_profile_context(id)?;
+        if provider != P::GithubCopilot {
+            return Err(CommandError::InvalidArguments);
+        }
+        let lease = self.provider.reserve_cli_login(id)?;
+        Ok(PendingCopilotDeviceFlow {
+            origin: self.connections.adapter_origin,
+            lease,
+        })
+    }
+
+    pub fn finish_adapter_device_flow(
+        &mut self,
+        id: &str,
+        started: StartedCopilotDeviceFlow,
     ) -> Result<provider::multi::ProviderCliLoginResult, CommandError> {
         let (provider, _, _, _) = self.cli_profile_context(id)?;
         if provider != P::GithubCopilot {
             return Err(CommandError::InvalidArguments);
         }
-        let start = provider::adapters::start_copilot_device(self.connections.adapter_origin)?;
-        let lease = self.provider.reserve_cli_login(id)?;
+        let StartedCopilotDeviceFlow { start, lease } = started;
         let interval = Duration::from_secs(start.interval_seconds);
         let next_poll = self.monitoring.now() + interval;
+        self.connections.next_device_flow_generation =
+            self.connections.next_device_flow_generation.wrapping_add(1);
+        let generation = self.connections.next_device_flow_generation;
         self.connections.device_flows.insert(
             id.into(),
             DeviceFlowState {
                 device_code: start.device_code,
                 next_poll,
                 interval,
+                generation,
+                in_flight: false,
                 _lease: lease,
             },
         );
@@ -624,63 +681,104 @@ impl Workspace {
         })
     }
 
-    pub(super) fn poll_due_device_flows(&mut self, now: Instant) -> Result<(), CommandError> {
-        let due: Vec<String> = self
+    pub fn start_adapter_device_flow(
+        &mut self,
+        id: &str,
+    ) -> Result<provider::multi::ProviderCliLoginResult, CommandError> {
+        let started = self.prepare_adapter_device_flow(id)?.start()?;
+        self.finish_adapter_device_flow(id, started)
+    }
+
+    pub(crate) fn claim_due_device_flows(&mut self, now: Instant) -> Vec<DueDeviceFlow> {
+        let mut claimed = Vec::new();
+        for (id, state) in &mut self.connections.device_flows {
+            if !state.in_flight && state.next_poll <= now {
+                state.in_flight = true;
+                claimed.push(DueDeviceFlow {
+                    profile_id: id.clone(),
+                    generation: state.generation,
+                    origin: self.connections.adapter_origin,
+                    device_code: state.device_code.clone(),
+                    interval: state.interval,
+                });
+            }
+        }
+        claimed
+    }
+
+    pub(crate) fn apply_device_flow_poll(
+        &mut self,
+        flow: DueDeviceFlow,
+        outcome: Result<provider::adapters::DevicePoll, CommandError>,
+        now: Instant,
+    ) -> Result<(), CommandError> {
+        let matches = self
             .connections
             .device_flows
-            .iter()
-            .filter(|(_, state)| state.next_poll <= now)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in due {
-            let (code, interval) = match self.connections.device_flows.get(&id) {
-                Some(state) => (state.device_code.clone(), state.interval),
-                None => continue,
-            };
-            match provider::adapters::poll_copilot_device(self.connections.adapter_origin, &code) {
-                Ok(provider::adapters::DevicePoll::Pending) => {
-                    if let Some(state) = self.connections.device_flows.get_mut(&id) {
-                        state.next_poll = now + interval;
-                    }
-                }
-                Ok(provider::adapters::DevicePoll::SlowDown) => {
-                    if let Some(state) = self.connections.device_flows.get_mut(&id) {
-                        state.interval += Duration::from_secs(5);
-                        state.next_poll = now + state.interval;
-                    }
-                }
-                Ok(provider::adapters::DevicePoll::Token(token)) => {
-                    self.connections.device_flows.remove(&id);
-                    self.protect_credential(&id, token)?;
-                    let (provider, _, _, home_ref) = self.cli_profile_context(&id)?;
-                    self.commit_cli_connection_state(
-                        &id,
-                        &home_ref,
-                        ProfileConnectionState::Connected,
-                    )?;
-                    self.set_profile_paused_persisted(&id, false)?;
-                    let manifest =
-                        openusage_locallogs::capabilities::provider_adapter(provider.as_str());
-                    let enabled = manifest
-                        .as_ref()
-                        .is_none_or(|m| self.adapter_enabled(&m.id));
-                    self.monitoring.set_group(
-                        &id,
-                        provider.as_str(),
-                        manifest.as_ref().map_or(Duration::ZERO, adapter_floor),
-                    );
-                    let entry = self.monitoring.entries.entry(id.clone()).or_default();
-                    entry.run_from(now);
-                    if !enabled {
-                        entry.state = MonitoringState::Paused;
-                        entry.due = None;
-                    }
-                }
-                Ok(provider::adapters::DevicePoll::Failed) | Err(_) => {
-                    self.connections.device_flows.remove(&id);
-                    self.revoke_monitoring_profile(&id, MonitoringIssue::SignInRequired);
+            .get(&flow.profile_id)
+            .is_some_and(|state| {
+                state.generation == flow.generation && state.device_code == flow.device_code
+            });
+        if !matches {
+            return Ok(());
+        }
+        match outcome {
+            Ok(provider::adapters::DevicePoll::Pending) => {
+                if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id) {
+                    state.in_flight = false;
+                    state.next_poll = now + flow.interval;
                 }
             }
+            Ok(provider::adapters::DevicePoll::SlowDown) => {
+                if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id) {
+                    state.in_flight = false;
+                    state.interval += Duration::from_secs(5);
+                    state.next_poll = now + state.interval;
+                }
+            }
+            Ok(provider::adapters::DevicePoll::Token(token)) => {
+                self.connections.device_flows.remove(&flow.profile_id);
+                self.protect_credential(&flow.profile_id, token)?;
+                let (provider, _, _, home_ref) = self.cli_profile_context(&flow.profile_id)?;
+                self.commit_cli_connection_state(
+                    &flow.profile_id,
+                    &home_ref,
+                    ProfileConnectionState::Connected,
+                )?;
+                self.set_profile_paused_persisted(&flow.profile_id, false)?;
+                let manifest =
+                    openusage_locallogs::capabilities::provider_adapter(provider.as_str());
+                let enabled = manifest
+                    .as_ref()
+                    .is_none_or(|m| self.adapter_enabled(&m.id));
+                self.monitoring.set_group(
+                    &flow.profile_id,
+                    provider.as_str(),
+                    manifest.as_ref().map_or(Duration::ZERO, adapter_floor),
+                );
+                let entry = self
+                    .monitoring
+                    .entries
+                    .entry(flow.profile_id.clone())
+                    .or_default();
+                entry.run_from(now);
+                if !enabled {
+                    entry.state = MonitoringState::Paused;
+                    entry.due = None;
+                }
+            }
+            Ok(provider::adapters::DevicePoll::Failed) | Err(_) => {
+                self.connections.device_flows.remove(&flow.profile_id);
+                self.revoke_monitoring_profile(&flow.profile_id, MonitoringIssue::SignInRequired);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn poll_due_device_flows(&mut self, now: Instant) -> Result<(), CommandError> {
+        for flow in self.claim_due_device_flows(now) {
+            let outcome = flow.poll();
+            self.apply_device_flow_poll(flow, outcome, now)?;
         }
         Ok(())
     }
@@ -811,13 +909,11 @@ impl Workspace {
         let record_changes =
             |storage: &mut Storage, changes: &[provider::adapters::ChangeRecord]| {
                 for change in changes {
-                    let _ = storage.record_adapter_change(
-                        id,
-                        observed_at_utc,
-                        change.kind,
-                        &change.fields,
-                    );
+                    storage
+                        .record_adapter_change(id, observed_at_utc, change.kind, &change.fields)
+                        .map_err(|_| CommandError::StorageUnavailable)?;
                 }
+                Ok::<(), CommandError>(())
             };
         let is_manual_provider = provider == P::Antigravity;
         match outcome {
@@ -828,9 +924,11 @@ impl Workspace {
                 account_id,
             } => {
                 if let Some(storage) = self.storage.as_mut() {
-                    record_changes(storage, &changes);
+                    record_changes(storage, &changes)?;
                     if let Some(acct) = account_id {
-                        let _ = storage.set_provider_account_id(id, &acct);
+                        storage
+                            .set_provider_account_id(id, &acct)
+                            .map_err(|_| CommandError::StorageUnavailable)?;
                     }
                 }
                 let saved_quota = if let Some(parsed) = quota {
@@ -893,8 +991,14 @@ impl Workspace {
                         openusage_storage::ActivitySourceKind::OfficialArtifact
                     };
                 let now_utc = restore::timestamp(self.wall_time());
+                let entry = self.monitoring.entries.entry(id.into()).or_default();
+                entry.group = provider.as_str().into();
+                entry.state = MonitoringState::Paused;
+                entry.due = None;
+                entry.retry = None;
+                entry.issue = Some(MonitoringIssue::SignInRequired);
                 if let Some(storage) = self.storage.as_mut() {
-                    record_changes(storage, &changes);
+                    record_changes(storage, &changes)?;
                     if let (Ok(request_id), Some(now_utc)) =
                         (provider::new_id(), now_utc.as_deref())
                     {
@@ -909,32 +1013,28 @@ impl Workspace {
                             .flatten()
                             .map(|q| q.provider_version)
                             .unwrap_or_else(|| provider.as_str().into());
-                        let _ = storage.record_operational_failure(
-                            &openusage_storage::OperationalFailure {
-                                request_id,
-                                profile_id: id.into(),
-                                expected_home_reference: home_ref.into(),
-                                expected_binding_id,
-                                provider_version,
-                                source_kind,
-                                observed_at_utc: observed_at_utc.into(),
-                                kind: openusage_storage::OperationalFailureKind::AuthenticationRequired,
-                            },
-                            now_utc,
-                        );
+                        storage
+                            .record_operational_failure(
+                                &openusage_storage::OperationalFailure {
+                                    request_id,
+                                    profile_id: id.into(),
+                                    expected_home_reference: home_ref.into(),
+                                    expected_binding_id,
+                                    provider_version,
+                                    source_kind,
+                                    observed_at_utc: observed_at_utc.into(),
+                                    kind: openusage_storage::OperationalFailureKind::AuthenticationRequired,
+                                },
+                                now_utc,
+                            )
+                            .map_err(|_| CommandError::StorageUnavailable)?;
                     }
                 }
-                let _ = self.commit_cli_connection_state(
+                self.commit_cli_connection_state(
                     id,
                     home_ref,
                     ProfileConnectionState::AuthenticationRequired,
-                );
-                let entry = self.monitoring.entries.entry(id.into()).or_default();
-                entry.group = provider.as_str().into();
-                entry.state = MonitoringState::Paused;
-                entry.due = None;
-                entry.retry = None;
-                entry.issue = Some(MonitoringIssue::SignInRequired);
+                )?;
                 if self.driven_by_clock() {
                     self.drain_notifications();
                 }
@@ -960,20 +1060,17 @@ impl Workspace {
                 })
             }
             O::MissingMethod { field } => {
-                if let Some(storage) = self.storage.as_mut() {
-                    let _ = storage.record_adapter_change(
-                        id,
-                        observed_at_utc,
-                        "missing_method",
-                        &[field],
-                    );
-                }
                 let entry = self.monitoring.entries.entry(id.into()).or_default();
                 entry.group = provider.as_str().into();
                 entry.state = MonitoringState::Paused;
                 entry.due = None;
                 entry.retry = None;
                 entry.issue = Some(MonitoringIssue::Unsupported);
+                if let Some(storage) = self.storage.as_mut() {
+                    storage
+                        .record_adapter_change(id, observed_at_utc, "missing_method", &[field])
+                        .map_err(|_| CommandError::StorageUnavailable)?;
+                }
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -983,18 +1080,15 @@ impl Workspace {
                 })
             }
             O::SourceChanged { fields } => {
-                if let Some(storage) = self.storage.as_mut() {
-                    let _ = storage.record_adapter_change(
-                        id,
-                        observed_at_utc,
-                        "changed_field",
-                        &fields,
-                    );
-                }
                 let entry = self.monitoring.entries.entry(id.into()).or_default();
                 entry.group = provider.as_str().into();
                 // Keep scheduled adapters Running so the next valid response clears SourceChanged.
                 entry.issue = Some(MonitoringIssue::SourceChanged);
+                if let Some(storage) = self.storage.as_mut() {
+                    storage
+                        .record_adapter_change(id, observed_at_utc, "changed_field", &fields)
+                        .map_err(|_| CommandError::StorageUnavailable)?;
+                }
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -1019,8 +1113,7 @@ impl Workspace {
                 })
             }
             O::Offline => {
-                let _ =
-                    self.commit_cli_connection_state(id, home_ref, ProfileConnectionState::Offline);
+                self.commit_cli_connection_state(id, home_ref, ProfileConnectionState::Offline)?;
                 self.monitoring.entries.entry(id.into()).or_default().group =
                     provider.as_str().into();
                 Ok(multi_provider::ProviderRefreshResult {

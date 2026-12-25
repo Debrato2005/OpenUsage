@@ -73,39 +73,39 @@ impl Report {
                 "No tool logs on this device\n"
             });
         }
-        let width = self
+        let totals: Vec<Option<String>> = self
             .tools
             .iter()
             .map(|t| {
-                grouped(
-                    t.metrics
-                        .total_tokens
-                        .value
-                        .as_deref()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(0),
-                )
-                .len()
-            })
-            .max()
-            .unwrap_or(0);
-        for tool in &self.tools {
-            let total = grouped(
-                tool.metrics
+                t.metrics
                     .total_tokens
                     .value
                     .as_deref()
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(0),
-            );
-            let estimate = match &tool.metrics.estimated_value_usd_micros.value {
-                None => "Estimated value not available".to_string(),
-                Some(micros) => format!("Estimated {}", dollars(micros.parse().unwrap_or(0))),
+                    .and_then(|v| v.parse::<u128>().ok())
+                    .map(grouped)
+            })
+            .collect();
+        let width = totals
+            .iter()
+            .filter_map(|t| t.as_deref().map(str::len))
+            .max()
+            .unwrap_or(0);
+        for (tool, total) in self.tools.iter().zip(totals) {
+            let total_text = match total {
+                Some(n) => format!("{n:>width$} tokens"),
+                None => "Not available".to_string(),
             };
-            out.push_str(&format!(
-                "{:<12} {:>width$} tokens  {}\n",
-                tool.name, total, estimate
-            ));
+            let estimate = match tool
+                .metrics
+                .estimated_value_usd_micros
+                .value
+                .as_deref()
+                .and_then(|v| v.parse::<u128>().ok())
+            {
+                None => "Estimated value not available".to_string(),
+                Some(micros) => format!("Estimated {}", dollars(micros)),
+            };
+            out.push_str(&format!("{:<12} {}  {}\n", tool.name, total_text, estimate));
         }
         out
     }

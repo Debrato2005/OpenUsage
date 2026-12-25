@@ -548,7 +548,11 @@ enum MetaRead {
     Aborted,
 }
 
-fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> MetaRead {
+fn read_codex_session_meta(
+    path: &Path,
+    check: &mut impl FnMut() -> bool,
+    is_cancelled: &mut impl FnMut() -> bool,
+) -> MetaRead {
     use std::io::{BufRead, BufReader, Read};
     const MAX_LINES: usize = 64;
     const MAX_LINE_BYTES: usize = 65_536;
@@ -561,7 +565,7 @@ fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> Met
     let mut reader = BufReader::new(file);
     let mut buf = Vec::new();
     for _ in 0..MAX_LINES {
-        if !check() {
+        if is_cancelled() {
             return MetaRead::Aborted;
         }
         buf.clear();
@@ -603,9 +607,18 @@ fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> Met
 /// Keys match `ccusage`'s relative sessionId (without `.jsonl`). Collisions between `sessions/`
 /// and `archived_sessions/` or conflicting account IDs for the same `payload.id` fail closed to
 /// unattributed. Returns `None` if consent was withdrawn or the scan was cancelled.
+#[allow(dead_code)]
 fn read_codex_session_accounts(
     folder: &Path,
+    check: impl FnMut() -> bool,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    read_codex_session_accounts_inner(folder, check, || false)
+}
+
+fn read_codex_session_accounts_inner(
+    folder: &Path,
     mut check: impl FnMut() -> bool,
+    mut is_cancelled: impl FnMut() -> bool,
 ) -> Option<std::collections::BTreeMap<String, String>> {
     if !check() {
         return None;
@@ -641,7 +654,7 @@ fn read_codex_session_accounts(
             };
             for entry in rd {
                 let Ok(entry) = entry else { return unknown() };
-                if !check() {
+                if is_cancelled() {
                     return None;
                 }
                 seen += 1;
@@ -680,7 +693,7 @@ fn read_codex_session_accounts(
                 if rel_key.is_empty() || rel_key.len() > 256 {
                     return unknown();
                 }
-                match read_codex_session_meta(&path, &mut check) {
+                match read_codex_session_meta(&path, &mut check, &mut is_cancelled) {
                     MetaRead::Aborted => return None,
                     // A different path can still carry the same session ID.
                     // An unreadable or truncated header hides that conflict.
@@ -1084,10 +1097,11 @@ fn scan_source(
         return None;
     }
     let evidence = if source.tool == "codex" {
-        Some(inspect_codex_usage_evidence(
+        Some(inspect_codex_usage_evidence_inner(
             Path::new(&source.folder),
             zone,
             &mut check,
+            || cancellation.is_cancelled(),
         )?)
     } else {
         None
@@ -1143,7 +1157,10 @@ fn scan_source(
     let projects = project_days.and_then(|days| days.finish(&request, &sessions, cancellation));
     let complete = projects.is_some() == named;
     let (session_accounts, observations) = if source.tool == "codex" {
-        let accounts = read_codex_session_accounts(Path::new(&source.folder), &mut check)?;
+        let accounts =
+            read_codex_session_accounts_inner(Path::new(&source.folder), &mut check, || {
+                cancellation.is_cancelled()
+            })?;
         let evidence = evidence.as_ref()?;
         let obs = build_codex_observations(&rows, &sessions, zone, evidence);
         (accounts, obs)
@@ -1265,10 +1282,20 @@ struct CodexCounts {
 }
 
 /// Reads bounded JSONL lines. Serde skips unrelated fields without constructing message trees.
+#[allow(dead_code)]
 fn inspect_codex_usage_evidence(
     folder: &Path,
     zone: &str,
     check: &mut impl FnMut() -> bool,
+) -> Option<CodexUsageEvidence> {
+    inspect_codex_usage_evidence_inner(folder, zone, check, || false)
+}
+
+fn inspect_codex_usage_evidence_inner(
+    folder: &Path,
+    zone: &str,
+    check: &mut impl FnMut() -> bool,
+    mut is_cancelled: impl FnMut() -> bool,
 ) -> Option<CodexUsageEvidence> {
     use std::io::{BufRead, BufReader, Read};
     const MAX_LINES: usize = 10_000;
@@ -1317,7 +1344,7 @@ fn inspect_codex_usage_evidence(
                     out.complete = false;
                     return Some(out);
                 };
-                if !check() {
+                if is_cancelled() {
                     return None;
                 }
                 seen += 1;
@@ -1359,7 +1386,7 @@ fn inspect_codex_usage_evidence(
                 let mut current_model = "unknown".to_string();
                 let mut lines = 0usize;
                 loop {
-                    if !check() {
+                    if is_cancelled() {
                         return None;
                     }
                     lines += 1;
