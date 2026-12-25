@@ -117,27 +117,8 @@ impl SyncRow {
                 "A saved local date falls outside the service UTC date range. Its pinned day zone cannot be changed.",
             ));
         }
-        if !matches!(
-            self.tool.as_str(),
-            "claude"
-                | "codex"
-                | "opencode"
-                | "amp"
-                | "droid"
-                | "codebuff"
-                | "hermes"
-                | "pi"
-                | "goose"
-                | "kilo"
-                | "copilot"
-                | "gemini"
-                | "antigravity"
-                | "kimi"
-                | "qwen"
-                | "openclaw"
-                | "grok"
-                | "zcode"
-        ) || !(1..=64).contains(&self.model.len())
+        if openusage_locallogs::tool(&self.tool).is_none()
+            || !(1..=64).contains(&self.model.len())
             || !self
                 .model
                 .bytes()

@@ -538,32 +538,43 @@ fn stop_owned(child: &mut Child) -> Result<(), ScanError> {
     }
 }
 
-/// Starts the scanner at the lowest CPU priority. A scan keeps every core busy for seconds,
-/// and at the session's priority it makes the whole desktop stutter.
-/// Linux keeps a nice value for each thread and a child copies it from the thread that forks.
-/// So a short-lived thread lowers only its own priority and starts the child.
+/// Starts the scanner at the lowest CPU priority and binds it to the caller's lifetime.
+/// A scan keeps every core busy for seconds, and at the session's priority it makes the
+/// whole desktop stutter. Running these syscalls in `pre_exec` keeps the caller thread's
+/// priority and affinity untouched and keeps `PR_SET_PDEATHSIG` bound to the caller thread
+/// rather than a short-lived helper thread (OU-REL-011).
 #[cfg(target_os = "linux")]
 fn spawn_idle(command: &mut Command) -> std::io::Result<Child> {
-    std::thread::scope(|scope| {
-        scope
-            .spawn(|| {
-                rustix::process::setpriority_process(None, 19)?;
-                // `openusage-ccusage` ignores RAYON_NUM_THREADS and spins across all cores,
-                // tripling total CPU and doubling peak RSS. Pinning the fork thread to one
-                // allowed CPU caps its worker count without leaking to OpenUsage's threads.
-                if let Ok(allowed) = rustix::thread::sched_getaffinity(None)
-                    && let Some(cpu) =
-                        (0..rustix::thread::CpuSet::MAX_CPU).find(|&c| allowed.is_set(c))
-                {
-                    let mut single = rustix::thread::CpuSet::new();
-                    single.set(cpu);
-                    let _ = rustix::thread::sched_setaffinity(None, &single);
-                }
-                command.spawn()
-            })
-            .join()
-            .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
-    })
+    use std::os::unix::process::CommandExt;
+
+    let parent_pid = rustix::process::getpid();
+    // SAFETY: The closure runs in the forked child before execve and calls only
+    // async-signal-safe syscalls with no allocation, locks, or panics:
+    // prctl(PR_SET_PDEATHSIG), getppid, setpriority, sched_getaffinity, and sched_setaffinity.
+    unsafe {
+        command.pre_exec(move || {
+            rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))
+                .map_err(std::io::Error::from)?;
+            // Close the fork-to-prctl race: if the parent died before PR_SET_PDEATHSIG was
+            // installed, the child has already been reparented (OU-REL-011).
+            if rustix::process::getppid() != Some(parent_pid) {
+                return Err(std::io::Error::from(rustix::io::Errno::SRCH));
+            }
+            rustix::process::setpriority_process(None, 19).map_err(std::io::Error::from)?;
+            // `openusage-ccusage` ignores RAYON_NUM_THREADS and spins across all cores,
+            // tripling total CPU and doubling peak RSS. Pinning the child to one
+            // allowed CPU caps its worker count without leaking to OpenUsage's threads.
+            if let Ok(allowed) = rustix::thread::sched_getaffinity(None)
+                && let Some(cpu) = (0..rustix::thread::CpuSet::MAX_CPU).find(|&c| allowed.is_set(c))
+            {
+                let mut single = rustix::thread::CpuSet::new();
+                single.set(cpu);
+                let _ = rustix::thread::sched_setaffinity(None, &single);
+            }
+            Ok(())
+        });
+    }
+    command.spawn()
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
