@@ -9,6 +9,7 @@
 //   refuses POST/enrollment, and returns only eligible aggregate JSON.
 // Synthetic data only, fixed clocks, local SQLite DO stand-in, no external network, no sleeps.
 import assert from 'node:assert/strict';
+import { checkReadBinding, edgeCache } from '../../../tests/support/edge-cache.mjs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -842,4 +843,44 @@ test('OU-NFR-017/018: DO cold wake skips DDL/PRAGMA write tx and #openBrowserCou
     headers: { 'x-openusage-sync-caps': 'open-browsers' },
   })).json();
   assert.equal(afterRevokeDesktop.openBrowsers, 7);
+});
+
+test('SEC-04: exhausted public Weather budget stops before the Board service', async t => {
+  const { env } = makeFixture(t);
+  let calls = 0;
+  env.READ_LIMITER = { limit: async () => ({ success: false }) };
+  const upstream = async () => {
+    calls++;
+    return Response.json({ status: 'unavailable' });
+  };
+  env.BOARD = { fetch: upstream };
+  const request = new Request(`${ORIGIN}/api/public/weather?provider=codex&plan=plus&minutes=300`, {
+    headers: { 'cf-connecting-ip': '203.0.113.9' },
+  });
+  const response = await handle(request, env, upstream, NOW);
+  assert.deepEqual([response.status, calls], [429, 0]);
+});
+
+test('SEC-04: Website deploys the public read limiter', () => checkReadBinding(import.meta.url));
+
+test('SEC-04: a warm public Weather response avoids the upstream service', async t => {
+  const hits = edgeCache(t);
+  const { env } = makeFixture(t);
+  env.READ_LIMITER = { limit: async () => ({ success: true }) };
+  const aggregate = { provider: 'codex', plan: 'plus', minutes: 300, status: 'not_enough' };
+  let calls = 0;
+  const upstream = async () => {
+    calls++;
+    return Response.json(aggregate);
+  };
+  env.BOARD = { fetch: upstream };
+  for (let i = 0; i < 2; i++) {
+    const request = new Request(`${ORIGIN}/api/public/weather?provider=codex&plan=plus&minutes=300`, {
+      headers: { 'cf-connecting-ip': '203.0.113.9' },
+    });
+    const response = await handle(request, env, upstream, NOW);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), aggregate);
+  }
+  assert.deepEqual([hits() > 0, calls], [true, 1]);
 });
