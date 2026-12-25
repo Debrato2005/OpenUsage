@@ -216,6 +216,7 @@ fi
 if has web; then
   check web-build bun run build:web
   check web bun run test:web disclosures.spec.mjs --workers=1 --output="$evidence/web-results"
+  check slice8-web bun run test:web workspace.spec.mjs slice8-public.spec.mjs --workers=1 --output="$evidence/slice8-web-results"
 fi
 if [[ -n $journeys ]]; then
   IFS=, read -r -a list <<<"$journeys"

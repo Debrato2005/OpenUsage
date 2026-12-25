@@ -496,3 +496,221 @@ test('every page offers a GitHub star link to the repository with keyboard acces
   }
   expect(privateCalls).toEqual([]);
 });
+
+test.describe('Slice 8 web', () => {
+  test.use({ timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
+
+  async function linked(page, edit) {
+    const service = await fixture(page);
+    const desktop = await service.enroll();
+    await page.goto(desktop.url);
+    await expect(page.getByText('Waiting for the desktop to sync')).toBeVisible();
+    await desktop.upload(1, exact, false, edit);
+    await expect(page.getByLabel('Token total')).toBeVisible();
+    return { ...service, desktop };
+  }
+
+  test('AT-134 UTC desktop and card fixture retains amounts by period and quota separately', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(now));
+    // Same two rows as desktop_usage_and_share_card_backend_agree_exactly_at134.
+    await linked(page, snapshot => {
+      snapshot.timeZone = 'UTC';
+      const usage = snapshot.localUsage;
+      const source = usage.grouped[0];
+      const today = source.dated[0];
+      usage.fromDate = new Date(now - 86400000).toISOString().slice(0, 10);
+      source.tool = 'claude';
+      source.dated = [
+        { ...today, date: usage.fromDate, totalTokens: '12345', estimatedValueMicros: '500000' },
+        { ...today, totalTokens: '67890', estimatedValueMicros: '1250000' },
+      ];
+      source.datedTotal = { ...source.datedTotal, totalTokens: '80235', estimatedValueMicros: '1750000' };
+      Object.assign(snapshot.profiles[0].quota.limits[0].primary, {
+        usedPercent: 35, resetsAtUtc: new Date(now + 7200000).toISOString(),
+      });
+    });
+    for (const [name, tokens, value] of [
+      [/^Today$/i, '67,890', /^\$1\.250{0,4}$/],
+      [/^(7 days|Last 7 days)$/i, '80,235', /^\$1\.750{0,4}$/],
+    ]) {
+      const period = page.getByRole('button', { name });
+      await expect(period).toBeVisible();
+      await period.press('Enter');
+      await expect(page.getByLabel('Token total').getByText(tokens, { exact: true })).toBeVisible();
+      await expect(page.locator('dt').filter({ hasText: /^Estimated value$/ }).locator('..').locator('dd')).toHaveText(value);
+      await fits(page);
+    }
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    await expect(page.getByText('65%', { exact: true })).toBeVisible();
+  });
+
+  function withPace(state, evenPaceBp, rateBpPerHour, projectedUsedBp) {
+    return snapshot => Object.assign(snapshot.profiles[0].quota.limits[0].primary, {
+      usedPercent: 60, windowDurationMins: '240', resetsAtUtc: new Date(now + 7200000).toISOString(),
+      pace: { state, evenPaceBp, rateBpPerHour, projectedUsedBp },
+    });
+  }
+  const fast = withPace('fast_burn', 5000, 2500, 11000);
+  const fields = [/Fast burn/, /even 50%/i, /110% projected/i];
+
+  test('SC-049 Rust pace follows accepted revisions and clears obsolete projections', async ({ page }) => {
+    const { desktop } = await linked(page, fast);
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    const account = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Work' }) }).last();
+    await expect(account).toContainText('40%');
+    for (const field of fields) await expect(account).toContainText(field);
+    await fits(page);
+    await desktop.upload(2, exact, false, withPace('on_pace', 5000, 1000, 8000));
+    await expect(account).toContainText('On pace');
+    await expect(account).toContainText(/80% projected/i);
+    await expect(account).not.toContainText(/Fast burn|110%/);
+    await desktop.upload(3, exact, false, withPace('idle', 5000, 0, null));
+    await expect(account).toContainText('Idle');
+    await expect(account).not.toContainText(/projected|On pace/i);
+    await desktop.upload(4, exact, false, withPace('not_available', null, null, null));
+    await expect(account).toContainText('Not available');
+    await expect(account).not.toContainText(/Idle|even 50%|projected/i);
+    await expect(account).toContainText('40%');
+  });
+
+  test('SC-056 all twelve providers survive one encrypted revision', async ({ page }) => {
+    const providers = {
+      codex: 'Codex', claude: 'Claude Code', gemini: 'Gemini CLI', antigravity: 'Antigravity',
+      'github-copilot': 'GitHub Copilot', kiro: 'Kiro', openrouter: 'OpenRouter', glm: 'GLM',
+      deepseek: 'DeepSeek', kimi: 'Kimi', minimax: 'MiniMax', cline: 'Cline',
+    };
+    await linked(page, snapshot => {
+      snapshot.profiles = Object.keys(providers).map((provider, i) => ({
+        ...snapshot.profiles[0], provider, alias: null, quota: null, subscriptions: [],
+        accountId: '12345678-1234-4abc-9def-' + String(i + 1).padStart(12, '0'),
+      }));
+    });
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    for (const name of Object.values(providers)) {
+      await expect(page.getByRole('heading', { name: new RegExp('^' + name + ' \\d+$') })).toBeVisible();
+    }
+    await fits(page);
+  });
+
+  test('OU-SYNC-011 a stale quota retains its reading without live pace', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(now));
+    await linked(page, fast);
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    await expect(page.getByText(/Fast burn/)).toBeVisible();
+    await page.clock.setFixedTime(new Date(now + 7200000));
+    await page.reload();
+    await expect(page.getByText(/Stale/)).toBeVisible();
+    await expect(page.getByText('40%', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Fast burn|110% projected/i)).toHaveCount(0);
+    await page.getByText('Reading details').click();
+    await expect(page.getByText('account/rateLimits/read')).toBeVisible();
+    await expect(page.getByText('account quota with unknown application scope')).toBeVisible();
+  });
+
+  test('SC-049 local pace preferences persist independently', async ({ page }) => {
+    await linked(page, fast);
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    const names = [/pace state/i, /even.pace mark/i, /projection/i];
+    for (const [index, name] of names.entries()) {
+      const toggle = page.getByRole('checkbox', { name });
+      await expect(toggle).toBeChecked();
+      await toggle.press('Space');
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Work' })).toBeVisible();
+      await expect(toggle).not.toBeChecked();
+      for (const [other, field] of fields.entries()) {
+        const text = page.getByText(field);
+        if (other === index) await expect(text).toBeHidden();
+        else await expect(text).toBeVisible();
+      }
+      await toggle.press('Space');
+      await expect(page.getByText(fields[index])).toBeVisible();
+    }
+  });
+
+  test('SC-056 private Friends and Leagues vanish after the source is excluded', async ({ page }) => {
+    const { web, desktop } = await linked(page, snapshot => {
+      const monday = now - ((new Date(now).getUTCDay() + 6) % 7) * 86400000;
+      const day = offset => new Date(monday + offset * 86400000).toISOString().slice(0, 10);
+      snapshot.leagues = [{
+        name: 'Copper Circle', weekStart: day(0), weekEnd: day(6),
+        members: [{ alias: 'Copper Finch', organizer: true, you: true, rank: '1',
+          totalTokens: exact, estimatedValueMicros: null, activeDays: '1', tiles: [usageDate] }],
+      }];
+    });
+    await page.goto(web + '/rank');
+    const leagues = page.getByRole('button', { name: 'Leagues', exact: true });
+    await leagues.press('Enter');
+    const standings = page.getByRole('table', { name: 'Copper Circle standings' });
+    await expect(standings).toContainText('Copper Finch');
+    await expect(standings.getByTitle('9,007,199,254,740,993')).toBeVisible();
+    await expect(standings).toContainText('Not available');
+    await fits(page);
+    await desktop.upload(2, '5');
+    await page.goto(web);
+    await expect(page.getByLabel('Token total')).toContainText('5');
+    await page.goto(web + '/rank');
+    await leagues.press('Enter');
+    await expect(page.getByRole('status').filter({ hasText: /no league snapshot/i })).toBeVisible();
+    expect(await page.content()).not.toMatch(/Copper Circle|Copper Finch/);
+  });
+
+  test('SC-056 Weather reads only the chosen aggregate and drops it on a thin group', async ({ page }) => {
+    const { web } = await linked(page, fast);
+    const DB = d1();
+    const db = DB.raw;
+    page.once('close', () => db.close());
+    const block = Math.floor(now / 10800000);
+    db.exec(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<25)
+      INSERT INTO users(id,github_id,login,created_at) SELECT i,i,'cloud-'||i,'2026-01-01' FROM seq;
+      INSERT INTO weather_votes(user_id,grp,block,unusual) SELECT id,'codex|plus|300',${block},id<=9 FROM users;
+      INSERT INTO weather_votes(user_id,grp,block,unusual) SELECT id,'codex|plus|10080',${block},id<=9 FROM users WHERE id<25;`);
+    const reads = [], violations = [];
+    await page.route('**/*', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== web || request.method() !== 'GET') {
+        violations.push(request.method() + ' ' + url.pathname);
+        return route.abort();
+      }
+      if (url.pathname !== '/api/public/weather') return route.continue();
+      const headers = await request.allHeaders();
+      if (headers.cookie || headers.authorization) violations.push('credential');
+      reads.push([...url.searchParams].sort());
+      const response = await handle(new Request(url), { BOARD_ORIGIN: board },
+        (target, init) => publicWorker(new Request(target, init), { DB }, {}, new Date(now)), now);
+      await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+    });
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    const weather = page.getByRole('button', { name: 'Weather', exact: true });
+    await expect(weather).toBeVisible();
+    await weather.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(weather).toBeFocused();
+    expect(await weather.evaluate(element => {
+      const style = getComputedStyle(element);
+      return (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none';
+    })).toBe(true);
+    await weather.press('Enter');
+    const panel = page.getByRole('region', { name: /Community Weather/i });
+    const select = (name, value) => panel.getByRole('combobox', { name }).selectOption(value);
+    await select('Provider', 'codex');
+    await select('Plan', 'plus');
+    await select('Window', '300');
+    await expect(panel.getByText(/\b35%/)).toBeVisible();
+    expect(await panel.evaluate(element => element.getAnimations({ subtree: true })
+      .filter(animation => animation.playState === 'running' && animation.effect.getTiming().iterations === Infinity).length)).toBe(0);
+    await expect(panel).not.toContainText(/cloud-|outage|throttl|provider changed/i);
+    await fits(page);
+    await select('Window', '10080');
+    await expect(panel.getByText('Not enough reports yet')).toBeVisible();
+    await expect(panel).not.toContainText(/\d+%|cloud-|24 reports/i);
+    for (const minutes of ['300', '10080']) {
+      expect(reads).toContainEqual([['minutes', minutes], ['plan', 'plus'], ['provider', 'codex']]);
+    }
+    for (const query of reads) expect(query.map(([key]) => key)).toEqual(['minutes', 'plan', 'provider']);
+    expect(violations).toEqual([]);
+    await fits(page);
+  });
+});

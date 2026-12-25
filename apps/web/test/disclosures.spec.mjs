@@ -64,3 +64,28 @@ for (const path of ['/', '/accounts', '/rank', '/link', '/privacy', '/terms']) {
     expect(external).toEqual([]);
   });
 }
+
+for (const path of ['/privacy', '/terms']) {
+  test('Slice 8 web OU-WEB-009 names every hosted service on ' + path, async ({ page }) => {
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      const response = await handle(new Request(url), { ASSETS }, async () => new Response(null, { status: 503 }), now);
+      await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
+    });
+    await page.goto(origin + path);
+    const article = page.getByRole('article');
+    const text = await article.innerText();
+    for (const term of [/private sync/i, /rank|leaderboard/i, /public profiles?|profiles/i, /leagues/i, /weather/i]) {
+      expect.soft(text).toMatch(term);
+    }
+    if (path === '/privacy') {
+      for (const term of [/encrypt/i, /daily.{0,150}400 days/is, /monthly/i, /reports.{0,80}30 days/is,
+        /votes.{0,80}24 hours/is, /leav.{0,200}membership/is]) expect.soft(text).toMatch(term);
+    } else {
+      expect(text).toMatch(/self-reported/i);
+      expect(text).toMatch(/flagged|moderation/i);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
