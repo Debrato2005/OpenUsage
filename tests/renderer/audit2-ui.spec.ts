@@ -45,7 +45,7 @@ function bounded(script: string) {
   return JSON.parse(run.stdout) as unknown;
 }
 
-test.describe('F-02 the last calendar day (OU-REL-007, OU-UI-032)', () => {
+test.describe('F-02 the last calendar day (OU-UI-032)', () => {
   test('a calendar that ends on 9999-12-31 ends', () => {
     const script = (from: string, to: string) => bounded(`
       import { calendar } from './desktop/src/stage/calendar';
@@ -77,9 +77,14 @@ test.describe('F-02 the last calendar day (OU-REL-007, OU-UI-032)', () => {
     await page.reload({ waitUntil: 'commit' });
     await shows('[data-overview-strip="tokens"] [data-exact-value]', /^7$/, 'Overview');
     await openScene(page, 'days');
-    for (const picture of ['Fingerprint', 'Records']) {
+    for (const [picture, option, table, day] of [
+      ['Fingerprint', 'fingerprint', 'Usage fingerprint', /9999-12-31\s+7\b/],
+      ['Records', 'records', 'Personal records in this period', /9999-12-31\s+\S/],
+    ] as const) {
       await page.locator('.stage-options').getByRole('group', { name: 'Show as', exact: true }).getByRole('button', { name: picture, exact: true }).click({ noWaitAfter: true });
-      await shows('[data-stage]', /Dec 31/, picture);
+      const stage = `[data-stage="days"][data-stage-option="${option}"]`;
+      await shows(`${stage} caption`, new RegExp(`^${table}$`), picture);
+      await shows(`${stage} table`, day, `${picture}, the last day`);
     }
   });
 });
@@ -87,16 +92,19 @@ test.describe('F-02 the last calendar day (OU-REL-007, OU-UI-032)', () => {
 test.describe('CDR-02 a replay and a model without every price (OU-STATE-002, OU-STATE-003, OU-LOG-013)', () => {
   const opus = 'claude-opus-5-5';
   // Rust adds a model only when each of its rows has a price. A tool may show the priced part with the mark Incomplete.
-  async function replayed(page: Page, bare: (date: string) => boolean) {
+  /** The value of Claude Code and of its only model on each day, in micros. The amounts are on days that every shown step has passed. */
+  async function replayed(page: Page, days: Record<string, string | null>, usual: string | null = '0') {
     await openMachine(page);
-    await page.addInitScript(({ opus, dates }) => {
+    await page.addInitScript(({ opus, days, usual }) => {
       const core = (window as unknown as Tauri).__TAURI__.core, inner = core.invoke;
       core.invoke = async (command, args = {}) => {
-        const reply = await inner(command, args) as { startDate: string; endDate: string; tools: { tool: string }[]; models: { tool: string; model: string; estimatedValueUsdMicros: string | null }[] };
-        if (command !== 'load_local_usage' || !dates.some(date => date >= reply.startDate && date <= reply.endDate)) return reply;
-        return { ...reply, tools: reply.tools.map(t => t.tool === 'claude' ? { ...t, estimateComplete: false } : t), models: reply.models.map(m => m.model === opus ? { ...m, estimatedValueUsdMicros: null } : m) };
+        const reply = await inner(command, args) as { startDate: string; endDate: string; tools: { tool: string; totalTokens: string }[]; models: { tool: string }[] };
+        if (command !== 'load_local_usage' || reply.startDate !== reply.endDate) return reply;
+        const value = reply.startDate in days ? days[reply.startDate]! : usual, claude = reply.tools.find(t => t.tool === 'claude');
+        return { ...reply, tools: reply.tools.map(t => t === claude ? { ...t, estimatedValueUsdMicros: value, estimateComplete: value !== null } : { ...t, estimatedValueUsdMicros: '0', estimateComplete: true }),
+          models: [...claude ? [{ tool: 'claude', model: opus, totalTokens: claude.totalTokens, estimatedValueUsdMicros: value }] : [], ...reply.models.filter(m => m.tool !== 'claude').map(m => ({ ...m, estimatedValueUsdMicros: '0' }))] };
       };
-    }, { opus, dates: Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 10, 21 + i)).toISOString().slice(0, 10)).filter(bare) });
+    }, { opus, days, usual });
     await page.reload();
     const strip = (id: string) => page.locator(`[data-overview-strip="${id}"]`);
     await expect(strip('model')).toContainText(opus);
@@ -113,61 +121,75 @@ test.describe('CDR-02 a replay and a model without every price (OU-STATE-002, OU
   }
   const row = (page: Page, name: string) => page.locator('[data-detail-panel][open] dt', { hasText: new RegExp(`^${name}$`) }).locator('xpath=following-sibling::dd[1]');
 
-  test('a step of the replay gives the model no amount after a day without its price', async ({ page }) => {
-    const bare = '2026-11-24', strip = await replayed(page, date => date === bare);
-    const day = (since: string) => page.evaluate(async ({ since, opus }) => (await (window as unknown as Tauri).__TAURI__.core.invoke('load_local_usage', { since, until: since, period: 'day' }) as { models: { model: string; estimatedValueUsdMicros: string | null }[] }).models.find(m => m.model === opus)?.estimatedValueUsdMicros, { since, opus });
-    expect(await day(bare), 'the model has usage and no price on that day').toBeNull();
-    expect(await day('2026-11-26'), 'and a price on another one').toMatch(/^[1-9]/);
+  const priced = { '2026-11-24': '1250000', '2026-11-26': '2500000' }, bare = '2026-11-28';
+  /** Checks that the synthetic days have usage, then reads both amounts of one step in the middle. */
+  async function amounts(page: Page, days: Record<string, string | null>, usual?: string | null) {
+    const strip = await replayed(page, days, usual);
+    for (const [date, value] of Object.entries(days)) expect(await page.evaluate(async ({ date, opus }) => (await (window as unknown as Tauri).__TAURI__.core.invoke('load_local_usage', { since: date, until: date, period: 'day' }) as { models: { model: string; estimatedValueUsdMicros: string | null }[] }).models.find(m => m.model === opus)?.estimatedValueUsdMicros, { date, opus }), `usage on ${date}`).toBe(value);
+    const mark = await strip('value').getByText('Incomplete', { exact: true }).count();
     await strip('value').getByRole('button').click();
-    await expect(row(page, 'Claude Code')).toHaveText(/^\$[\d,.]*[1-9][\d,.]*\. Some models have no price\.$/);
-    await expect(strip('value')).toContainText('Incomplete');
+    const tool = await row(page, 'Claude Code').innerText();
     await page.locator('[data-detail-panel][open] [data-detail-panel-close]').click();
     await strip('model').getByRole('button').click();
     await expect(row(page, 'Model')).toHaveText(opus);
-    await expect(row(page, 'Estimated value')).toHaveText('Not available');
+    return { mark, tool, model: await row(page, 'Estimated value').innerText() };
+  }
+
+  test('after a day without a price, the tool gives the priced part and the model gives no amount', async ({ page }) => {
+    expect(await amounts(page, { ...priced, [bare]: null })).toEqual({ mark: 1, tool: '$3.75. Some models have no price.', model: 'Not available' });
   });
 
-  test('with every price the same step gives the exact amount', async ({ page }) => {
-    const strip = await replayed(page, () => false);
-    await strip('model').getByRole('button').click();
-    await expect(row(page, 'Model')).toHaveText(opus);
-    await expect(row(page, 'Estimated value')).toHaveText(/^\$[\d,.]*[1-9][\d,.]* at public API prices, not money paid$/);
+  test('with every price, both give the exact amount', async ({ page }) => {
+    expect(await amounts(page, { ...priced, [bare]: '10000' })).toEqual({ mark: 0, tool: '$3.76', model: '$3.76 at public API prices, not money paid' });
+  });
+
+  test('days without any price give no amount', async ({ page }) => {
+    expect(await amounts(page, { [bare]: null }, null)).toMatchObject({ tool: 'Not available', model: 'Not available' });
+  });
+
+  test('measured zeros give zero', async ({ page }) => {
+    expect(await amounts(page, { [bare]: '0' })).toEqual({ mark: 0, tool: '$0.00', model: '$0.00 at public API prices, not money paid' });
   });
 });
 
 test.describe('INV-09 the cache read rate of a tool (OU-CACHE-002, AT-144)', () => {
-  const none = 'Not available';
-  // [uncached input, cache reads, cache writes, output, reasoning], then the rate that Rust sends and the rate on the page.
-  const cases: [string, (number | null)[], string | null, RegExp][] = [
-    ['output and reasoning stay outside: 18 of 100 input', [82, 18, 0, 90, 10], '18', /^18(\.0+)?%$/],
-    ['a cache write is input and counts once', [32, 18, 50, 100, null], '18', /^18(\.0+)?%$/],
-    ['zero reads of 10 is a measured zero', [10, 0, 0, 90, null], '0', /^0(\.0+)?%$/],
-    ['no input at all has no rate', [0, 0, 0, 90, null], null, /^Not available$/],
-    ['a missing input count has no rate', [null, 18, 0, 90, null], null, /^Not available$/],
-    ['a missing cache write count has no rate', [82, 18, null, 90, null], null, /^Not available$/],
+  // [uncached input, cache reads, cache writes, output, reasoning], then the rate or the reason that Rust sends, and the rate on the page.
+  const cases: [string, (number | null)[], string | null, string | null, RegExp][] = [
+    ['output and reasoning stay outside: 18 of 100 input', [82, 18, 0, 90, 10], '18', null, /^18(\.0+)?%$/],
+    ['a cache write is input and counts once', [32, 18, 50, 100, null], '18', null, /^18(\.0+)?%$/],
+    ['zero reads of 10 is a measured zero', [10, 0, 0, 90, null], '0', null, /^0(\.0+)?%$/],
+    ['no input at all has no rate', [0, 0, 0, 90, null], null, 'No input tokens', /^Not available/],
+    ['a missing input count has no rate', [null, 18, 0, 90, null], null, 'Input tokens missing', /^Not available/],
+    ['a missing cache read count has no rate', [82, null, 0, 90, null], null, 'Cache reads missing', /^Not available/],
+    ['a missing cache write count has no rate', [82, 18, null, 90, null], null, 'Cache writes missing', /^Not available/],
+    // Every count is there, so only the reply of Rust says that they do not belong together.
+    ['counts of different scopes have no rate', [82, 18, 0, 90, null], null, 'Incompatible scope', /^Not available/],
+    ['counts with an unknown overlap have no rate', [82, 18, 0, 90, null], null, 'Overlap unknown', /^Not available/],
+    ['more reads than input have no rate', [82, 18, 0, 90, null], null, 'Cache reads exceed input', /^Not available/],
   ];
-  for (const [name, counts, percent, shown] of cases) test(name, async ({ page }) => {
+  for (const [name, counts, percent, reason, shown] of cases) test(name, async ({ page }) => {
     await openMachine(page);
-    await page.addInitScript(({ counts, percent }) => {
+    await page.addInitScript(({ counts, percent, reason }) => {
       const core = (window as unknown as Tauri).__TAURI__.core, inner = core.invoke;
       core.invoke = async (command, args = {}) => {
         const reply = await inner(command, args) as { tools: { tool: string }[] };
         if (command !== 'load_local_usage') return reply;
         const text = (n: number | null) => n === null ? null : String(n), [input, read, write, output, reasoning] = counts;
         return { ...reply, tools: reply.tools.map(t => t.tool !== 'claude' ? t : { ...t, inputTokens: text(input!), cacheReadTokens: text(read!), cacheWriteTokens: text(write!), outputTokens: text(output!), reasoningTokens: text(reasoning!),
-          totalTokens: String([input, read, write, output].reduce<number>((sum, n) => sum + (n ?? 0), 0)), inputCacheHitPercent: percent, cacheHitReason: percent === null ? 'No input rate' : null }) };
+          totalTokens: String([input, read, write, output].reduce<number>((sum, n) => sum + (n ?? 0), 0)), inputCacheHitPercent: percent, cacheHitReason: reason }) };
       };
-    }, { counts, percent });
+    }, { counts, percent, reason });
     await page.reload();
     await expect(page.locator('[data-overview-strip="tokens"] [data-exact-value]')).toHaveAttribute('data-exact-value', /[1-9]/);
     await page.keyboard.press('Control+k');
     await page.locator('[data-find][open]').getByRole('combobox').fill('tool claude');
     await page.keyboard.press('Enter');
-    const dock = page.locator('[data-entity-dock="tool:claude"]'), rate = (root: ReturnType<Page['locator']>) => root.locator('dt', { hasText: /^Cache read$/ }).locator('xpath=following-sibling::dd[1]');
+    const dock = page.locator('[data-entity-dock="tool:claude"]'), details = page.locator('[data-detail-panel][open]'), rate = (root: ReturnType<Page['locator']>) => root.locator('dt', { hasText: /^Cache read$/ }).locator('xpath=following-sibling::dd[1]');
     await expect(rate(dock)).toHaveText(shown);
     await dock.locator('.entity-dock-value').click();
-    await expect(rate(page.locator('[data-detail-panel][open]'))).toHaveText(shown);
-    if (percent === null) await expect(rate(dock)).toHaveText(none);
+    await expect(rate(details)).toHaveText(shown);
+    // The details hold the reasons (OU-DES-007).
+    if (reason) await expect(details.getByText(reason)).toBeVisible();
   });
 });
 
@@ -338,7 +360,7 @@ test.describe('RS-06 the coverage of saved plans (OU-STATE-002, OU-STATE-003)', 
 test.describe('RS-07 Settings → Website while a check is slow (OU-SEC-023, OU-SYNC-009, OU-SYNC-020)', () => {
   const pane = (page: Page) => page.locator('#settings-website'), key = (page: Page, name: string) => pane(page).getByRole('button', { name, exact: true });
   const sent = (page: Page, command: string) => page.evaluate(command => (window as unknown as { site: { calls: string[] } }).site.calls.filter(own => own === command).length, command);
-  async function open(page: Page, state: 'linked' | 'linking') {
+  async function open(page: Page, state: 'linked' | 'linking', waits?: string) {
     await openMachine(page);
     await page.addInitScript(state => {
       const core = (window as unknown as Tauri).__TAURI__.core, inner = core.invoke, calls: string[] = [], browsers = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
@@ -361,6 +383,7 @@ test.describe('RS-07 Settings → Website while a check is slow (OU-SEC-023, OU-
     await page.addInitScript(gateIpc);
     await page.reload();
     await navigate(page, 'settings');
+    if (waits) await hold(page, waits);
     await openPane(page, 'website');
     await expect(key(page, state === 'linked' ? 'Sync now' : 'Open GitHub')).toBeEnabled();
   }
@@ -396,6 +419,25 @@ test.describe('RS-07 Settings → Website while a check is slow (OU-SEC-023, OU-
     await expect(pane(page).getByRole('checkbox', { name: 'Codex' })).not.toBeChecked();
     await expect(pane(page)).toContainText('1 left out');
     await expect(pane(page)).not.toContainText('Not yet');
+  });
+
+  test('the first list of browsers does not bring back a sharing choice or the time before the sync', async ({ page }) => {
+    const list = 'load_private_sync_browsers';
+    await open(page, 'linked', list);
+    // The pane asks for this list once, when it opens. No timer asks again.
+    await expect.poll(() => heldCount(page, list)).toBe(1);
+    await hold(page);
+    await pane(page).getByText('Leave something out').click();
+    await pane(page).getByRole('checkbox', { name: 'Codex' }).uncheck();
+    await key(page, 'Save').click();
+    await expect(pane(page)).toContainText('1 left out');
+    await key(page, 'Sync now').click();
+    await expect(pane(page)).not.toContainText('Not yet');
+    await release(page, list);
+    await expect(pane(page)).toContainText('1 left out');
+    await expect(pane(page).getByRole('checkbox', { name: 'Codex' })).not.toBeChecked();
+    await expect(pane(page)).not.toContainText('Not yet');
+    await expect(key(page, 'Remove')).toHaveCount(2);
   });
 
   test('an old reply does not undo Pause or Unlink', async ({ page }) => {
@@ -467,8 +509,17 @@ test.describe('RS-08 the Rank board in a narrow window (OU-ACC-007, OU-BOARD-014
     await navigate(page, 'rank');
     await showView(page, 'Board');
     const rows = rank(page).locator('[data-rank-row]'), by = (name: string) => rank(page).getByRole('group', { name: 'Rank by', exact: true }).getByRole('button', { name, exact: true }).click();
-    /** The measures that a person can see in each row, inside that row. */
-    const seen = () => rows.evaluateAll(all => all.map(row => { const box = row.getBoundingClientRect(); return [...row.querySelectorAll('.rank-metric-col')].filter(node => { const own = node.getBoundingClientRect(); return own.width > 0 && own.height > 0 && own.left >= box.left && own.right <= box.right && own.top >= box.top - 1 && own.bottom <= box.bottom + 1; }).map(node => node.textContent); }));
+    /** The measures that a person can see in each row: painted, and inside the row and every box that cuts its content. */
+    const seen = () => rows.evaluateAll(all => all.map(row => [...row.querySelectorAll<HTMLElement>('.rank-metric-col')].filter(node => {
+      const own = node.getBoundingClientRect();
+      if (!own.width || !own.height || node.scrollWidth > node.clientWidth + 1 || !node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+      for (let box: HTMLElement | null = node; box; box = box === row ? null : box.parentElement) {
+        const style = getComputedStyle(box), edge = box.getBoundingClientRect();
+        if (style.clipPath !== 'none' || Number(style.opacity) < .5) return false;
+        if ((box === row || style.overflow !== 'visible') && (own.left < edge.left - 1 || own.right > edge.right + 1 || own.top < edge.top - 1 || own.bottom > edge.bottom + 1)) return false;
+      }
+      return own.left >= 0 && own.right <= innerWidth;
+    }).map(node => node.textContent)));
     await expect(rows.first()).toContainText('synthetic-user');
     await expect.poll(seen).toEqual([['7,000,000,000'], ['5,000,000,000'], ['3,000,000,000']].map(own => expect.arrayContaining(own)));
     await by('Estimated value');
@@ -540,6 +591,28 @@ test.describe('RS-09 Leagues (OU-LEAGUE-001, OU-LEAGUE-003)', () => {
     await expect(rows(page).first()).toContainText('4M');
   });
 
+  test('a week that answers late does not show its numbers under this week', async ({ page }) => {
+    await open(page);
+    await hold(page, 'standings');
+    await page.getByRole('button', { name: 'Previous week' }).click();
+    await expect.poll(() => heldCount(page, `standings:${A}:2026-12-07`)).toBe(1);
+    await page.getByRole('button', { name: 'Next week' }).click();
+    await expect(page.locator('[data-league-week]')).toHaveText('This week');
+    // League requests go one at a time (rank/queue.ts), so the old week answers while the new request still waits its turn.
+    const old = rows(page).filter({ hasText: '4M' });
+    await release(page, `standings:${A}:2026-12-07`);
+    // This week either stayed on the page or is asked for again. Both leave no number of the old week.
+    await expect.poll(async () => await heldCount(page, `standings:${A}:`) + await rows(page).filter({ hasText: '3M' }).count()).toBeGreaterThan(0);
+    await expect(old).toHaveCount(0);
+    await hold(page);
+    while (await heldCount(page, 'standings')) await release(page, 'standings');
+    await expect(rows(page).first()).toContainText('3M');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(old).toHaveCount(0);
+    await expect(page.locator('[data-league-week]')).toHaveText('This week');
+    await expect(rank(page)).toContainText('Dec 14 – Dec 20, UTC');
+  });
+
   test('an invitation stays with the league that made it', async ({ page }) => {
     await open(page);
     await hold(page, 'invite');
@@ -603,7 +676,7 @@ test.describe('RS-09 Leagues (OU-LEAGUE-001, OU-LEAGUE-003)', () => {
   });
 });
 
-test.describe('F-04 names that every object has (OU-PROJ-003, OU-REL-007)', () => {
+test.describe('F-04 names that every object has (OU-PROJ-003, OU-STATE-008)', () => {
   const inherited = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'];
 
   test('a provider error with such a name gives the general message', async ({ page }) => {

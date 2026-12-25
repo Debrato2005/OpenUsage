@@ -12,14 +12,14 @@ Step 1 on `987112a1`. Synthetic data only. Run `bash tests/acceptance.sh audit2-
 |---|---|---|---|
 | F-01 · OU-WEB-005 | `linkBoard`, called only by the Link website page | Workspace "stays finite in every small room": 324 sizes from 1 to 400 px, in a process with a 5 s limit | `spawnSync bun ETIMEDOUT` |
 | F-01 · OU-WEB-005 | `/` and `/link` without a link → `KeyBoard` → resize | Workspace "stays when its picture has a very small room" | Page error at 200,000 keys, at 60×208, 40×208 and 272×30. A limit in the test stops it before memory fills |
-| F-02 · OU-REL-007, OU-UI-032 | `shiftDay` and `calendar` | Repairs "a calendar that ends on 9999-12-31 ends", 5 s limit. Leap day and 9999-12-30 also checked | `spawnSync bun ETIMEDOUT` |
-| F-02 | Desktop Overview with that day saved, then Days → Fingerprint and Records. The same loop is in `addDays` of `facts.ts`, `records.ts` and `art.tsx` | Repairs "the Overview answers" | Overview gives no answer in 5 s |
-| F-02 | Website Usage, Fingerprint, Records and Compare | Workspace "a synced day 9999-12-31" | Usage gives no answer in 5 s |
-| CDR-02 · OU-STATE-002/003, OU-LOG-013 | Overview replay (`P` or Replay) → `until()` → model → Top model details | Repairs "gives the model no amount after a day without its price" | `$908.91 …` in place of Not available |
-| CDR-02 | Same path → tool | Same case. The priced part stays with Incomplete ([SC-070](srs-clarifications.md#sc-070-refresh-proof-unpriced-models-and-a-failed-presentation-read)) | Part of the case above, green. "With every price" is a guard |
-| INV-09 · OU-CACHE-002, AT-144 | Find → tool → `entity.tsx` dock and its details | Repairs, six cases: 18 of 100 input, a cache write counted once, no input, missing input, missing cache write, zero reads | `9.5%`, `9.0%`, `0.0%`, `16.7%`, `9.5%`. Zero reads is a guard |
-| INV-10 · OU-QUOTA-015, OU-DES-006 | Website Accounts, reading of three minutes whose reset passed | Workspace "says Reset due": 40% stays, no pace, no Stale | `Scheduled reset … 40% Stale` |
-| INV-10 | Same, reading of one hour, then a new reading | Workspace "stays on an old reading and goes with a new one" | Same text |
+| F-02 · OU-UI-032 | `shiftDay` and `calendar` | Repairs "a calendar that ends on 9999-12-31 ends", 5 s limit. Leap day and 9999-12-30 also checked | `spawnSync bun ETIMEDOUT` |
+| F-02 | Desktop Overview with that day saved, then Days → Fingerprint and Records. The same loop is in `addDays` of `facts.ts`, `records.ts` and `art.tsx` | Repairs "the Overview answers": each picture by its own option and table, with the last day | Overview gives no answer in 5 s |
+| F-02 | Website Usage, Days, Fingerprint, Records and Compare | Workspace "a synced day 9999-12-31": day list, Fingerprint day, Personal record and Period comparison, each with the last day | Usage gives no answer in 5 s |
+| CDR-02 · OU-STATE-002/003, OU-LOG-013 | Overview replay (`P` or Replay) → `until()` → Top model and Estimated value details | Repairs "after a day without a price": $1.25, $2.50 and one day without a price. The model is Not available and the tool $3.75 with Incomplete ([SC-070](srs-clarifications.md#sc-070-refresh-proof-unpriced-models-and-a-failed-presentation-read)) | Model `$3.75 …`. The tool part is right |
+| CDR-02 | Same path, every price, no price at all, and measured zeros | Repairs "both give the exact amount" ($3.76), "give no amount" and "give zero" ($0.00) | Three guards |
+| INV-09 · OU-CACHE-002, OU-DES-007, AT-144 | Find → tool → `entity.tsx` dock and its details | Repairs, ten cases. Rates: 18 of 100 input, a cache write counted once, zero reads. No rate, with the reason of Rust in the details: no input, each missing count, and different scopes, unknown overlap or excess reads although every count is there | `9.5%`, `9.0%`, `0.0%`, `16.7%`, and `9.5%` four times. Missing reads: no reason. Zero reads is a guard |
+| INV-10 · OU-QUOTA-015, OU-DES-006 | Website Accounts, open while the reset passes, then a later reading of the same window, then a new window | Workspace "an open page says Reset due": 40%, 39% and 97% stay, no pace, no Stale, no reload | `Scheduled reset … 40% Stale` |
+| INV-10 · OU-SYNC-011 | Same page one hour later, then a new reading, then that one old before its reset | Workspace "an old reading keeps one mark": Reset due on the number, Stale once in the account | Same text |
 | RS-02 · OU-PORT-006, OU-QUOTA-015 | `level()` → tray panel, and a widget. Settings preview uses the same row | Repairs "shows no live meter", one case each: both sign-in states at 65, 35 and 8% | `data-level="plenty"`, not `marked` |
 | RS-03 · OU-PROJ-003, SC-067 | Panel and widget: timer read, then the settings event | Repairs "stays hidden when a read from before presentation mode answers last", one case each | Label and today's tokens return |
 | RS-03 | Late failure of an old read | Repairs "does not replace a newer reading" | Newer 64% replaced by the error |
@@ -27,31 +27,36 @@ Step 1 on `987112a1`. Synthetic data only. Run `bash tests/acceptance.sh audit2-
 | RS-06 · OU-STATE-002/003 | Accounts → account → Coverage, three accounts | Repairs "a block without a reading of one account" | Some `2`, not `1`. Two accounts is a guard |
 | RS-06 | `block()` lower limit | Repairs "a reading just before the first block" | Both `0`, not `1` |
 | RS-07 · OU-SEC-023, OU-SYNC-009/020 | Settings → Website: Remove browser during a slow check | Repairs "does not bring back a browser" | Two browsers, not one |
-| RS-07 | Save what to share, then Sync now | Repairs "a sharing choice or the time before the sync" | Codex checked again |
+| RS-07 | Save what to share, then Sync now, during a slow timed check | Repairs "a sharing choice or the time before the sync" | Codex checked again |
+| RS-07 | The same during the first list of browsers, `load_private_sync_browsers`, that only opening the pane asks for | Repairs "the first list of browsers" | 1 left out is lost |
 | RS-07 | Pause and Unlink | Repairs "does not undo Pause or Unlink" | Guard: the state change already drops the old reply |
 | RS-07 | Failed check while the Unlink question is open. A failed unlink still shows there | Repairs "says nothing inside the question" | One alert inside the question |
 | RS-07 | Open GitHub and Cancel during sign-in | Repairs "runs once", one case each | Both buttons stay enabled |
-| RS-08 · OU-ACC-007, OU-BOARD-014 | Rank → Board → Estimated value, and Tokens | Repairs at 320, 390 and 600 px: the measure is inside each row | Tokens shown, value hidden |
+| RS-08 · OU-ACC-007, OU-BOARD-014 | Rank → Board → Estimated value, and Tokens | Repairs at 320, 390 and 600 px: the measure is painted, not cut, and inside each row | Tokens shown, value hidden |
 | RS-09 · OU-LEAGUE-001/003 | Leagues → another league, and back before it answers | Repairs "the members of another one" | Two rows of the first league under the second name |
 | RS-09 | Previous week | Repairs "the numbers of another one" | Old week's `3M` under the new week |
+| RS-09 | Previous week, then back before it answers | Repairs "a week that answers late": this week, its dates and its rows stay | `4M` of the old week under This week |
 | RS-09 | Invite, then another league | Repairs "an invitation stays" | Code of the first league under the second |
 | RS-09 | Equal tokens | Repairs "Tied". "A distance keeps its number" is a guard | `0 behind Owl friend` |
 | RS-09 | League chosen while the list loads and then fails | Repairs "also when the list failed" | No standings |
 | RS-09 | Sunday to Monday in UTC | Repairs "after Sunday" | New week named, no new read |
 | RS-09 | Two clicks on a member before the dialog opens | Repairs "two clicks on a member" | Guard: current Chromium and WebKit ignore the second `showModal()` |
-| F-04 · OU-PROJ-003, OU-REL-007 | `providerFailure`, and Accounts → Start monitoring that fails with `__proto__` or `constructor` | Repairs "gives the general message" | Object or function in place of text, and the page goes blank |
+| F-04 · OU-PROJ-003, OU-STATE-008 | `providerFailure`, and Accounts → Start monitoring that fails with `__proto__` or `constructor` | Repairs "gives the general message" | Object or function in place of text, and the page goes blank |
 | F-04 | `present` and `modeFor` | Repairs "masks its own commands only", five inherited names | Reply replaced, and the mode asked for once |
 
-**Step 1 evidence.** Linux x86_64. Repairs: 39 cases, exit 1 in each browser, 33 red and 6 guards green, with the same first error in both. Workspace: 5 new cases red in all four projects (20 of 20), and its 72 existing results green. In total 38 different cases are red. No run hung or needed a retry. Type checking and the 13 test hygiene and trusted runner checks pass.
+**Step 1 and Step 3 evidence.** Linux x86_64. Repairs: 47 cases, exit 1 in each browser, 39 red and 8 guards green, with the same results in both. Workspace: 5 new cases red in all four projects (20 of 20), and its 72 existing results green. In total 44 different cases are red. No run hung or needed a retry. Type checking and the 13 test hygiene and trusted runner checks pass.
 
-A trial repair in a temporary copy, not committed, turned all of them green: Repairs 5 times in each browser, Workspace 5 times in each project, all 92 Workspace results, and 63 results of the existing leagues, website, panel, presentation and explore suites in Chromium. This shows that the cases can pass and do not contradict frozen ones.
+A trial repair in a temporary copy, not committed, turned all of them green: Repairs 5 times in each browser, Workspace 5 times in each project, all 92 Workspace results, and 63 results of the existing leagues, website, panel, Rank, presentation and explore suites in Chromium. So the cases can pass and do not contradict frozen ones.
+
+After the Step 2 review, twelve incomplete repairs were tried in the same copy, and each one failed the new cases: an unguarded list of browsers, week replies keyed by league only, a rate from counts alone, no reason, a constant model amount, a tool without prices as $0.00, a hidden and a cut measure, a page time that stands still, Reset due that goes with any later reading, two marks on one number, and a Fingerprint button that does nothing.
 
 Limits for the reviewer:
 
-- **CDR-02:** the audit asks for null for tools too. Rust and SC-070 let a tool show its priced part with Incomplete, so only models must be Not available.
-- **INV-10:** the frozen OU-SYNC-011 case needs Stale on a reading of two hours. An old reading may therefore say both Stale and Reset due. A recent one says only Reset due.
+- **CDR-02:** the audit asks for null for tools too. Rust and SC-070 let a tool show its priced part with Incomplete, so only models must be Not available after one day without a price.
+- **INV-10:** a number shows one mark (OU-DES-006), and that is Reset due after the reset. The frozen OU-SYNC-011 case needs Stale once on the page, so Stale moves from the number to its account. The build has to make this change.
 - **F-01:** the page is never narrower than 320 px, and its picture is then 272 px wide. A narrow window alone does not reach the loop, so the test makes the picture small itself.
 - **RS-06 lower limit:** Rust sends no check from before the range, so only a synthetic reply reaches it.
+- **RS-09 weeks:** league requests go one at a time (`rank/queue.ts`). The old week therefore answers before this week is asked for, and never after its reply.
 - **Not run:** Firefox, the native window and real accounts.
 
 ## December 26 · Slice 9 pre-qualification path table

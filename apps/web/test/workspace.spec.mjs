@@ -862,50 +862,77 @@ test.describe('Audit Wave 2 website', () => {
       usage.grouped[0].dated[0].date = '9999-12-31';
     });
     /** The poll ends at its limit also when the page never answers. The runner then ends the process of that page. */
-    const shows = (selector, wanted, what) => expect.poll(() => page.evaluate(selector => document.querySelector(selector)?.innerText ?? '', selector), { message: what, timeout: 5000 }).toMatch(wanted);
+    const shows = (selector, wanted, what) => expect.poll(() => page.evaluate(selector => document.querySelector(selector)?.textContent ?? '', selector), { message: what, timeout: 5000 }).toMatch(wanted);
     await shows('[aria-label="Token total"]', /9,007,199,254,740,993/, 'Usage');
-    for (const view of ['Fingerprint', 'Records', 'Compare']) {
+    const last = /9999-12-31/, count = /9,007,199,254,740,993/;
+    for (const [view, results] of [
+      ['Days', [['.reading-list', last], ['.reading-list', count]]],
+      ['Fingerprint', [['[aria-label="Fingerprint day"]', last], ['table', /Usage fingerprint[^]*9999-12-31\s*9,007,199,254,740,993/]]],
+      ['Records', [['[aria-label="Personal record"]', last], ['table', /Personal records in this period[^]*9999-12-31\s*[A-Z]/]]],
+      ['Compare', [['[aria-label="Period comparison"]', /Dec 31 to Dec 31/], ['[aria-label="Period comparison"] .displays', count]]],
+    ]) {
       await page.getByRole('button', { name: view, exact: true }).click({ noWaitAfter: true });
-      await shows('main', /\S/, view);
+      for (const [selector, wanted] of results) await shows(selector, wanted, `${view}, ${selector}`);
     }
   });
 
-  const quota = snapshot => Object.assign(snapshot.profiles[0].quota.limits[0].primary, {
-    usedPercent: 60, windowDurationMins: '240', resetsAtUtc: new Date(now + 120_000).toISOString(),
-    pace: { state: 'fast_burn', evenPaceBp: 5000, rateBpPerHour: 2500, projectedUsedBp: 11000 },
-  });
-
-  test('INV-10 OU-QUOTA-015 OU-DES-006 a reading whose reset has passed says Reset due', async ({ page }) => {
-    await page.clock.setFixedTime(new Date(now));
-    await synced(page, quota);
+  /** A desktop snapshot with one reading. The times are in seconds after the first reading. */
+  const quota = (used, observed, reset) => snapshot => {
+    const time = seconds => new Date(now + seconds * 1000).toISOString(), [profile] = snapshot.profiles;
+    snapshot.capturedAtUtc = profile.quota.observedAtUtc = time(observed);
+    Object.assign(profile.quota.limits[0].primary, { usedPercent: used, windowDurationMins: '240', resetsAtUtc: time(reset),
+      pace: { state: 'fast_burn', evenPaceBp: 5000, rateBpPerHour: 2500, projectedUsedBp: 11000 } });
+  };
+  async function accounts(page) {
+    await page.clock.install({ time: new Date(now) });
+    const desktop = await synced(page, quota(60, 0, 120));
     await page.getByRole('link', { name: 'Accounts' }).click();
     const reading = page.locator('.quota-reading');
     await expect(reading).toContainText('40%');
-    await expect(reading).toContainText(/Resets/);
-    await expect(reading).not.toContainText(/Reset due|Stale/i);
-    // The desktop read this three minutes ago, so the reading is not old. Only its window has ended.
-    await page.clock.setFixedTime(new Date(now + 180_000));
-    await page.reload();
+    await expect(reading).toContainText('Resets');
+    return { desktop, reading, stale: page.locator('.account').getByText(/Stale/) };
+  }
+
+  test('INV-10 OU-QUOTA-015 OU-DES-006 an open page says Reset due until a reading has a new window', async ({ page }) => {
+    const { desktop, reading, stale } = await accounts(page);
+    await expect(reading).not.toContainText('Reset due');
+    await expect(reading).toContainText('Fast burn');
+    // The reset passes while the page is open. The reading is three minutes old, so it is not stale.
+    await page.clock.fastForward(180_000);
     await expect(reading).toContainText('Reset due');
-    await expect(reading).not.toContainText(/Stale|Scheduled reset|Resets/);
     await expect(reading.getByText('40%', { exact: true })).toBeVisible();
-    await expect(reading).not.toContainText(/Fast burn|even 50%|projected/i);
+    await expect(reading).not.toContainText(/Scheduled reset|Resets|Fast burn|even 50%|projected/i);
+    await expect(stale).toHaveCount(0);
     await fits(page);
+    // A later reading of the same window does not confirm a new one.
+    await desktop.upload(2, exact, false, quota(61, 170, 120));
+    await expect(reading.getByText('39%', { exact: true })).toBeVisible();
+    await expect(reading).toContainText('Reset due');
+    await expect(stale).toHaveCount(0);
+    await page.clock.fastForward(60_000);
+    await expect(reading).toContainText('Reset due');
+    await desktop.upload(3, exact, false, quota(3, 230, 14_400));
+    await expect(reading.getByText('97%', { exact: true })).toBeVisible();
+    await expect(reading).toContainText('Resets');
+    await expect(reading).not.toContainText('Reset due');
+    await expect(stale).toHaveCount(0);
   });
 
-  test('INV-10 OU-QUOTA-015 Reset due stays on an old reading and goes with a new one', async ({ page }) => {
-    await page.clock.setFixedTime(new Date(now));
-    const desktop = await synced(page, quota);
-    await page.getByRole('link', { name: 'Accounts' }).click();
-    await page.clock.setFixedTime(new Date(now + 3_600_000));
-    await page.reload();
-    const reading = page.locator('.quota-reading');
-    await expect(reading.getByText('40%', { exact: true })).toBeVisible();
+  test('INV-10 OU-QUOTA-015 OU-DES-006 OU-SYNC-011 an old reading keeps one mark, and the account says Stale', async ({ page }) => {
+    const { desktop, reading, stale } = await accounts(page);
+    await page.clock.fastForward(3_600_000);
+    // Reset due is the mark of the number. That the data is old belongs to the account.
     await expect(reading).toContainText('Reset due');
-    await page.clock.setFixedTime(new Date(now));
-    await desktop.upload(2, exact, false, snapshot => Object.assign(snapshot.profiles[0].quota.limits[0].primary, { usedPercent: 3, windowDurationMins: '240', resetsAtUtc: new Date(now + 14_400_000).toISOString() }));
-    await page.reload();
-    await expect(reading).toContainText('97%');
+    await expect(reading).not.toContainText(/Stale|Scheduled reset|Fast burn/);
+    await expect(reading.getByText('40%', { exact: true })).toBeVisible();
+    await expect(stale).toBeVisible();
+    await desktop.upload(2, exact, false, quota(3, 3_590, 14_400));
+    await expect(reading.getByText('97%', { exact: true })).toBeVisible();
+    await expect(reading).not.toContainText('Reset due');
+    await expect(stale).toHaveCount(0);
+    // Old again, now before its reset.
+    await page.clock.fastForward(1_200_000);
+    await expect(stale).toBeVisible();
     await expect(reading).not.toContainText('Reset due');
   });
 });
