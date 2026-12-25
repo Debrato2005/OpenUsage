@@ -1,0 +1,44 @@
+# Scoped mutation-testing configuration for Slice 9 (AT-149, Agreed Fault Set).
+# Covers pure exact arithmetic, reset confirmation, cache/cost normalization, identity grouping,
+# consented local-log ingestion, and strict report parsers without exploding runtime on UI/CLI glue.
+#
+# Run under the heavy-check lock, e.g.:
+#   cargo-mutants mutants --list
+#   cargo-mutants mutants -p openusage-locallogs --test properties
+#   cargo-mutants mutants --in-diff BASE..HEAD
+
+examine_globs = [
+    "crates/openusage-storage/src/pace.rs",
+    "crates/openusage-storage/src/quota_resets.rs",
+    "crates/openusage-storage/src/usage_evidence.rs",
+    "crates/openusage-storage/src/identity.rs",
+    "crates/openusage-storage/src/local_logs.rs",
+    "crates/openusage-storage/src/local_periods.rs",
+    "crates/openusage-storage/src/local_usage_read.rs",
+    "crates/openusage-locallogs/src/pricing.rs",
+    "crates/openusage-locallogs/src/report.rs",
+    "crates/openusage-locallogs/src/agent_report.rs",
+    "crates/openusage-locallogs/src/hours.rs",
+    "crates/openusage-locallogs/src/codex_snapshot.rs",
+]
+
+exclude_globs = [
+    "crates/**/tests/**",
+    "crates/**/*_tests.rs",
+    "crates/**/tests.rs",
+    "desktop/**",
+]
+
+# Regexes match `cargo-mutants --list` output lines, skipping formatting and error-mapper glue.
+exclude_re = [
+    "Debug>::fmt",
+    "Display>::fmt",
+    "::message ->",
+    "replace (write_err|read_err|shape|inconsistent) ->",
+]
+
+skip_calls_defaults = true
+test_tool = "cargo"
+additional_cargo_args = ["--locked"]
+additional_cargo_test_args = ["--locked"]
+minimum_test_timeout = 60
