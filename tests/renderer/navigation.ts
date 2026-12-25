@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export async function closeDetail(page: Page) {
   const detail = page.locator('[data-detail-panel][open]');
@@ -11,14 +11,40 @@ export async function closeDetail(page: Page) {
 // Panels fade in and buttons change colour. A check that reads colours or sizes starts when they rest.
 export const atRest = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null)))).then(() => {});
 
+// Prototype 4 renames some pictures (SC-061). A case may use the earlier name. The new name comes first.
+const renamed: Record<string, Record<string, string[]>> = {
+  parts: { Model: ['Models'], Tool: ['Tools'], Project: ['Projects'], Type: ['Token types'], Weekday: ['Weekdays'] },
+  days: { Squares: ['Columns'] }, map: { Model: ['Models'], Project: ['Projects'], Tool: ['Tools'] },
+  week: { Squares: ['Hours'] }, year: { Squares: ['Calendar'] }, left: { Squares: ['Now'], Plan: ['Plan', 'Forecast'], Coverage: ['Plans', 'History'] },
+  columns: { Weekday: ['Weekdays'], Week: ['Weeks'], Month: ['Months'] },
+};
+/** The button of one choice in a group, under its Prototype 4 name or its earlier one. */
+export async function choiceOf(group: Locator, kind: string, name: string) {
+  await expect(group).toBeVisible();
+  for (const now of [...renamed[kind]?.[name] ?? [], name]) {
+    const choice = group.getByRole('button', { name: now, exact: true });
+    if (await choice.count()) return choice;
+  }
+  return group.getByRole('button', { name, exact: true });
+}
+export const pictures = (page: Page) => page.locator('.stage-options').getByRole('group', { name: 'Show as', exact: true });
 // Opens one view of the Overview, and one picture of that view.
 export async function openScene(page: Page, scene: string, option?: string) {
   await closeDetail(page);
   const tab = page.locator(`[data-scene="${scene}"]`);
   await tab.click();
   await expect(tab).toHaveAttribute('aria-pressed', 'true');
-  if (option) { const choice = page.locator('.stage-options').getByRole('button', { name: option, exact: true }); await choice.click(); await expect(choice).toHaveAttribute('aria-pressed', 'true'); }
+  if (option) { const choice = await choiceOf(pictures(page), scene, option); await choice.click(); await expect(choice).toHaveAttribute('aria-pressed', 'true'); }
   await atRest(page);
+}
+/** The days that every number of the Overview counts, as `first:last`. */
+export const shownDays = (page: Page) => page.locator('[data-year-strip]');
+/** Opens the question for exact dates. */
+export async function openDates(page: Page) {
+  await page.locator('summary, button').filter({ hasText: /^Dates$/ }).filter({ visible: true }).click();
+  const form = page.getByRole('dialog', { name: 'Dates', exact: true }).or(page.getByRole('form', { name: 'Dates', exact: true })).first();
+  await expect(form).toBeVisible();
+  return { from: form.getByLabel(/^(From|First day)$/), to: form.getByLabel(/^(To|Last day)$/), apply: form.getByRole('button', { name: 'Apply', exact: true }) };
 }
 // Opens one view of the Accounts page.
 async function openAccountsView(page: Page, name: 'Accounts' | 'Activity') {

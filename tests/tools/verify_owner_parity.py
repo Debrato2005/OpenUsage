@@ -609,7 +609,7 @@ def compare_usage(
 
 def _run_ccusage(binary: Path, tool: str, timezone: str, home: Path | None) -> dict[str, Any]:
     command = [
-        str(binary),
+        str(binary.resolve(strict=True)),
         tool,
         "daily",
         "--json",

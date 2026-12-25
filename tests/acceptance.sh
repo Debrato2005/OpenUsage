@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: slice2a slice2c slice3a slice3b slice4 slice6a slice7b slice8a slice10a1 dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a slice2c slice3a slice3b slice4 slice6a slice6c slice7b slice8a slice8b slice10a1 slice10a2 dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|slice7b|slice8a|slice10a1|dispatch) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|slice6c|slice7b|slice8a|slice8b|slice10a1|slice10a2|dispatch) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a slice7b slice8a slice10a1 dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a slice6c slice7b slice8a slice8b slice10a1 slice10a2 dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -143,6 +143,11 @@ if has slice6a; then
   check slice6a-prod cargo test --offline --locked -p openusage-cli --test slice6a_bars
   check slice6a cargo test --offline --locked -p openusage-cli --features native-test --test slice6a_bars
 fi
+if has slice6c; then
+  check slice6c-storage cargo test --offline --locked -p openusage-storage --test slice6c_export
+  check slice6c-prod cargo test --offline --locked -p openusage-cli --test slice6c_export_mcp
+  check slice6c-cli cargo test --offline --locked -p openusage-cli --features native-test --test slice6c_export_mcp
+fi
 if has slice7b; then
   check slice7b-build bun run build
   check slice7b-prod cargo test --offline --locked -p openusage-desktop --test slice7b_linux
@@ -154,6 +159,14 @@ if has slice8a; then
   check slice8a-storage cargo test --offline --locked -p openusage-storage --test slice8a_restore_layout
   check slice8a-contract bun run test:contract
   check slice8a-harness node --test tests/tools/test-hygiene.test.mjs
+fi
+if has slice8b; then
+  check slice8b-web-build bun run build:web
+  check slice8b-workers node --test website/leaderboard/test/slice8-backend.test.mjs website/private-sync/test/slice8-multipart.test.mjs
+  check slice8b-storage cargo test --offline --locked -p openusage-storage --test slice8_privacy_and_sync
+  check slice8b-build bun run build
+  check slice8b-desktop-prod cargo test --offline --locked -p openusage-desktop --test slice8_backend
+  check slice8b-desktop-native cargo test --offline --locked -p openusage-desktop --features native-test --test slice8_backend
 fi
 # R1: the production worker with injected time. A missing private bus keeps keys off every keyring.
 # The group fails unless exactly the one R1 test runs and passes.
@@ -185,6 +198,10 @@ if has slice10a1; then
   check slice10a1 bun run test:renderer tests/renderer/machine-foundation.spec.ts --workers=2 --output="$evidence/10a1"
   check slice10a1-first-open node tests/tools/first-open.mjs
 fi
+if has slice10a2; then
+  check slice10a2 bun run test:renderer tests/renderer/machine-overview.spec.ts tests/renderer/stage.spec.ts tests/renderer/workbench.spec.ts tests/renderer/art.spec.ts --workers=2 --output="$evidence/10a2"
+  check slice10a2-speed node tests/tools/first-open.mjs --views --max-ratio 0.5
+fi
 if has renderer; then
   check renderer bun run test:renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts tests/renderer/catalog-consent.spec.ts --workers=1 --output="$evidence/renderer-results"
 fi
@@ -211,7 +228,7 @@ if [[ -n $journeys ]]; then
   for journey in "${list[@]}"; do
     [[ $journey =~ ^[a-z0-9-]+$ && -f tests/native/$journey.mjs ]] || continue
     case $journey in
-      activity-dashboard|adapters|agent-activity|bars|board-cli|board-vault|browser-login|cache-cost|capabilities|cli-status|clipboard|codex-download|codex-refresh|companion-onboarding|daily-chart|deletion-key-store-recovery|device-login-timeout|direct-spacing|first-account-read|heatmap-window|leaderboard|leagues|linux-env|local-data-deletion|local-log-performance|navigation|official-provider|onboarding-discovery|overview-workspace|persistence|profile-options|profiles|provider-backoff|provider-discovery|provider-keyring|provider-lifecycle|provider-source-gate|quota-chart|reference-visual|refresh-cooldown|reliability|reset-countdown|roster|secret-service|share-images|single-instance|slice7b-regressions|slice8a|smoke|summary-details|theme-select|token-rate|viewport|visual|weather-board|weather-votes) ;;
+      activity-dashboard|adapters|agent-activity|bars|board-cli|board-vault|browser-login|cache-cost|capabilities|cli-status|clipboard|codex-download|codex-refresh|companion-onboarding|daily-chart|deletion-key-store-recovery|device-login-timeout|direct-spacing|export-mcp|first-account-read|heatmap-window|leaderboard|leagues|linux-env|local-data-deletion|local-log-performance|navigation|official-provider|onboarding-discovery|overview-workspace|persistence|profile-options|profiles|provider-backoff|provider-discovery|provider-keyring|provider-lifecycle|provider-source-gate|quota-chart|reference-visual|refresh-cooldown|reliability|reset-countdown|roster|secret-service|share-images|single-instance|slice7b-regressions|slice8-sharing|slice8-sync|slice8a|smoke|summary-details|theme-select|token-rate|viewport|visual|weather-board|weather-votes) ;;
       activity-history-export|activity-history|application-export) add_verifier_bins openusage-native-activity-history-fixture openusage-native-activity-verifier ;;
       account-signout|activity-persistence|codex-qualification|collection|device-login|local-log-consent|log-parity|monitoring|operational-alerts|owned-shutdown|pi-qualification|quota-read|subscriptions) add_verifier_bins openusage-native-activity-verifier ;;
       alert-history|reset-notifications) add_verifier_bins openusage-native-activity-verifier openusage-native-alert-fixture ;;
@@ -239,7 +256,7 @@ if [[ -n $journeys ]]; then
   scanner=$trusted/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
   if [[ -x $scanner ]]; then export OPENUSAGE_NATIVE_CCUSAGE=$scanner; fi
   if [[ ,$journeys, == *,connections,* || ,$journeys, == *,capabilities,* || ,$journeys, == *,adapters,* || ,$journeys, == *,agent-activity,* || ,$journeys, == *,projects,* || ,$journeys, == *,background,* || ,$journeys, == *,single-instance,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
-  if [[ ,$journeys, == *,bars,* || ,$journeys, == *,reliability,* || ,$journeys, == *,linux-env,* ]]; then check cli-native-build cargo build --offline --locked -p openusage-cli --features native-test --bin openusage; fi
+  if [[ ,$journeys, == *,bars,* || ,$journeys, == *,export-mcp,* || ,$journeys, == *,reliability,* || ,$journeys, == *,linux-env,* ]]; then check cli-native-build cargo build --offline --locked -p openusage-cli --features native-test --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
   export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_CLI=$bin/openusage OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
     OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_BACKUP_SCANNER=$bin/openusage-native-backup-scan \

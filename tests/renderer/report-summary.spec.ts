@@ -57,15 +57,17 @@ test('the stat grid shows eight cells and the exact cache read share', async ({ 
   await expect(strip(page, 'model')).toContainText(top.model);
 });
 
-test('Parts draws the same squares in each grouping, with exact totals', async ({ page }) => {
+test('Parts keeps one unit in each grouping, with exact totals', async ({ page }) => {
   await open(page);
   await openScene(page, 'parts');
-  const stage = page.locator('[data-stage="parts"]'), first = await stage.getAttribute('data-stage-squares');
-  expect(Number(first)).toBeGreaterThan(0);
-  expect(Number(first)).toBeLessThanOrEqual(600);
+  const stage = page.locator('[data-stage="parts"]'), squares = async () => Number(await stage.getAttribute('data-stage-squares')), first = await squares(), groups = await stage.locator('table tbody tr').count();
+  expect(first).toBeGreaterThan(0);
+  expect(first).toBeLessThanOrEqual(600);
   for (const mode of ['Tool', 'Project', 'Weekday', 'Type', 'Model']) {
     await openScene(page, 'parts', mode);
-    await expect(stage).toHaveAttribute('data-stage-squares', first!);
+    // Each part is rounded to whole squares, so two groupings differ by one for each part at most.
+    const parts = await stage.locator('table tbody tr').count();
+    await expect.poll(async () => Math.abs(await squares() - first), mode).toBeLessThanOrEqual(groups + parts);
     // Each grouping places every token once.
     const cells = await stage.locator('table tbody td').allTextContents();
     expect(cells.reduce((sum, cell) => sum + BigInt(cell.replaceAll(',', '')), 0n), mode).toBe(total);

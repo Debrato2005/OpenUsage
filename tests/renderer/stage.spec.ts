@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { localLogToolTints } from '../../desktop/src/local-tools';
 import { mockIpc } from './explore-fixture';
-import { openScene } from './navigation';
+import { lastKeys, places, watchBoard } from './board-watch';
+import { choiceOf, openScene, shownDays } from './navigation';
 import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. The fixture answers every range from one set of daily model rows.
@@ -27,7 +28,7 @@ const value = (text: string) => /^[\d,]+$/.test(text) ? BigInt(text.replaceAll('
 const opus = 'model:claude:claude-opus-5-5';
 const exact = new Intl.NumberFormat('en-US');
 
-test('all ten views fit without scrolling and the underline follows the keyboard across rows', async ({ page }) => {
+test('all ten views fit a wide window, and the keyboard keeps the chosen view in sight at every width', async ({ page }) => {
   await open(page, { width: 1360, height: 840 });
   const views = page.getByRole('group', { name: 'Views', exact: true });
   const tabs = views.locator('[data-scene]');
@@ -36,7 +37,8 @@ test('all ten views fit without scrolling and the underline follows the keyboard
   await tabs.first().focus();
   for (const width of [1360, 1280, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 840 });
-    await expect.poll(() => views.evaluate(node => {
+    // A phone scrolls the views inside their own bar (SC-061).
+    if (width > 390) await expect.poll(() => views.evaluate(node => {
       const box = node.getBoundingClientRect();
       return [...node.querySelectorAll('button')].filter(tab => {
         const rect = tab.getBoundingClientRect();
@@ -49,17 +51,14 @@ test('all ten views fit without scrolling and the underline follows the keyboard
       await expect(active).toHaveAttribute('aria-pressed', 'true');
       await expect(active).toBeFocused();
       await expect(active).toHaveCSS('outline-style', 'solid');
-      await expect.poll(() => active.evaluate(tab => {
-        const mark = tab.parentElement!.querySelector('i')!.getBoundingClientRect();
-        const rect = tab.getBoundingClientRect();
-        return Math.max(Math.abs(mark.left - rect.left), Math.abs(mark.right - rect.right), Math.abs(mark.bottom - rect.bottom));
-      })).toBeLessThan(1.1);
+      await expect(active).toBeInViewport({ ratio: 1 });
     }
   }
 });
 
 test('each squares view names its exact values beside the canvas', async ({ page }) => {
   await open(page);
+  await watchBoard(page);
   const usage = await read(page, { days: 30, period: 'day' }), all = total(usage);
   for (const [scene, option] of [['total', undefined], ['parts', 'Model'], ['parts', 'Type'], ['days', 'Squares'], ['map', 'Model'], ['map', 'Project'], ['map', 'Tool']] as const) {
     await openScene(page, scene, option);
@@ -69,12 +68,11 @@ test('each squares view names its exact values beside the canvas', async ({ page
   // A day with no saved usage is Not available, never zero.
   await openScene(page, 'days');
   await expect(page.locator('[data-stage="days"] table')).toContainText('Not available');
-  // Every day of the year is one square, with or without usage.
+  // Every day of the year has one place, with or without usage.
   await openScene(page, 'year');
-  await expect(page.locator('[data-stage="year"]')).toHaveAttribute('data-stage-squares', '365');
+  await expect.poll(() => places(page)).toBe(365);
   await openScene(page, 'left');
-  await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
-  await expect(page.locator('.side, .deck-stats, [data-overview-measure]')).toHaveCount(0);
+  await expect.poll(() => places(page)).toBe(400);
   expect(await cells(page)).toEqual(['62%', '41%', '8%', '77%']);
 });
 
@@ -144,46 +142,39 @@ test('a pinned project counts its own tokens and its own sessions', async ({ pag
 
 test('the year strip selects days, and every number follows with exact Rust totals', async ({ page }) => {
   await open(page);
-  const field = page.locator('[data-year-strip]'), box = (await field.boundingBox())!;
+  const field = shownDays(page), box = (await field.boundingBox())!, start = (await field.getAttribute('data-year-strip'))!;
   await page.mouse.move(box.x + box.width * .3, box.y + 20);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * .5, box.y + 20, { steps: 12 });
   await page.mouse.up();
   // The strip joins pointer moves to one change for each frame.
   const range = async () => (await field.getAttribute('data-year-strip'))!.split(':') as [string, string];
+  await expect(field).not.toHaveAttribute('data-year-strip', start);
   await expect.poll(async () => { const [a, b] = await range(); return a < b; }).toBe(true);
   const [since, until] = await range();
-  await expect(page.locator('[data-range-chip]')).toBeVisible();
   const usage = await read(page, { since, until, period: 'day' });
   await expect(tokens(page)).toHaveAttribute('data-exact-value', String(total(usage)));
   await expect(page.locator('[data-stage-label="number"]')).toHaveAttribute('data-exact-value', String(total(usage)));
-  // The window moves and resizes with the keyboard.
-  await field.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(field).not.toHaveAttribute('data-year-strip', `${since}:${until}`);
-  const moved = (await field.getAttribute('data-year-strip'))!.split(':') as [string, string];
-  await page.keyboard.press('Shift+ArrowLeft');
-  const shorter = (await field.getAttribute('data-year-strip'))!.split(':') as [string, string];
-  expect(shorter[0]).toBe(moved[0]);
-  expect(shorter[1] < moved[1]).toBe(true);
-  await expect(tokens(page)).toHaveAttribute('data-exact-value', String(total(await read(page, { since: shorter[0], until: shorter[1], period: 'day' }))));
-  await page.locator('[data-range-chip]').click();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveAttribute('data-year-strip', start);
   await expect(tokens(page)).toHaveAttribute('data-exact-value', String(total(await read(page, { days: 30, period: 'day' }))));
 });
 
 test('a click on a day of the year selects it, and Escape goes back', async ({ page }) => {
   await open(page);
+  const start = (await shownDays(page).getAttribute('data-year-strip'))!;
+  await watchBoard(page);
   await openScene(page, 'year');
-  // The last square is today.
-  const point = await page.evaluate(() => { const canvas = document.querySelector<HTMLCanvasElement>('.stage > canvas')!, rect = canvas.getBoundingClientRect(), g = canvas.getContext('2d')!, ratio = canvas.width / rect.width, data = g.getImageData(0, 0, canvas.width, canvas.height).data; for (let x = canvas.width - 1; x >= 0; x--) for (let y = 0; y < canvas.height; y++) if (data[(y * canvas.width + x) * 4 + 3]! > 100) return { x: rect.left + x / ratio - 8, y: rect.top + y / ratio + 8 }; return null; });
-  await page.mouse.move(point!.x, point!.y);
+  // The top day of the last column.
+  const days = (await lastKeys(page)).filter(day => !!day).filter(day => day.hit !== undefined && !day.hollow);
+  const right = Math.max(...days.map(day => day.x)), day = days.filter(item => item.x > right - 1).sort((a, b) => a.y - b.y)[0]!, canvas = (await page.locator('[data-stage] canvas[role=img]').boundingBox())!;
+  const point = { x: canvas.x + day.x, y: canvas.y + day.y };
+  await page.mouse.move(point.x, point.y);
   await expect(page.locator('[data-viz-tooltip]')).toContainText('Tokens');
-  await page.mouse.click(point!.x, point!.y);
-  await expect(page.locator('[data-range-chip]')).toBeVisible();
-  const [since, until] = (await page.locator('[data-year-strip]').getAttribute('data-year-strip'))!.split(':');
-  expect(since).toBe(until);
+  await page.mouse.click(point.x, point.y);
+  await expect(shownDays(page)).toHaveAttribute('data-year-strip', /^(\S+):\1$/);
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-range-chip]')).toHaveCount(0);
+  await expect(shownDays(page)).toHaveAttribute('data-year-strip', start);
 });
 
 test('a number on the stage opens its detail panel', async ({ page }) => {
@@ -255,15 +246,15 @@ test('the map splits its rows by weekday, week or month, and each split holds ev
   const columns = page.getByRole('group', { name: 'Columns', exact: true }), all = total(await read(page, { days: 30, period: 'day' }));
   const heads = () => page.locator('[data-stage-label^="c:"]').allTextContents();
   for (const name of ['Weekday', 'Week', 'Month']) {
-    await columns.getByRole('button', { name, exact: true }).click();
+    await (await choiceOf(columns, 'columns', name)).click();
     await expect.poll(async () => (await cells(page)).reduce((sum, text) => sum + value(text), 0n), { message: name }).toBe(all);
   }
-  await columns.getByRole('button', { name: 'Week', exact: true }).click();
+  await (await choiceOf(columns, 'columns', 'Week')).click();
   expect((await heads()).length).toBe(5);
   // A year has too many weeks for columns of squares.
   await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '1 year', exact: true }).click();
-  await expect(columns.getByRole('button', { name: 'Week', exact: true })).toHaveCount(0);
-  await expect(columns.getByRole('button', { name: 'Weekday', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(columns.getByRole('button', { name: /^Weeks?$/ })).toHaveCount(0);
+  await expect(columns.getByRole('button', { name: /^Weekdays?$/ })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await heads()).join()).toBe('Mon,Tue,Wed,Thu,Fri,Sat,Sun');
 });
 

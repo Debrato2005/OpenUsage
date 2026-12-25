@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { atRest, navigate, openScene } from './navigation';
+import { atRest, navigate, openDates, openScene, shownDays } from './navigation';
 import { localUsage } from './local-usage-fixture';
 
 // Synthetic renderer IPC only. Native tests must establish saved totals and scans.
@@ -210,30 +210,28 @@ test('the hourly view covers 7 days, shows local hours, and marks a tool with no
 
 test('typed dates ask Rust for exact dates, and dates that are not valid ask nothing', async ({ page }) => {
   await open(page, localUsage());
-  await page.locator('.deck-dates summary').click();
-  const dates = page.getByRole('form', { name: 'Dates', exact: true });
-  const apply = dates.getByRole('button', { name: 'Apply', exact: true });
+  let { from, to, apply } = await openDates(page);
   // A complete range is sent only when applied.
-  await expect(dates.getByLabel('From')).toHaveValue('2026-10-10');
-  await expect(dates.getByLabel('To')).toHaveValue('2026-11-08');
-  await dates.getByLabel('From').fill('2026-11-02');
+  await expect(from).toHaveValue('2026-10-10');
+  await expect(to).toHaveValue('2026-11-08');
+  await from.fill('2026-11-02');
   await apply.click();
   await expect.poll(() => usageCalls(page)).toContainEqual({ since: '2026-11-02', until: '2026-11-08', period: 'day' });
-  await expect(page.locator('[data-range-chip]')).toHaveAttribute('aria-label', 'Remove Nov 2 – Nov 8');
-  await page.locator('.deck-dates summary').click();
-  await expect(dates.getByLabel('From')).toHaveValue('2026-11-02');
+  await expect(shownDays(page)).toHaveAttribute('data-year-strip', '2026-11-02:2026-11-08');
+  ({ from, to, apply } = await openDates(page));
+  await expect(from).toHaveValue('2026-11-02');
   const before = (await usageCalls(page)).length;
   for (const invalid of ['2025-11-01', '2026-11-20', '']) {
-    await dates.getByLabel('From').fill(invalid);
+    await from.fill(invalid);
     await expect(apply).toBeDisabled();
   }
   expect((await usageCalls(page)).slice(before).filter(call => 'since' in call && ['2025-11-01', '2026-11-20', ''].includes(String(call.since)))).toEqual([]);
-  await expect(page.locator('[data-range-chip]')).toHaveAttribute('aria-label', 'Remove Nov 2 – Nov 8');
+  await expect(shownDays(page)).toHaveAttribute('data-year-strip', '2026-11-02:2026-11-08');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-  await page.locator('.deck-dates summary').click();
+  await page.keyboard.press('Escape');
   await period(page, '90 days');
   await expect.poll(() => usageCalls(page)).toContainEqual({ days: 90, period: 'day' });
-  await expect(page.locator('[data-range-chip]')).toHaveCount(0);
+  await expect(shownDays(page)).not.toHaveAttribute('data-year-strip', '2026-11-02:2026-11-08');
 });
 
 test('the detail panel shows exact counts, the estimate as not money, and saved differences', async ({ page }) => {

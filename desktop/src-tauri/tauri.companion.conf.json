@@ -2,12 +2,9 @@
   "bundle": {
     "active": true,
     "externalBin": [
-      "binaries/openusage-codex",
       "binaries/openusage-ccusage"
     ],
     "resources": {
-      "companion/licenses/LICENSE": "licenses/codex/LICENSE",
-      "companion/licenses/NOTICE": "licenses/codex/NOTICE",
       "../../packaging/licenses/ccusage/LICENSE": "licenses/ccusage/LICENSE"
     },
     "publisher": "OpenUsage contributors",

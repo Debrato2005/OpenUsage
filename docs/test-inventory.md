@@ -148,6 +148,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/renderer/local-usage.spec.ts](../tests/renderer/local-usage.spec.ts) | 17 | 5a | Keep |  | css |
 | [tests/renderer/login-race.spec.ts](../tests/renderer/login-race.spec.ts) | 15 | 2c | Merge | into a bounded check of stale-reply fencing | css |
 | [tests/renderer/machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) | 47 | 10 | Keep | Slice 10a-1, SC-061, AT-85 | css |
+| [tests/renderer/machine-overview.spec.ts](../tests/renderer/machine-overview.spec.ts) | 57 | 10 | Keep | Slice 10a-2, SC-061, AT-44, AT-85. Helpers: `board-watch.ts`, `machine-checks.ts`, `workbench-fixture.ts` | css |
 | [tests/renderer/multi-provider-accounts.spec.ts](../tests/renderer/multi-provider-accounts.spec.ts) | 7 | 2a | Keep | CP-01 now requires eleven. Historical refusal at a2a4285. AT-118 cases for 2c | css |
 | [tests/renderer/overview-value.spec.ts](../tests/renderer/overview-value.spec.ts) | 5 | 5b | Keep |  | css |
 | [tests/renderer/overview.spec.ts](../tests/renderer/overview.spec.ts) | 26 | 4 | Keep |  | css |
@@ -354,7 +355,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/tools/git-safety.test.mjs](../tests/tools/git-safety.test.mjs) | 4 | — | Keep | Engineering tooling |  |
 | [tests/tools/native-driver-stop.test.mjs](../tests/tools/native-driver-stop.test.mjs) | 1 | — | Keep | Engineering tooling |  |
 | [tests/tools/test-hygiene.test.mjs](../tests/tools/test-hygiene.test.mjs) | 5 | — | Keep | Engineering tooling | sleep |
-| [tests/tools/first-open.mjs](../tests/tools/first-open.mjs) | — | 10 | Keep | Speed check, SC-061 |  |
+| [tests/tools/first-open.mjs](../tests/tools/first-open.mjs) | — | 10 | Keep | Speed check, SC-061. `--views` compares the ten view changes |  |
 | [tests/tools/test_build_ccusage.py](../tests/tools/test_build_ccusage.py) | 6 | 5a | Keep | Scanner build and candidate checks |  |
 | [tests/tools/test_ccusage_amp_candidate.py](../tests/tools/test_ccusage_amp_candidate.py) | 5 | 5a | Keep | Scanner build and candidate checks |  |
 | [tests/tools/test_ccusage_antigravity.py](../tests/tools/test_ccusage_antigravity.py) | 2 | 5a | Keep | Scanner build and candidate checks |  |

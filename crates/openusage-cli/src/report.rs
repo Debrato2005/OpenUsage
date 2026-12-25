@@ -581,4 +581,99 @@ mod tests {
             .contains("--days N")
         );
     }
+
+    #[test]
+    fn missing_and_unparseable_values_are_never_zero() {
+        use crate::metrics::Metric;
+        let metric = |value: Option<&str>| Metric {
+            value: value.map(str::to_owned),
+            state: if value.is_some() {
+                "current"
+            } else {
+                "not_available"
+            },
+            status: None,
+            source: Some("ccusage synthetic".into()),
+            observed_at_utc: Some("2026-12-25T00:00:00.000Z".into()),
+        };
+        let tool = |id: &'static str,
+                    name: &'static str,
+                    total: Option<&str>,
+                    estimate: Option<&str>| ToolReport {
+            tool: id,
+            name,
+            metrics: Metrics {
+                total_tokens: metric(total),
+                input_tokens: metric(None),
+                output_tokens: metric(None),
+                cache_write_tokens: metric(None),
+                cache_read_tokens: metric(None),
+                reasoning_tokens: metric(None),
+                estimated_value_usd_micros: metric(estimate),
+            },
+        };
+        let report = Report {
+            schema_version: SCHEMA_VERSION,
+            command: "report",
+            start_date: "2026-12-01".into(),
+            end_date: "2026-12-25".into(),
+            time_zone: "UTC".into(),
+            observed_at_utc: "2026-12-25T00:00:00.000Z".into(),
+            source: "ccusage synthetic".into(),
+            source_level: "local_log",
+            tools: vec![
+                tool("missing", "MissingTool", None, None),
+                tool("bad", "BadTool", Some("not-a-number"), Some("not-a-number")),
+                tool("valid", "ValidTool", Some("42"), Some("1500000")),
+            ],
+        };
+        let rendered = report.text(true);
+        let lines: Vec<&str> = rendered.lines().collect();
+        let line_for = |label: &str| {
+            *lines
+                .iter()
+                .find(|line| line.starts_with(label))
+                .expect("tool line present")
+        };
+        let split_columns = |label: &str| {
+            let line = line_for(label);
+            let rest = line
+                .strip_prefix(label)
+                .expect("label prefix present")
+                .trim();
+            rest.split_once("  ")
+                .map(|(tokens, estimate)| (tokens.trim(), estimate.trim()))
+                .expect("row must have separate token and estimate columns")
+        };
+        let is_unavailable = |part: &str| {
+            let lower = part.to_ascii_lowercase();
+            lower.contains("not available") || lower.contains("unavailable") || part.contains('—')
+        };
+
+        let (missing_tokens, missing_estimate) = split_columns("MissingTool");
+        assert!(
+            !missing_tokens.contains("0 tokens") && is_unavailable(missing_tokens),
+            "OU-STATE-003: missing total_tokens must render unavailable (never 0 or blank): {missing_tokens:?}"
+        );
+        assert!(
+            !missing_estimate.contains("$0.00") && is_unavailable(missing_estimate),
+            "OU-STATE-003: missing estimated_value_usd_micros must render unavailable: {missing_estimate:?}"
+        );
+
+        let (bad_tokens, bad_estimate) = split_columns("BadTool");
+        assert!(
+            !bad_tokens.contains("0 tokens") && is_unavailable(bad_tokens),
+            "OU-STATE-003: unparseable total_tokens must render unavailable (never 0 or blank): {bad_tokens:?}"
+        );
+        assert!(
+            !bad_estimate.contains("$0.00") && is_unavailable(bad_estimate),
+            "OU-STATE-003: unparseable estimated_value_usd_micros must render unavailable (never $0.00 or blank): {bad_estimate:?}"
+        );
+
+        let (valid_tokens, valid_estimate) = split_columns("ValidTool");
+        assert!(
+            valid_tokens.contains("42 tokens") && valid_estimate.contains("$1.50"),
+            "valid tool row must stay exact: tokens={valid_tokens:?} estimate={valid_estimate:?}"
+        );
+    }
 }

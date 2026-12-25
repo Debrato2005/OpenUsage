@@ -31,18 +31,18 @@ class PackageNpmTests(unittest.TestCase):
         bins.mkdir()
         self.cli = script(bins / "cli", 'echo "synthetic openusage $*"; [ "$1" = "fail" ] && exit 7; exit 0')
         self.desktop = script(bins / "desktop", "exit 0")
+        self.background = script(bins / "background", "exit 0")
         self.ccusage = script(bins / "ccusage", "exit 0")
-        self.codex = script(bins / "codex", "exit 0")
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
         self.pins = self.dir / "pins.json"
-        self.pins.write_text(json.dumps({"ccusage": digest(self.ccusage), "codex": digest(self.codex)}))
+        self.pins.write_text(json.dumps({"ccusage": digest(self.ccusage)}))
 
     def tearDown(self):
         self.temporary.cleanup()
 
     def run_script(self, out: Path, pins: Path | None = None, extra: tuple[str, ...] = (), version: str = "0.0.0-test"):
         command = [sys.executable, str(SCRIPT), "--version", version, "--cli", str(self.cli), "--desktop", str(self.desktop),
-                   "--ccusage", str(self.ccusage), "--codex", str(self.codex), "--out", str(out), "--pins", str(pins or self.pins), *extra]
+                   "--background", str(self.background), "--ccusage", str(self.ccusage), "--out", str(out), "--pins", str(pins or self.pins), *extra]
         return subprocess.run(command, capture_output=True, text=True, timeout=600, check=False)
 
     def test_packages_have_no_scripts_keep_executables_and_the_launcher_runs_the_cli(self):
@@ -61,8 +61,11 @@ class PackageNpmTests(unittest.TestCase):
         modules = self.dir / "node_modules"
         for tarball, folder in ((out / summary["tarballs"][0], modules / "@openusage/linux-x64"), (out / summary["tarballs"][1], modules / "openusage")):
             with tarfile.open(tarball) as archive:
+                names = archive.getnames()
                 manifest = json.load(archive.extractfile("package/package.json"))
                 self.assertNotIn("scripts", manifest)
+                # OU-DIST-003: Codex is downloaded at first sign-in, never bundled in npm packages.
+                self.assertFalse(any("openusage-codex" in name for name in names), names)
                 folder.mkdir(parents=True)
                 for member in archive.getmembers():
                     member.name = member.name.removeprefix("package/")
@@ -71,9 +74,11 @@ class PackageNpmTests(unittest.TestCase):
         self.assertEqual(main["optionalDependencies"], {"@openusage/linux-x64": "0.0.0-test"})
         platform = json.loads((modules / "@openusage/linux-x64/package.json").read_text())
         self.assertEqual((platform["os"], platform["cpu"]), (["linux"], ["x64"]))
-        for name in ("openusage", "openusage-desktop", "openusage-ccusage", "openusage-codex"):
+        # OU-NFR-017 / SC-063: zero-webview tray requires openusage-background in the package.
+        for name in ("openusage", "openusage-desktop", "openusage-background", "openusage-ccusage"):
             self.assertTrue(os.access(modules / "@openusage/linux-x64/bin" / name, os.X_OK), name)
-        for notice in ("LICENSE", "licenses/codex/LICENSE", "licenses/codex/NOTICE", "licenses/ccusage/LICENSE"):
+        self.assertFalse((modules / "@openusage/linux-x64/bin/openusage-codex").exists())
+        for notice in ("LICENSE", "licenses/ccusage/LICENSE"):
             self.assertTrue((modules / "@openusage/linux-x64" / notice).is_file(), notice)
         launcher = modules / "openusage/bin/openusage.js"
         ran = subprocess.run(["node", str(launcher), "report", "--yes"], capture_output=True, text=True, timeout=60, check=False)
@@ -83,7 +88,7 @@ class PackageNpmTests(unittest.TestCase):
 
     def test_a_binary_off_its_pin_or_a_used_folder_packs_nothing(self):
         wrong = self.dir / "wrong.json"
-        wrong.write_text(json.dumps({"ccusage": "0" * 64, "codex": "0" * 64}))
+        wrong.write_text(json.dumps({"ccusage": "0" * 64}))
         out = self.dir / "refused"
         result = self.run_script(out, wrong)
         self.assertEqual(result.returncode, 1)

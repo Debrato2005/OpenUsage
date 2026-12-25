@@ -1,0 +1,14 @@
+{
+  "env": {
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+  },
+  "enabledPlugins": {
+    "figma@claude-plugins-official": false,
+    "notion@claude-plugins-official": false,
+    "firecrawl@claude-plugins-official": false,
+    "cloudflare@cloudflare": false,
+    "consensus-anthropics@anthropic-plugin-directory": false,
+    "tinyfish@anthropic-plugin-directory": false,
+    "document-skills@anthropic-plugin-directory": false
+  }
+}

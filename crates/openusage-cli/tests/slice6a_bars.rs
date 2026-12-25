@@ -2101,4 +2101,241 @@ mod fixed_clock {
         }
         assert_eq!(workspace_snapshot(&workspace), before);
     }
+
+    fn seed_overdue_reset_workspace(
+        home: &Path,
+    ) -> (
+        PathBuf,
+        String,
+        Vec<(ProfileBinding, &'static str, u8)>,
+        ProfileBinding,
+    ) {
+        let (workspace, mut storage) = create_key_file_workspace(home);
+        let start = jiff::Timestamp::from_second(1_797_642_000)
+            .unwrap()
+            .as_millisecond(); // 2026-12-19T01:00:00Z
+        let now = start + 2 * HOUR; // 2026-12-19T03:00:00Z
+        let clock = utc(now);
+
+        let past_due = add_profile(
+            &mut storage,
+            60,
+            "Past Due Codex",
+            ProfileProvider::Codex,
+            ProfileConnectionState::Connected,
+        );
+        let deferred = add_profile(
+            &mut storage,
+            61,
+            "Deferred Codex",
+            ProfileProvider::Codex,
+            ProfileConnectionState::Connected,
+        );
+        let deferred_fresh = add_profile(
+            &mut storage,
+            62,
+            "Deferred Current",
+            ProfileProvider::Codex,
+            ProfileConnectionState::Connected,
+        );
+        let control = add_profile(
+            &mut storage,
+            63,
+            "Current Control",
+            ProfileProvider::Codex,
+            ProfileConnectionState::Connected,
+        );
+
+        // 1. Reading observed 12 min ago (stale) with a passed reset deadline 2 min ago.
+        let past_obs = now - 12 * MINUTE;
+        let past_reset = (now - 2 * MINUTE) / 1_000;
+        for (k, used) in [68u8, 70, 72, 74, 76, 78, 80].into_iter().enumerate() {
+            push_reading(
+                &mut storage,
+                &past_due,
+                900 + k as u32,
+                "pastdue@example.invalid",
+                "0.163.0",
+                past_obs - (6 - k as i64) * 5 * MINUTE,
+                single_limit("codex", used, Some(240), Some(past_reset)),
+                k == 0,
+            );
+        }
+
+        // 2. Stale reading (12 min old) whose provider moved resets_at 90 min ahead without
+        //    confirming a reset; prior deadline passed 1 min ago so reset_state == "due".
+        push_reading(
+            &mut storage,
+            &deferred,
+            910,
+            "deferred@example.invalid",
+            "0.163.0",
+            now - 17 * MINUTE,
+            single_limit("codex", 70, Some(240), Some((now - MINUTE) / 1_000)),
+            true,
+        );
+        push_reading(
+            &mut storage,
+            &deferred,
+            911,
+            "deferred@example.invalid",
+            "0.163.0",
+            now - 12 * MINUTE,
+            single_limit("codex", 70, Some(240), Some((now + 90 * MINUTE) / 1_000)),
+            false,
+        );
+
+        // 3. Fresh reading (current) with the same unresolved moved deadline -> reset_state == "due".
+        push_reading(
+            &mut storage,
+            &deferred_fresh,
+            920,
+            "deferred-fresh@example.invalid",
+            "0.163.0",
+            now - 5 * MINUTE,
+            single_limit("codex", 70, Some(240), Some((now - MINUTE) / 1_000)),
+            true,
+        );
+        push_reading(
+            &mut storage,
+            &deferred_fresh,
+            921,
+            "deferred-fresh@example.invalid",
+            "0.163.0",
+            now,
+            single_limit("codex", 70, Some(240), Some((now + 90 * MINUTE) / 1_000)),
+            false,
+        );
+
+        // 4. Control: fresh reading with future reset and no unresolved deadline.
+        push_reading(
+            &mut storage,
+            &control,
+            930,
+            "control@example.invalid",
+            "0.163.0",
+            now,
+            single_limit("codex", 40, Some(240), Some((now + 90 * MINUTE) / 1_000)),
+            true,
+        );
+        drop(storage);
+
+        (
+            workspace,
+            clock,
+            vec![
+                (past_due, "stale", 20),
+                (deferred, "stale", 30),
+                (deferred_fresh, "current", 30),
+            ],
+            control,
+        )
+    }
+
+    fn reset_mark_pos(line: &str) -> Option<usize> {
+        line.find("Reset time passed")
+            .into_iter()
+            .chain(line.find("the expected reset time passed"))
+            .min()
+    }
+
+    #[test]
+    fn overdue_reset_mark_precedes_stale_in_status() {
+        // H2 / OU-QUOTA-015: whenever reset_state == "due", `openusage status` must display the
+        // unconfirmed-reset mark ahead of `Stale` (or in place of it), including when a provider
+        // moved resets_at forward without confirming a reset.
+        let home = tempfile::tempdir().unwrap();
+        let (workspace, clock, cases, control) = seed_overdue_reset_workspace(home.path());
+        let before = workspace_snapshot(&workspace);
+
+        for (binding, expected_state, expected_remaining) in &cases {
+            let json = assert_ok_json(
+                home.path(),
+                &clock,
+                &["status", "--json", "--profile", &binding.profile_id],
+            );
+            assert_eq!(json["profiles"][0]["quota"]["state"], *expected_state);
+            let w = &json["profiles"][0]["quota"]["windows"][0];
+            assert_eq!(w["resetState"], "due");
+            assert_eq!(w["remainingPercent"], *expected_remaining);
+            assert_eq!(w["pace"]["state"], "not_available");
+
+            let status_out = assert_ok_text(
+                home.path(),
+                &clock,
+                &["status", "--profile", &binding.profile_id],
+            );
+            let window_line = status_out
+                .lines()
+                .find(|l| l.contains(&format!("{expected_remaining}% left")))
+                .unwrap_or_else(|| {
+                    panic!("missing {expected_remaining}% window line in {status_out:?}")
+                });
+            let mark = reset_mark_pos(window_line).unwrap_or_else(|| {
+                panic!(
+                    "openusage status must show unconfirmed-reset mark for reset_state=due ({expected_state}): {status_out:?}"
+                )
+            });
+            if let Some(stale_pos) = window_line.find("Stale") {
+                assert!(
+                    mark < stale_pos,
+                    "openusage status must show unconfirmed-reset mark ahead of Stale: {window_line:?}"
+                );
+            }
+            assert!(!window_line.contains("Fast burn") && !window_line.contains("projected"));
+        }
+
+        let control_status = assert_ok_text(
+            home.path(),
+            &clock,
+            &["status", "--profile", &control.profile_id],
+        );
+        assert!(
+            reset_mark_pos(&control_status).is_none(),
+            "{control_status:?}"
+        );
+        assert!(!control_status.contains("Stale"), "{control_status:?}");
+        assert_eq!(workspace_snapshot(&workspace), before);
+    }
+
+    #[test]
+    fn overdue_reset_mark_precedes_stale_in_statusline() {
+        // H2 / OU-QUOTA-015: whenever reset_state == "due", `openusage statusline` must display
+        // the unconfirmed-reset mark ahead of `Stale` (or in place of it), while staying one line
+        // and suppressing pace details.
+        let home = tempfile::tempdir().unwrap();
+        let (workspace, clock, cases, control) = seed_overdue_reset_workspace(home.path());
+        let before = workspace_snapshot(&workspace);
+
+        for (binding, expected_state, expected_remaining) in &cases {
+            let line_out = assert_ok_text(
+                home.path(),
+                &clock,
+                &["statusline", "--profile", &binding.profile_id],
+            );
+            assert_eq!(line_out.lines().count(), 1, "{line_out:?}");
+            let line_mark = reset_mark_pos(&line_out).unwrap_or_else(|| {
+                panic!(
+                    "openusage statusline must show unconfirmed-reset mark for reset_state=due ({expected_state}): {line_out:?}"
+                )
+            });
+            if let Some(stale_pos) = line_out.find("Stale") {
+                assert!(
+                    line_mark < stale_pos,
+                    "openusage statusline must show unconfirmed-reset mark ahead of Stale: {line_out:?}"
+                );
+            }
+            assert!(line_out.contains(&format!("{expected_remaining}%")));
+            assert!(!line_out.contains("Fast burn") && !line_out.contains("projected"));
+        }
+
+        let control_line = assert_ok_text(
+            home.path(),
+            &clock,
+            &["statusline", "--profile", &control.profile_id],
+        );
+        assert!(reset_mark_pos(&control_line).is_none(), "{control_line:?}");
+        assert!(!control_line.contains("Stale"), "{control_line:?}");
+        assert_eq!(workspace_snapshot(&workspace), before);
+    }
 }

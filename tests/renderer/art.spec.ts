@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { calendar, fingerprint, milestones } from '../../desktop/src/stage/calendar';
 import { mockIpc } from './explore-fixture';
-import { openScene } from './navigation';
+import { openScene, shownDays } from './navigation';
 import { fixClock } from './fixed-inputs';
 
 test('deterministic spokes, measured zero, missing days and ties after a correction', () => {
@@ -39,7 +39,7 @@ for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
     await day.selectOption({ index: 2 });
     const date = await day.inputValue();
     await page.getByRole('button', { name: 'Open day', exact: true }).press('Enter');
-    await expect(page.locator('[data-range-chip]')).toBeVisible();
+    await expect(shownDays(page)).toHaveAttribute('data-year-strip', `${date}:${date}`);
     await page.getByRole('button', { name: 'Back to Fingerprint' }).click();
     await expect(day).toHaveValue(date);
     await openScene(page, 'days', 'Records');
