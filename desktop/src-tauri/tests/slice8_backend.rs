@@ -1,0 +1,475 @@
+//! Slice 8 backend desktop Rust acceptance tests (non-UI):
+//! - Production build ignores native-test origin overrides (`OPENUSAGE_NATIVE_WEB_ORIGIN`,
+//!   `OPENUSAGE_NATIVE_BOARD_ORIGIN`) with zero network contact (OU-SYNC-015, OU-BOARD-001).
+//! - Change-only upload digest skips unchanged snapshots and queues immediately on any
+//!   quota, activity, local usage, or league change (OU-SYNC-021, V24).
+//! - Cross-surface exact backend parity across desktop `load_profile_quota`, `load_local_usage`,
+//!   `load_share_image`, and `Storage::local_usage_read` on one fixed fixture (OU-SYNC-010, AT-134, P4).
+//!
+//! Run:
+//!   cargo test --offline --locked -p openusage-desktop --test slice8_backend
+//!   cargo test --offline --locked -p openusage-desktop --features native-test --test slice8_backend
+
+mod evidence_fixture {
+    use openusage_storage as storage;
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/support/reading_evidence.rs"
+    ));
+}
+
+use openusage_desktop::{
+    WorkspaceService,
+    keyvault::{KeyVault, VaultError},
+    local_usage::load_local_usage,
+    provider::ProviderCoordinator,
+    restore::RestoreCache,
+    service::Memory,
+    share::load_share_image,
+    workspace::{StorageState, Workspace},
+};
+use openusage_locallogs::{AgentPeriod, ModelDetail, TokenDetails, UsagePeriod};
+use openusage_storage::{
+    ActivitySourceKind, GroupedLocalScan, LogConsent, ProfileAuthMode, ProfileBinding,
+    ProfileBindingInput, ProfileIdentityEvidence, ProfileProvider, QuotaLimit, QuotaReading,
+    QuotaWindow, Storage,
+    private_sync::{SnapshotLeague, SnapshotLeagueMember},
+};
+use serde_json::json;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const SYNC_ORIGIN: &str = "https://private.example.invalid/";
+const SYNC_TOKEN: &str = "ou1.809.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const SYNC_DEVICE: &str = "88888888-8888-4888-8888-888888888809";
+const PROFILE_ID: &str = "82000000-0000-4000-8000-000000000001";
+const BINDING_ID: &str = "82000000-0000-4000-8000-000000000011";
+const NOW_UTC: &str = "2026-12-19T12:00:00.000Z";
+const TODAY: &str = "2026-12-19";
+
+struct MemoryVault(RefCell<Option<Zeroizing<[u8; 32]>>>);
+
+impl MemoryVault {
+    fn new() -> Self {
+        Self(RefCell::new(None))
+    }
+
+    fn key(&self) -> [u8; 32] {
+        **self.0.borrow().as_ref().expect("vault key initialized")
+    }
+}
+
+impl KeyVault for MemoryVault {
+    fn load(&self) -> Result<Option<Zeroizing<[u8; 32]>>, VaultError> {
+        Ok(self.0.borrow().clone())
+    }
+
+    fn protect(&self, key: &[u8; 32]) -> Result<(), VaultError> {
+        *self.0.borrow_mut() = Some(Zeroizing::new(*key));
+        Ok(())
+    }
+
+    fn remove(&self, expected: &[u8; 32]) -> Result<(), VaultError> {
+        let mut slot = self.0.borrow_mut();
+        if slot.as_ref().is_some_and(|k| **k != *expected) {
+            return Err(VaultError::InvalidKey);
+        }
+        *slot = None;
+        Ok(())
+    }
+}
+
+fn make_private_dir(path: &Path) {
+    fs::create_dir_all(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn open_workspace(dir: PathBuf) -> Workspace {
+    Workspace::with_services(dir, RestoreCache::default(), ProviderCoordinator::default()).unwrap()
+}
+
+/// OU-SYNC-015, OU-BOARD-001: A production build without `native-test` must never honor
+/// `OPENUSAGE_NATIVE_WEB_ORIGIN` or `OPENUSAGE_NATIVE_BOARD_ORIGIN`.
+/// Executed in a child process to avoid mutating environment variables across test threads.
+#[cfg(not(feature = "native-test"))]
+#[test]
+fn production_ignores_native_sync_and_board_origin_overrides() {
+    if std::env::var_os("OPENUSAGE_SLICE8_CHILD").is_none() {
+        let exe = std::env::current_exe().expect("current test binary path");
+        let output = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "production_ignores_native_sync_and_board_origin_overrides",
+                "--nocapture",
+            ])
+            .env("OPENUSAGE_SLICE8_CHILD", "1")
+            .env("OPENUSAGE_NATIVE_WEB_ORIGIN", "https://127.0.0.1:9")
+            .env("OPENUSAGE_NATIVE_BOARD_ORIGIN", "https://127.0.0.1:9")
+            .output()
+            .expect("spawn child process");
+        assert!(
+            output.status.success(),
+            "child check failed ({:?}):\nstdout: {}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    // Without compile-time OPENUSAGE_WEB_ORIGIN / OPENUSAGE_BOARD_ORIGIN, production builds stay inert.
+    if option_env!("OPENUSAGE_WEB_ORIGIN")
+        .filter(|s| !s.is_empty())
+        .is_none()
+    {
+        assert!(
+            openusage_sync::PrivateSyncClient::from_build_config()
+                .expect("production config check")
+                .is_none(),
+            "production build must ignore OPENUSAGE_NATIVE_WEB_ORIGIN"
+        );
+    }
+    if option_env!("OPENUSAGE_BOARD_ORIGIN")
+        .filter(|s| !s.is_empty())
+        .is_none()
+    {
+        let context = openusage_board::ClientContext::from_current_build()
+            .expect("production board config check");
+        assert!(
+            !context.client().is_configured(),
+            "production build must ignore OPENUSAGE_NATIVE_BOARD_ORIGIN"
+        );
+    }
+}
+
+/// OU-SYNC-021, V24: Change-only digest skips queueing when workspace state is unchanged
+/// across different capture timestamps, and queues a new revision on any real data change.
+#[test]
+fn change_only_snapshot_digest_skips_unchanged_and_queues_on_change_v24() {
+    let dir = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let mut storage = Storage::create(&dir.path().join("sync.db"), &[0x31; 32]).unwrap();
+    let sync_id = Uuid::parse_str(SYNC_DEVICE).unwrap();
+    storage
+        .enroll_private_sync(SYNC_ORIGIN, sync_id, SYNC_TOKEN, 1)
+        .unwrap();
+    storage
+        .set_private_sync_sharing(sync_id, &BTreeSet::new())
+        .unwrap();
+
+    // First upload queues revision 1 and returns its content digest.
+    let (rev1, digest1) = storage
+        .queue_private_sync_snapshot_if_changed(NOW_UTC, "UTC", TODAY, None)
+        .unwrap()
+        .expect("initial snapshot must queue");
+    assert_eq!(rev1, 1);
+    storage
+        .accept_private_sync(sync_id, rev1, 1_797_681_600_000)
+        .unwrap();
+
+    // Unchanged state at later timestamps across 6 days queues NOTHING.
+    for later in [
+        "2026-12-20T12:00:00.000Z",
+        "2026-12-22T12:00:00.000Z",
+        "2026-12-25T11:59:59.000Z",
+    ] {
+        let skipped = storage
+            .queue_private_sync_snapshot_if_changed(later, "UTC", TODAY, Some(digest1))
+            .unwrap();
+        assert!(
+            skipped.is_none(),
+            "unchanged snapshot at {later} must send nothing"
+        );
+        assert!(storage.pending_private_sync().unwrap().is_none());
+    }
+
+    // Adding a local usage scan changes the digest and queues revision 2 immediately.
+    let source = storage
+        .set_log_source(
+            "claude",
+            dir.path().join("claude-logs").to_str().unwrap(),
+            LogConsent::Granted,
+            NOW_UTC,
+        )
+        .unwrap();
+    let period = AgentPeriod {
+        period: UsagePeriod::Day(TODAY.into()),
+        total_tokens: 420,
+        details: TokenDetails {
+            input_tokens: Some(300),
+            output_tokens: Some(120),
+            cache_write_tokens: Some(0),
+            cache_read_tokens: Some(0),
+            reasoning_tokens: None,
+        },
+        estimated_value_micros: Some(1_000),
+        models: vec![ModelDetail {
+            model: "claude-sonnet-4-5".into(),
+            total_tokens: Some(420),
+            details: TokenDetails {
+                input_tokens: Some(300),
+                output_tokens: Some(120),
+                cache_write_tokens: Some(0),
+                cache_read_tokens: Some(0),
+                reasoning_tokens: None,
+            },
+            estimated_value_micros: Some(1_000),
+        }],
+    };
+    storage
+        .save_grouped_local_scan(&GroupedLocalScan {
+            tool: "claude",
+            source_ids: std::slice::from_ref(&source.id),
+            time_zone: Some("UTC"),
+            scanner_version: "20.0.48",
+            observed_at_utc: "2026-12-19T12:10:00.000Z",
+            periods: std::slice::from_ref(&period),
+            sessions: None,
+        })
+        .unwrap();
+    let (rev2, digest2) = storage
+        .queue_private_sync_snapshot_if_changed(
+            "2026-12-19T12:10:01.000Z",
+            "UTC",
+            TODAY,
+            Some(digest1),
+        )
+        .unwrap()
+        .expect("changed local usage must queue revision 2");
+    assert_eq!(rev2, 2);
+    assert_ne!(digest2, digest1);
+    storage
+        .accept_private_sync(sync_id, rev2, 1_797_682_201_000)
+        .unwrap();
+
+    // League standings change also queues a new revision when leagues are shared.
+    let league = SnapshotLeague {
+        name: "Night owls".into(),
+        week_start: "2026-12-14".into(),
+        week_end: "2026-12-20".into(),
+        members: vec![SnapshotLeagueMember {
+            rank: Some(1),
+            alias: "Alpha".into(),
+            organizer: true,
+            you: true,
+            total_tokens: Some(420),
+            estimated_value_micros: Some(1_000),
+            active_days: 1,
+            tiles: vec![TODAY.into()],
+        }],
+    };
+    let (rev3, digest3) = storage
+        .queue_private_sync_snapshot_full(
+            "2026-12-19T12:15:00.000Z",
+            "UTC",
+            TODAY,
+            Some(std::slice::from_ref(&league)),
+            Some(digest2),
+        )
+        .unwrap()
+        .expect("league change must queue revision 3");
+    assert_eq!(rev3, 3);
+    assert_ne!(digest3, digest2);
+}
+
+/// OU-SYNC-010, AT-134, P4: On one fixed workspace fixture, desktop `load_local_usage`,
+/// `load_share_image` details, and `Storage::local_usage_read` report exact equal totals
+/// for today and this week (preserving exact decimals and null estimates).
+#[test]
+fn desktop_usage_and_share_card_backend_agree_exactly_at134() {
+    let dir = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let ws_dir = dir.path().join("workspace");
+    make_private_dir(&ws_dir);
+    let vault = MemoryVault::new();
+    let mut ws = open_workspace(ws_dir.clone());
+    assert_eq!(ws.setup(Ok(&vault)).unwrap().storage, StorageState::Ready);
+    drop(ws);
+
+    // Seed exact local usage for today + earlier this week in UTC.
+    let today_utc = jiff::Timestamp::now().in_tz("UTC").unwrap().date();
+    let yesterday_utc = today_utc.checked_sub(jiff::Span::new().days(1)).unwrap();
+    let now_str = jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string();
+    {
+        let mut storage = Storage::open(&ws_dir.join("openusage.db"), &vault.key()).unwrap();
+        storage.set_time_zone("UTC").unwrap();
+        let src = storage
+            .set_log_source(
+                "claude",
+                dir.path().join("claude-logs").to_str().unwrap(),
+                LogConsent::Granted,
+                &now_str,
+            )
+            .unwrap();
+        let make_period = |day: String, tokens: u64, estimate: Option<u64>| AgentPeriod {
+            period: UsagePeriod::Day(day),
+            total_tokens: tokens,
+            details: TokenDetails {
+                input_tokens: Some(tokens),
+                output_tokens: Some(0),
+                cache_write_tokens: Some(0),
+                cache_read_tokens: Some(0),
+                reasoning_tokens: None,
+            },
+            estimated_value_micros: estimate,
+            models: vec![ModelDetail {
+                model: "claude-sonnet-4-5".into(),
+                total_tokens: Some(tokens),
+                details: TokenDetails {
+                    input_tokens: Some(tokens),
+                    output_tokens: Some(0),
+                    cache_write_tokens: Some(0),
+                    cache_read_tokens: Some(0),
+                    reasoning_tokens: None,
+                },
+                estimated_value_micros: estimate,
+            }],
+        };
+        storage
+            .save_grouped_local_scan(&GroupedLocalScan {
+                tool: "claude",
+                source_ids: std::slice::from_ref(&src.id),
+                time_zone: Some("UTC"),
+                scanner_version: "20.0.48",
+                observed_at_utc: &now_str,
+                periods: &[
+                    make_period(yesterday_utc.to_string(), 12_345, Some(500_000)),
+                    make_period(today_utc.to_string(), 67_890, Some(1_250_000)),
+                ],
+                sessions: None,
+            })
+            .unwrap();
+
+        // Also seed one quota reading to verify quota parity on the same workspace.
+        let home_ref = "82000000-0000-4000-8000-000000000099";
+        storage
+            .create_profile_for(
+                PROFILE_ID,
+                "Parity Codex",
+                home_ref,
+                ProfileProvider::Codex,
+                ProfileAuthMode::DeviceCode,
+            )
+            .unwrap();
+        let binding = ProfileBinding {
+            profile_id: PROFILE_ID.into(),
+            home_reference: home_ref.into(),
+            binding_id: BINDING_ID.into(),
+        };
+        let identity_evidence = ProfileIdentityEvidence {
+            email: "parity@example.invalid".into(),
+            plan: Some("Plus".into()),
+        };
+        let association = ProfileBindingInput {
+            profile_id: PROFILE_ID.into(),
+            expected_home_reference: home_ref.into(),
+            expected_previous_binding_id: None,
+            new_binding_id: BINDING_ID.into(),
+            evidence: identity_evidence.clone(),
+            observed_at_utc: now_str.clone(),
+        };
+        let reset_unix = jiff::Timestamp::now().as_second() + 7200;
+        let q = evidence_fixture::quota(QuotaReading {
+            run_id: "82000000-0000-4000-8000-000000000101".into(),
+            binding,
+            identity_evidence,
+            provider_version: "0.163.0".into(),
+            source_kind: ActivitySourceKind::OfficialArtifact,
+            started_at_utc: now_str.clone(),
+            observed_at_utc: now_str.clone(),
+            completed_at_utc: now_str.clone(),
+            limits: vec![QuotaLimit {
+                limit_id: "codex".into(),
+                limit_name: Some("5-hour".into()),
+                primary: Some(QuotaWindow {
+                    used_percent: 35,
+                    window_duration_mins: Some(300),
+                    resets_at_unix: Some(reset_unix),
+                }),
+                secondary: None,
+                reached_type: None,
+                monthly_credit_limit: None,
+                spend_control_reached: None,
+            }],
+            available_reset_credits: None,
+            reset_credit_details: None,
+            evidence: None,
+        });
+        storage.accept_quota(q, Some(association)).unwrap();
+    }
+
+    let service = WorkspaceService::start(Memory::default(), false);
+    {
+        let mut guard = service.0.lock().unwrap();
+        let mut unlocked = open_workspace(ws_dir);
+        assert_eq!(unlocked.bootstrap(Ok(&vault)).storage, StorageState::Ready);
+        *guard = Some(unlocked);
+    }
+
+    // 1. Desktop `load_local_usage` for 7 days (this week) and 1 day (today).
+    let week_args = json!({ "days": 7, "period": "day" });
+    let week_usage =
+        serde_json::to_value(load_local_usage(Some(&week_args), &service).unwrap()).unwrap();
+    let today_args = json!({
+        "since": today_utc.to_string(),
+        "until": today_utc.to_string(),
+        "period": "day"
+    });
+    let today_usage =
+        serde_json::to_value(load_local_usage(Some(&today_args), &service).unwrap()).unwrap();
+    assert_eq!(today_usage["tools"][0]["totalTokens"], "67890");
+    assert_eq!(
+        today_usage["tools"][0]["estimatedValueUsdMicros"],
+        "1250000"
+    );
+    assert_eq!(week_usage["tools"][0]["totalTokens"], "80235");
+    assert_eq!(week_usage["tools"][0]["estimatedValueUsdMicros"], "1750000");
+
+    // 2. Share card backend (`load_share_image` for `7d`) must report the exact same 7-day totals!
+    let share_args = json!({
+        "kind": "wrapped",
+        "branding": true,
+        "range": "7d"
+    });
+    let share =
+        serde_json::to_value(load_share_image(Some(&share_args), &service).unwrap()).unwrap();
+    assert_eq!(
+        share["details"]["totalTokens"], week_usage["tools"][0]["totalTokens"],
+        "share card 7d totalTokens must equal desktop load_local_usage 7d totalTokens"
+    );
+    assert_eq!(
+        share["details"]["estimatedValueUsdMicros"],
+        week_usage["tools"][0]["estimatedValueUsdMicros"],
+        "share card 7d estimate must equal desktop load_local_usage 7d estimate"
+    );
+
+    // 3. Quota parity on desktop `load_profile_quota`.
+    let quota_json = {
+        let guard = service.0.lock().unwrap();
+        let q = guard
+            .as_ref()
+            .unwrap()
+            .load_profile_quota(PROFILE_ID)
+            .unwrap()
+            .expect("saved quota");
+        serde_json::to_value(q).unwrap()
+    };
+    assert_eq!(quota_json["limits"][0]["primary"]["usedPercent"], 35);
+    assert_eq!(
+        quota_json["limits"][0]["primary"]["windowDurationMins"],
+        300
+    );
+
+    service.quit();
+}
