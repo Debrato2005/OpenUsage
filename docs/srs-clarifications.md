@@ -226,6 +226,52 @@ This is the record of how requirements were read. Entries keep their original da
 
 **Notes for the builder.** Keep the `Picture` format and hit testing of `desktop/src/stage/field.ts`. Take the movement, key matching, wipe and press from `board.js`. Draw keys and glow from cached images. Keep the dark keys on their own canvas and repaint it only when the view or size changes. Build Accounts and Settings after the first Overview, which needs the profile list in the shell. Split the script by page. Painting the dark keys strip by strip was tried and was slower.
 
+### SC-061, Slice 10a-2: what the tests fix
+
+**Test-owner reading, 25 December 2026.** The [Slice 10a-2 tests](acceptance-traceability.md#december-25--slice-10a-2-tests-key-board-and-overview) need names and a few rules that Prototype 4 leaves open. The owner did not choose them, and each can change later. The look itself has no test.
+
+**Names that stay.** `[data-scene]` buttons with `aria-pressed` in the group "Views". `[data-stage]` with its table for screen readers and the lit canvas `canvas[role=img]`, drawn by `Field` in CSS pixels. `.stage-caption`, `[data-stage-label]`, and `.stage-options` with the group "Show as". The groups "Measure", "Period", "Tool" and "Columns". The eight `[data-overview-strip]` cells, `[data-year-strip="first:last"]`, `[data-side-row]`, `[data-side-window]`, `[data-leading-window]`, `[data-prediction]`, `[data-detail-panel]` and `[data-scan-logs]`.
+
+**The board.**
+
+- `Picture` gets `bed`, a list of places `{x, y, s}` for the dark keys. Each lit key lies on one. The dark keys have their own canvas in `[data-stage]`, painted again only when the view or the size changes.
+- The caption says "One key, 20M tokens". Each part is rounded to whole keys, and a part with tokens keeps at least one.
+
+**Pictures of each view**, in this order:
+
+| View | Pictures |
+|---|---|
+| Parts | Models, Tools, Projects, Token types, Weekdays, Race |
+| Days | Columns, Ring, Fingerprint |
+| Sessions | Days, One day, Agents, Blocks |
+| Map | Models, Projects |
+| Week | Hours, Review |
+| Year | Calendar, Records |
+| Left | Now, Forecast, History, Compare, Weather, Plans |
+
+- Pictures that only the app has (Waffle, Sunburst, Bars, the other Records, Timeline, Tokens, Duration, Average, Months) come after them. The planner can sit under Forecast. No picture is lost.
+- The group "Color by" offers Tools and Models on Days and Clock, and Tools and Tokens on Week and Year.
+- Blocks has "Start block", "End block" and "Running". One day has "Day before" and "Day after". Agents says "Activity is off" until the person turns activity on.
+- History has the group "Time" with Day and Week, and says "No reading" for a hole. Weather says "Weather is off" with "Turn on", and "Not enough reports yet" for a plan without a result. Plans has "Add plan".
+
+**Racks, year and replay.**
+
+- The regions Models, Projects and Left and the eight numbers show on every view. Each limit in Left is a button with a dial, named like "Work, Five-hour, 62% left, resets in 2h 10m", which opens the details.
+- The year strip has the sliders "First day" and "Last day". An arrow moves one day, and Page Up and Page Down move seven. The value read aloud is the date. A press on the strip centres the shown days there and keeps their number. Escape brings the chosen period back. A range chosen on Left or Table opens Days.
+- The group "Records" has "Busiest day", "Longest streak" and "Busiest seven days", and each selects its days.
+- "Replay" becomes "Stop replay". Escape, P, the key itself and another page stop it. On Left it plays the saved readings of History.
+- "Dates" opens a dialog with "First day", "Last day" and "Apply".
+
+**Phone.** The navigation "Main" stays at the bottom. The head has the heading "Overview", Scan logs and "Menu", a dialog with Find, Share Story, Dates and Star on GitHub. The measure key is named "Tokens, switch to estimated value" or "Estimated value, switch to tokens". The period key opens the dialog "Period".
+
+**States.**
+
+- An Offline account keeps its reading in the numbers with the mark "Stale", stays in "Least left now" and shows "Offline" in the Left rack. Its details give the last accepted time. It never says "Disconnected" or "Sign in". An account that must sign in again keeps its reading but does not lead.
+- The error bar sits between the view controls and the board, with "Details". A first run keeps the dark board and a list "Tools" with "Not found". Loading shows the dark board in the place where the first picture then appears.
+- The desktop Overview fits one screen at 1280 by 800. Table heads stay in view while the rows scroll.
+
+**Speed.** The build of Slice 10a-2 must reach the limit of half the time for the first Overview, because it replaces the first picture and Slice 10a-3 does not. After three failed attempts, report the measured share and what takes the time. The limit then stays due at the end of Slice 10a.
+
 ## SC-060. Project names, consent and links
 
 **Test-owner reading, 24 December 2026.** The review of the same day added details that the tests already fixed. Slice 5d builds OU-PROJ-001 to OU-PROJ-004. The tests use the rules below. The owner did not choose them, and each can change later.

@@ -46,6 +46,9 @@ const unitOf = async (page: Page) => {
   return BigInt(Math.round(Number(count) * { '': 1, K: 1e3, M: 1e6, B: 1e9 }[scale as '' | 'K' | 'M' | 'B']));
 };
 
+// A control that is not there fails at once with its name, not with the time limit of the whole case.
+test.use({ actionTimeout: 5000 });
+
 test.describe('The key board', () => {
   const counted = [['total'], ...prototype.parts.map(option => ['parts', option]), ['days', 'Columns'], ['days', 'Ring'], ['map', 'Models'], ['map', 'Projects']] as [string, string?][];
   const placed = [...counted, ['clock'], ['week', 'Hours'], ['year', 'Calendar'], ['sessions', 'Days'], ['left', 'Now'], ['left', 'History']] as [string, string?][];
