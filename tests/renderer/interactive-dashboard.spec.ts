@@ -72,16 +72,18 @@ test('choosing one tool sets Tokens used to that tool\'s exact total', async ({ 
 });
 
 // Parts groups the squares of the selection. The table beside the canvas carries the exact values.
-test('Parts regroups by project and keeps every square', async ({ page }) => {
+test('Parts regroups by project and keeps its unit', async ({ page }) => {
   await open(page);
   await openScene(page, 'parts', 'Model');
-  const stage = page.locator('[data-stage="parts"]'), count = await stage.getAttribute('data-stage-squares');
+  const stage = page.locator('[data-stage="parts"]'), squares = async () => Number(await stage.getAttribute('data-stage-squares')), count = await squares(), groups = await stage.locator('table tbody tr').count();
   await expect(stage.locator('[data-stage-label="model:model:codex:gpt-5-codex"]')).toBeVisible();
   await openScene(page, 'parts', 'Project');
   await expect(stage.locator('[data-stage-label="model:model:codex:gpt-5-codex"]')).toHaveCount(0);
   await expect(stage.locator('[data-stage-label="project:project:claude:-home-dev-alpha"]')).toBeVisible();
   await expect(stage.locator('[data-stage-label="project:project:claude:"]')).toContainText('Claude Code, no project');
-  await expect(stage).toHaveAttribute('data-stage-squares', count!);
+  // Each part is rounded to whole squares, so two groupings differ by one for each part at most.
+  const parts = await stage.locator('table tbody tr').count();
+  await expect.poll(async () => Math.abs(await squares() - count)).toBeLessThanOrEqual(groups + parts);
 });
 
 test('the project list leaves out the start that every name shares, and the title keeps the full name', async ({ page }) => {

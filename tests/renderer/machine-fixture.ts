@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { mockIpc } from './explore-fixture';
-import { fixClock } from './fixed-inputs';
+import { FIXED_NOW, fixClock } from './fixed-inputs';
+import { workbenchIpc } from './workbench-fixture';
 
 // Synthetic IPC for the shared parts of the new design (SC-061). It answers on top of the Explore fixture.
 export const accountIds = ['22222222-2222-4222-8222-222222222222', '66666666-6666-4666-8666-666666666666'] as const;
@@ -14,6 +15,16 @@ export type Scenario = {
   issues?: Issue[];
   scanFailed?: boolean;
   stale?: boolean;
+  /** The connection of each account, in order. An offline account keeps a reading of three hours ago. */
+  connections?: ('connected' | 'offline' | 'authentication_required')[];
+  /** False when no account has a saved reading. */
+  readings?: boolean;
+  /** Ranges, reserves, predictions, plans, work blocks and Weather. */
+  workbench?: boolean;
+  /** No limit has a reserve, and one more model has no token count. */
+  gaps?: boolean;
+  /** Claude Code activity: off, or on with one working session and one that waits. */
+  agents?: 'off' | 'on';
   /** Commands that never answer. */
   hold?: string[];
   /** Replaces the bootstrap reply. */
@@ -25,7 +36,7 @@ export type Scenario = {
 export type MachineWindow = Window & { machine: { calls: { command: string; args: Record<string, unknown> }[]; issues: Issue[]; scanFailed: boolean } };
 
 function machineIpc({ ids, scenario }: { ids: readonly string[]; scenario: Scenario }) {
-  const { theme = 'dark', accounts = 'two', logs = 'year', issues = [], scanFailed = false, stale = false, hold = [], startup } = scenario;
+  const { theme = 'dark', accounts = 'two', logs = 'year', issues = [], scanFailed = false, stale = false, connections = [], readings = true, gaps = false, agents = 'off', hold = [], startup } = scenario;
   const state = { calls: [] as { command: string; args: Record<string, unknown> }[], issues, scanFailed };
   Object.assign(window, { machine: state });
   type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -42,14 +53,27 @@ function machineIpc({ ids, scenario }: { ids: readonly string[]; scenario: Scena
         if (startup === 'unreadable') return { ...ready, storage: ['ready'] };
         return startup ? { ...ready, storage: startup, schemaVersion: null, activeProfiles: null } : ready;
       }
-      case 'list_profiles': return accounts === 'none' ? { activeProfiles: 0, profiles: [] } : original(command, args);
-      case 'load_profile_quota': return { ...(await original(command, args)) as Record<string, unknown>, ...(stale && { freshness: 'stale' }) };
+      case 'list_profiles': {
+        if (accounts === 'none') return { activeProfiles: 0, profiles: [] };
+        const list = await original(command, args) as { profiles: Record<string, unknown>[] };
+        return { ...list, profiles: list.profiles.map((profile, i) => ({ ...profile, connectionState: connections[i] ?? 'connected' })) };
+      }
+      case 'load_profile_quota': {
+        if (!readings) return null;
+        const offline = connections[ids.indexOf(String(args.profileId))] === 'offline';
+        return { ...(await original(command, args)) as Record<string, unknown>, ...((stale || offline) && { freshness: 'stale' }), ...(offline && { observedAtUtc: '2026-12-20T03:30:00.000Z' }) };
+      }
+      case 'load_agent_activity': return { enabled: agents === 'on', sessions: agents === 'off' ? [] : [
+        { id: 'session-one', state: 'working', requests: 12, toolCalls: 34, failures: 1, agents: [{ id: 'agent-one', state: 'finished', toolCalls: 5, failures: 0 }] },
+        { id: 'session-two', state: 'awaiting_approval', requests: 3, toolCalls: 7, failures: 0, agents: [] },
+      ] };
       case 'load_monitoring': return { state: 'stopped', readingRevision: '11111111-1111-4111-8111-111111111111', profiles: accounts === 'none' ? [] : ids.map((profileId, i) => ({ profileId, state: 'stopped', eligible: !state.issues[i], issue: state.issues[i] ?? null, nextReadInSeconds: null, readingActive: false })) };
       case 'load_local_logs': case 'scan_local_logs': return { ...(await original('load_local_logs')) as Record<string, unknown>,
         ...(logs === 'none' && { tools: [{ tool: 'claude', detected: false, granted: true }, { tool: 'codex', detected: false, granted: true }] }),
         scan: state.scanFailed ? { state: 'failed', lastScanAtUtc: '2026-12-20T06:00:00.000Z', failedTools: ['codex'] } : { state: 'idle', lastScanAtUtc: '2026-12-20T06:00:00.000Z' } };
       case 'load_local_usage': {
         const view = await original(command, args) as Record<string, unknown>;
+        if (gaps) return { ...view, models: [...view.models as unknown[], { tool: 'claude', model: 'unmeasured-model', totalTokens: null, estimatedValueUsdMicros: null }] };
         return logs === 'year' ? view : { ...view, available: true, dated: true, tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], hours: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
       }
       case 'inspect_provider_executable': return { ...metadata, candidateId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
@@ -72,6 +96,7 @@ export async function openMachine(page: Page, scenario: Scenario = {}) {
   await fixClock(page);
   await page.addInitScript(mockIpc, { theme: scenario.theme ?? 'dark' });
   await page.addInitScript(machineIpc, { ids: accountIds, scenario });
+  if (scenario.workbench) await page.addInitScript(workbenchIpc, { now: FIXED_NOW, reserved: !scenario.gaps });
   await page.goto('/');
 }
 export const commands = (page: Page) => page.evaluate(() => (window as unknown as MachineWindow).machine.calls.map(call => call.command));
