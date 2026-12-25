@@ -765,6 +765,9 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
         return Err(Issue::Stopped);
     }
     let _network = lock(&shared.network);
+    if cancelled(shared) {
+        return Err(Issue::Stopped);
+    }
     let enrollment = client.enroll(token.into_secret()).map_err(remote_issue)?;
     let saved = with_storage(workspace, |storage| {
         storage
@@ -1156,6 +1159,8 @@ pub fn native_sync_tick(service: &WorkspaceService) {
 pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
     let (worker, workspace) = parts(service);
     let _network = lock(&worker.shared.network);
+    // Cancel any active or authorized link while holding the network lock so it cannot enroll.
+    worker.cancel_link();
     let (credential, _, _) = match credential(&workspace) {
         Ok(found) => found,
         Err(Issue::NotLinked) => {

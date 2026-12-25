@@ -254,7 +254,7 @@ function rankingQuery(metric) {
      FROM (
        SELECT d.user_id, d.total_tokens AS tokens, d.estimated_value_micros AS value,
          1 AS row_count, CASE WHEN d.estimated_value_micros IS NULL THEN 0 ELSE 1 END AS valued_count,
-         d.date AS active_date, 0 AS active_days, d.date AS last_date
+         CASE WHEN d.total_tokens > 0 THEN d.date ELSE NULL END AS active_date, 0 AS active_days, d.date AS last_date
        FROM days d JOIN users u ON u.id = d.user_id
        WHERE u.hidden = 0 AND u.listed = 1 AND d.date >= ?1 AND d.date <= ?2
          AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
@@ -266,6 +266,7 @@ function rankingQuery(metric) {
          AND m.last_active <= ?2
      ) c JOIN users u ON u.id = c.user_id
      GROUP BY u.id
+     HAVING count(DISTINCT c.active_date) + sum(c.active_days) > 0
    ), ranked AS (
      SELECT *, row_number() OVER (ORDER BY ${order}, login, user_id) AS rank FROM aggregates
    )`;
@@ -723,18 +724,22 @@ export async function foldMonthlyDays(db, now) {
     db.prepare(`INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active)
       SELECT d.user_id, substr(d.date, 1, 7) AS month, sum(d.total_tokens),
         CASE WHEN count(d.estimated_value_micros) = count(*) THEN sum(d.estimated_value_micros) ELSE NULL END,
-        count(*), count(d.estimated_value_micros), count(DISTINCT d.date), max(d.date)
+        count(*), count(d.estimated_value_micros), count(DISTINCT CASE WHEN d.total_tokens > 0 THEN d.date END), max(d.date)
       FROM days d INDEXED BY days_by_date
       WHERE d.date < ?1
         AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
       GROUP BY d.user_id, substr(d.date, 1, 7)
       ON CONFLICT (user_id, month) DO UPDATE SET
-        total_tokens = excluded.total_tokens,
-        estimated_value_micros = excluded.estimated_value_micros,
-        row_count = excluded.row_count,
-        valued_count = excluded.valued_count,
-        active_days = excluded.active_days,
-        last_active = excluded.last_active`).bind(cutoffDate),
+        total_tokens = monthly_days.total_tokens + excluded.total_tokens,
+        estimated_value_micros = CASE
+          WHEN monthly_days.valued_count + excluded.valued_count = monthly_days.row_count + excluded.row_count
+          THEN monthly_days.estimated_value_micros + excluded.estimated_value_micros
+          ELSE NULL
+        END,
+        row_count = monthly_days.row_count + excluded.row_count,
+        valued_count = monthly_days.valued_count + excluded.valued_count,
+        active_days = monthly_days.active_days + excluded.active_days,
+        last_active = max(monthly_days.last_active, excluded.last_active)`).bind(cutoffDate),
     db.prepare('DELETE FROM days WHERE date < ?1').bind(cutoffDate),
     db.prepare('DELETE FROM flags WHERE date < ?1').bind(cutoffDate),
   ]);

@@ -645,6 +645,7 @@ impl TrayService {
             let mut preferences = self.preferences();
             preferences.order.clear();
             preferences.hidden.clear();
+            preferences.tools = true;
             self.save(preferences)?;
         }
         self.change(|settings| {

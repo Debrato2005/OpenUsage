@@ -320,12 +320,195 @@ pub(crate) struct Status {
 
 const SURFACES_FILE: &str = "surfaces.v1.json";
 const MAX_SURFACES_BYTES: usize = 64 * 1024;
+const MAX_SURFACE_WIDGETS: usize = 16;
+const MAX_SURFACE_KEYS: usize = 64;
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
+enum SurfaceKind {
+    Panel,
+    Widget,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SurfaceDirection {
+    Remaining,
+    Used,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SurfaceDensity {
+    Compact,
+    Comfortable,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SurfaceView {
+    Compact,
+    Expanded,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SurfaceAccent {
+    Neutral,
+    Amber,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SurfaceScope {
+    profiles: Vec<String>,
+    providers: Vec<String>,
+    limits: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SurfaceMetrics {
+    show_percent: bool,
+    show_reset: bool,
+    show_tools: bool,
+    show_age: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SurfaceBounds {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SurfaceRecord {
+    id: String,
+    kind: SurfaceKind,
+    name: String,
+    enabled: bool,
+    scope: SurfaceScope,
+    metrics: SurfaceMetrics,
+    order: Vec<String>,
+    hidden: Vec<String>,
+    direction: SurfaceDirection,
+    density: SurfaceDensity,
+    view: SurfaceView,
+    columns: u8,
+    page_size: u8,
+    cycle_enabled: bool,
+    cycle_seconds: u16,
+    pace_state: bool,
+    pace_mark: bool,
+    pace_projection: bool,
+    accent: SurfaceAccent,
+    monitor: Option<String>,
+    bounds: Option<SurfaceBounds>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SurfacesPresentation {
-    #[serde(default)]
     presentation_mode: bool,
+    surfaces: Vec<SurfaceRecord>,
+}
+
+fn valid_surface_id(id: &str) -> bool {
+    let mut bytes = id.bytes();
+    id.len() <= 32
+        && bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+}
+
+fn valid_surface_key(key: &str) -> bool {
+    let mut parts = key.split('/');
+    let (Some(profile), Some(limit), Some(role), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    valid_uuid(profile)
+        && limit.len() <= 128
+        && limit
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+        && matches!(role, "primary" | "secondary" | "")
+        && (role.is_empty() == limit.is_empty())
+}
+
+fn valid_surface_text(value: &str) -> bool {
+    let length = value.chars().count();
+    (1..=64).contains(&length)
+        && value.trim() == value
+        && !value.chars().any(|c| {
+            c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+}
+
+fn unique_surface_strings(list: &[String], valid: impl Fn(&str) -> bool) -> bool {
+    list.len() <= MAX_SURFACE_KEYS
+        && list.iter().all(|item| valid(item))
+        && list.iter().collect::<BTreeSet<_>>().len() == list.len()
+}
+
+impl SurfaceRecord {
+    fn valid(&self) -> bool {
+        let _ = (
+            &self.enabled,
+            &self.metrics.show_percent,
+            &self.metrics.show_reset,
+            &self.metrics.show_tools,
+            &self.metrics.show_age,
+            &self.direction,
+            &self.density,
+            &self.view,
+            &self.cycle_enabled,
+            &self.pace_state,
+            &self.pace_mark,
+            &self.pace_projection,
+            &self.accent,
+        );
+        let bounds = self.bounds.as_ref().is_none_or(|b| {
+            b.x.unsigned_abs() <= 100_000
+                && b.y.unsigned_abs() <= 100_000
+                && (1..=20_000).contains(&b.width)
+                && (1..=20_000).contains(&b.height)
+        });
+        valid_surface_id(&self.id)
+            && ((self.id == "panel") == matches!(self.kind, SurfaceKind::Panel))
+            && valid_surface_text(&self.name)
+            && unique_surface_strings(&self.scope.profiles, valid_uuid)
+            && unique_surface_strings(&self.scope.providers, |name| {
+                (1..=32).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            })
+            && unique_surface_strings(&self.scope.limits, valid_surface_key)
+            && unique_surface_strings(&self.order, valid_surface_key)
+            && unique_surface_strings(&self.hidden, valid_surface_key)
+            && matches!(self.columns, 1 | 2)
+            && (1..=16).contains(&self.page_size)
+            && (5..=300).contains(&self.cycle_seconds)
+            && self.monitor.as_deref().is_none_or(valid_surface_text)
+            && bounds
+    }
+}
+
+impl SurfacesPresentation {
+    fn valid(&self) -> bool {
+        let ids: BTreeSet<_> = self.surfaces.iter().map(|s| &s.id).collect();
+        let widgets = self.surfaces.iter().filter(|s| s.id != "panel").count();
+        ids.len() == self.surfaces.len()
+            && widgets <= MAX_SURFACE_WIDGETS
+            && self.surfaces.iter().all(SurfaceRecord::valid)
+    }
 }
 
 fn private_label(label: &str) -> bool {
@@ -339,7 +522,7 @@ fn account_alias(profile_id: &str) -> String {
 }
 
 fn presentation_mode(env: &Env) -> bool {
-    use std::io::Read;
+    use std::io::{ErrorKind, Read};
     let Some(path) = env
         .tray
         .as_deref()
@@ -348,30 +531,33 @@ fn presentation_mode(env: &Env) -> bool {
     else {
         return false;
     };
-    let Ok(before) = std::fs::symlink_metadata(&path) else {
-        return false;
+    let before = match std::fs::symlink_metadata(&path) {
+        Err(err) if err.kind() == ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(meta) => meta,
     };
+    // Any existing unreadable, tampered, or invalid settings file fails closed (INV-22).
     if !before.is_file()
         || before.file_type().is_symlink()
         || before.len() > MAX_SURFACES_BYTES as u64
     {
-        return false;
+        return true;
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         if before.mode() & 0o077 != 0 || before.nlink() != 1 {
-            return false;
+            return true;
         }
     }
     let Ok(file) = openusage_storage::open_no_follow(&path, false) else {
-        return false;
+        return true;
     };
     let Ok(after) = file.metadata() else {
-        return false;
+        return true;
     };
     if !after.is_file() || after.len() > MAX_SURFACES_BYTES as u64 {
-        return false;
+        return true;
     }
     #[cfg(unix)]
     {
@@ -381,7 +567,7 @@ fn presentation_mode(env: &Env) -> bool {
             || after.mode() & 0o077 != 0
             || after.nlink() != 1
         {
-            return false;
+            return true;
         }
     }
     let mut bytes = Vec::new();
@@ -391,10 +577,12 @@ fn presentation_mode(env: &Env) -> bool {
         .is_err()
         || bytes.len() > MAX_SURFACES_BYTES
     {
-        return false;
+        return true;
     }
-    serde_json::from_slice::<SurfacesPresentation>(&bytes)
-        .is_ok_and(|settings| settings.presentation_mode)
+    match serde_json::from_slice::<SurfacesPresentation>(&bytes) {
+        Ok(settings) if settings.valid() => settings.presentation_mode,
+        _ => true,
+    }
 }
 
 pub(crate) fn apply_presentation_mode(status: &mut Status, env: &Env) {
@@ -486,7 +674,7 @@ fn utc(unix: i64) -> Option<String> {
         .map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
-fn reset_due(reset: Option<i64>, now: jiff::Timestamp) -> bool {
+pub(crate) fn reset_due(reset: Option<i64>, now: jiff::Timestamp) -> bool {
     let Some(reset @ -62_135_596_800..=253_402_300_799) = reset else {
         return false;
     };

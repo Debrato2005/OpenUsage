@@ -98,6 +98,7 @@ struct LimitWindow<'a> {
     role: QuotaWindowRole,
     window: &'a QuotaWindow,
     fresh: bool,
+    reset_passed: bool,
     complete: bool,
 }
 
@@ -122,7 +123,7 @@ impl Workspace {
                 provider: profile.provider.as_str(),
                 connection_state: connection_state(profile.connection_state),
                 pace: match window {
-                    Some(window) => self.limit_pace(profile, window, now)?.into(),
+                    Some(window) => self.limit_pace(profile, window)?.into(),
                     None => PaceReading::default(),
                 },
             });
@@ -135,7 +136,6 @@ impl Workspace {
         &self,
         profile: &openusage_storage::ProfileSummary,
         limit: LimitWindow<'_>,
-        now: jiff::Timestamp,
     ) -> Result<WindowPace, CommandError> {
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         self.saved_window_pace(
@@ -145,7 +145,7 @@ impl Workspace {
             limit.role,
             limit.window,
             PaceEvidence {
-                fresh: limit.fresh && !reset_due(limit.window.resets_at_unix, now.into()),
+                fresh: limit.fresh && !limit.reset_passed,
                 complete: limit.complete,
                 live: self.live_quota_for_profile(profile),
             },
@@ -189,10 +189,10 @@ impl Workspace {
                 continue;
             };
             let reading = view.reading;
-            let offline = profile.connection_state == ProfileConnectionState::Offline;
+            let disconnected = profile.connection_state != ProfileConnectionState::Connected;
             let freshness = match reading.commit.observed_at_utc.parse::<jiff::Timestamp>() {
                 Ok(observed) if observed > now => Some("unknown"),
-                Ok(_) if offline => Some("stale"),
+                Ok(_) if disconnected => Some("stale"),
                 Ok(observed)
                     if now.duration_since(observed)
                         < jiff::SignedDuration::from_secs(FRESH_SECONDS) =>
@@ -221,6 +221,13 @@ impl Workspace {
                         window_duration_mins,
                         resets_at_unix,
                     } = *window;
+                    let pending_reset_at_unix = reading
+                        .reset_assessments
+                        .iter()
+                        .find(|a| a.limit_id == limit.limit_id && a.window_role == role)
+                        .and_then(|a| a.pending_reset_at_unix);
+                    let passed = reset_due(pending_reset_at_unix, now.into())
+                        || reset_due(resets_at_unix, now.into());
                     each(
                         &profile,
                         Some(LimitWindow {
@@ -229,10 +236,10 @@ impl Workspace {
                             role,
                             window,
                             fresh: freshness.is_none(),
+                            reset_passed: passed,
                             complete: status.is_none(),
                         }),
                     )?;
-                    let passed = resets_at_unix.is_some_and(|at| at <= now.as_second());
                     limits.push(TrayLimit {
                         key: format!("{}/{}/{}", profile.id, limit.limit_id, role.as_str()),
                         profile_id: profile.id.clone(),

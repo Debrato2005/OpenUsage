@@ -111,7 +111,7 @@ fn quota_state(
     };
     match observed.parse::<jiff::Timestamp>() {
         Ok(ts) if ts > now => "unknown",
-        Ok(_) if connection == ProfileConnectionState::Offline => "stale",
+        Ok(_) if connection != ProfileConnectionState::Connected => "stale",
         Ok(ts)
             if now.duration_since(ts)
                 < jiff::SignedDuration::from_secs(status::QUOTA_FRESH_SECONDS) =>
@@ -141,7 +141,31 @@ fn build_account(
     let observed_at = quota_view
         .as_ref()
         .map(|v| v.reading.commit.observed_at_utc.as_str());
-    let state = quota_state(observed_at, profile.connection_state, now);
+    let any_reset_due = quota_view.as_ref().is_some_and(|view| {
+        view.reading.limits.iter().any(|limit| {
+            [
+                (QuotaWindowRole::Primary, &limit.primary),
+                (QuotaWindowRole::Secondary, &limit.secondary),
+            ]
+            .into_iter()
+            .any(|(role, window)| {
+                let Some(w) = window.as_ref() else {
+                    return false;
+                };
+                let pending = view
+                    .reading
+                    .reset_assessments
+                    .iter()
+                    .find(|a| a.limit_id == limit.limit_id && a.window_role == role)
+                    .and_then(|a| a.pending_reset_at_unix);
+                status::reset_due(pending, now) || status::reset_due(w.resets_at_unix, now)
+            })
+        })
+    });
+    let state = match quota_state(observed_at, profile.connection_state, now) {
+        "current" if any_reset_due => "reset_due",
+        other => other,
+    };
 
     let include_times = fields.contains("observation_times");
     let mut windows = Vec::new();

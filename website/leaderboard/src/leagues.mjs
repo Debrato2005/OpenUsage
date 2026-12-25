@@ -18,7 +18,11 @@ const REASONS = ['implausible', 'alias', 'spam', 'other'];
 const TEXT = /^[\p{L}\p{N}](?:[\p{L}\p{N} '’._-]*[\p{L}\p{N}.])?$/u;
 
 const DAY_MS = 86_400_000;
-const isoDay = text => typeof text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(text) && day(new Date(`${text}T00:00:00Z`)) === text;
+const isoDay = text => {
+  if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const parsed = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && day(parsed) === text;
+};
 /** The Monday that starts the UTC week holding this instant. */
 export function weekStart(now) {
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());

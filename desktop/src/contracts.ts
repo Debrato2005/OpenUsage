@@ -1384,13 +1384,13 @@ function isPublicProfilePreview(value: unknown): value is PublicProfilePreview {
     && isWideCount(value.totalTokens) && (value.estimatedValueMicros === null || isWideCount(value.estimatedValueMicros)) && isWideCount(value.activeDays) && isProviderDate(value.lastActive)
     && (!daily || isProfileDays(value));
 }
-/** The days must explain the totals beside them: same sum, same count and same last date. */
+/** The days must explain the totals beside them: same sum, positive-token day count, and last date. */
 function isProfileDays({ windowEnd, days, totalTokens, activeDays, lastActive }: Record<string, unknown>) {
   if (!isProviderDate(windowEnd) || !Array.isArray(days) || days.length > 30
     || !days.every((day): day is PublicProfileDay => exactKeys(day, ['date', 'totalTokens']) && isProviderDate(day.date) && isWideCount(day.totalTokens))) return false;
   const start = new Date(Date.parse(windowEnd) - 29 * 86_400_000).toISOString().slice(0, 10);
   return days.every((day, i) => day.date >= (i ? days[i - 1]!.date : start) && day.date !== days[i - 1]?.date && day.date <= windowEnd)
-    && String(days.length) === activeDays && days.at(-1)?.date === lastActive
+    && String(days.filter(day => BigInt(day.totalTokens) > 0n).length) === activeDays && days.at(-1)?.date === lastActive
     && String(days.reduce((sum, day) => sum + BigInt(day.totalTokens), 0n)) === totalTokens;
 }
 function isMcpSettings(value: unknown): value is McpSettings {
