@@ -569,7 +569,7 @@ def main():
                     for name in json.loads(config)['bundle']['externalBin']:
                         binary = tauri / (name + '-x86_64-unknown-linux-gnu')
                         if not binary.is_file() or binary.is_symlink():
-                            raise ValueError('Run bun run prepare:ccusage and bun run prepare:companion before building')
+                            raise ValueError('Run bun run prepare:ccusage before building')
                     env['TAURI_CONFIG'] = config
                 command = ['cargo', 'build' if args.release else 'run', '--locked', '-p', 'openusage-desktop']
                 if args.release:

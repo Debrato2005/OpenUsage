@@ -1037,7 +1037,7 @@ mod tests {
         assert_eq!(command(&workspace, now, &[]), text);
         assert_eq!(
             command(&workspace, now, &["statusline"]),
-            "Synthetic quota 5h 63% 7d 0% Freshness unknown\n"
+            "Synthetic quota 5h 63% Reset time passed 7d 0% Freshness unknown\n"
         );
         assert_eq!(std::fs::read(&database).unwrap(), before);
         assert_eq!(std::fs::read_dir(&workspace).unwrap().count(), 1);
@@ -1068,7 +1068,7 @@ mod tests {
             );
             assert_eq!(
                 command(&workspace, now, &["statusline"]),
-                format!("Synthetic quota 5h 63% 7d 0%{mark}\n"),
+                format!("Synthetic quota 5h 63% Reset time passed 7d 0%{mark}\n"),
                 "{now}"
             );
             let text_mark = if mark.is_empty() {
@@ -1117,7 +1117,7 @@ mod tests {
         assert_eq!(command(&workspace, now, &[]), text);
         assert_eq!(
             command(&workspace, now, &["statusline"]),
-            "Synthetic quota 5h 63% 7d 0% Stale Offline (observed 2026-11-08T10:00:00.500Z)\n"
+            "Synthetic quota 5h 63% Reset time passed 7d 0% Stale Offline (observed 2026-11-08T10:00:00.500Z)\n"
         );
         assert_eq!(std::fs::read(&database).unwrap(), saved);
         assert_eq!(std::fs::read_dir(&workspace).unwrap().count(), 1);
@@ -1174,7 +1174,7 @@ mod tests {
             assert_eq!(
                 command(&workspace, now, &["statusline"]),
                 format!(
-                    "Synthetic quota 5h 63% 7d 0% {label} (observed 2026-11-08T10:00:00.500Z)\n"
+                    "Synthetic quota 5h 63% Reset time passed 7d 0% {label} (observed 2026-11-08T10:00:00.500Z)\n"
                 )
             );
             assert_eq!(std::fs::read(&database).unwrap(), saved);
@@ -1207,7 +1207,7 @@ mod tests {
             assert_eq!(
                 command(&workspace, now, &["statusline"]),
                 format!(
-                    "Synthetic quota 5h 63% 7d 0%{mark} Offline (observed 2026-11-08T10:00:00.500Z)\n"
+                    "Synthetic quota 5h 63% Reset time passed 7d 0%{mark} Offline (observed 2026-11-08T10:00:00.500Z)\n"
                 )
             );
             let text = command(&workspace, now, &["status"]);
