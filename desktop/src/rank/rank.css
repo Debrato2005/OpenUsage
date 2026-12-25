@@ -119,7 +119,7 @@ li[data-top] .rank-place { color: var(--text-strong); font-size: 1.125rem; }
 .mark-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem 1.25rem; }
 .profile-sheet > .panel-line { border-top: 0; box-shadow: none; padding-top: 0; }
 .profile-card { display: grid; gap: .75rem; padding: .875rem; border-radius: 9px; background: var(--grain) 0 0 / 80px, var(--unit); background-blend-mode: soft-light, normal; box-shadow: var(--plate-shadow); }
-.profile-card > header { display: flex; align-items: center; gap: .625rem; min-width: 0; } .profile-card > header > svg { width: 2rem; height: 2rem; } .profile-card > header > span { display: grid; flex: 1; min-width: 0; } .profile-card b { overflow-wrap: anywhere; font-size: .9375rem; font-weight: 600; } .profile-card small { color: var(--muted); font-size: .75rem; } .profile-days .key-well { height: 8rem; }
+.profile-card > header { display: flex; align-items: center; gap: .625rem; min-width: 0; } .profile-card > header > svg { width: 2rem; height: 2rem; } .profile-card > header > span { display: grid; flex: 1; min-width: 0; } .profile-card b { overflow-wrap: anywhere; font-size: .9375rem; font-weight: 600; } .profile-card small { color: var(--muted); font-size: .75rem; } .profile-days .key-well { height: 8rem; } @media (max-width: 22rem) { .profile-card .cells > div { padding-inline: .3125rem; } }
 .profile-link { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; } .profile-link .lcd { flex: 1 1 12rem; padding: .375rem .625rem; font: 500 .78125rem/1.5 var(--font-mono); overflow-wrap: anywhere; } .profile-copied { font-size: .8125rem; } .profile-copied:empty { display: none; }
 
 @media (max-width: 760px) {

@@ -2,12 +2,12 @@ import { useCallback, useMemo, type PointerEvent } from 'react';
 import type { PublicProfileDay } from '../contracts';
 import { KeyBoard } from '../machine/board';
 import type { Picture, Place, Target } from '../stage/field';
-import { keysFor, larger, px, rack, side, unitFor } from '../stage/keys';
+import { fitted, keysFor, px, rack, side, unitFor } from '../stage/keys';
 import { dayName } from '../usage-format';
 import { TipRow, TipTitle, useTooltip } from '../viz';
 import { whole } from './field';
 
-const SPAN = 30, EDGE = 8, MOST_KEYS = 360, LEAST_PITCH = 6;
+const SPAN = 30, EDGE = 8, MOST_KEYS = 360, LEAST_PITCH = 6, GAP = .3;
 export type Day = { date: string; tokens: bigint | null };
 /** All 30 dates in order. A date without a record keeps null, because nothing measured it. */
 export function calendar(windowEnd: string, days: PublicProfileDay[]): Day[] {
@@ -17,14 +17,13 @@ export function calendar(windowEnd: string, days: PublicProfileDay[]): Day[] {
 export const amount = (day: Day) => day.tokens === null ? 'Not available' : whole(String(day.tokens));
 
 /** One column of keys for each day. A measured zero is one open key, and a day without a record stays dark. */
-function picture(days: Day[], w: number, h: number): Picture {
+export function picture(days: Day[], w: number, h: number): Picture {
   const across = (w - 2 * EDGE) / SPAN, deep = h - 2 * EDGE, counts = days.map(day => day.tokens ?? 0n), most = counts.reduce((m, n) => n > m ? n : m, 1n);
-  let unit = unitFor(counts.reduce((sum, n) => sum + n, 0n) || 1n, MOST_KEYS), wide = 1, pitch = 0;
-  for (let turn = 0; turn < 40; turn++, unit = larger(unit)) {
-    pitch = 0;
-    for (let m = 1; m <= 14; m++) { const p = px(Math.min(across / (m + .3), deep / Math.ceil(keysFor(most, unit) / m), 30)); if (p > pitch) [wide, pitch] = [m, p]; }
-    if (pitch >= LEAST_PITCH) break;
-  }
+  const { wide, pitch, unit } = fitted(unitFor(counts.reduce((sum, n) => sum + n, 0n) || 1n, MOST_KEYS), most, LEAST_PITCH, unit => {
+    let best = { wide: 1, pitch: 0 };
+    for (let m = 1; m <= 14; m++) { const pitch = px(Math.min(across / (m + GAP), deep / Math.ceil(keysFor(most, unit) / m), 30)); if (pitch > best.pitch) best = { wide: m, pitch }; }
+    return best;
+  });
   const rows = Math.max(1, Math.floor(deep / pitch)), base = h - EDGE, s = side(pitch), targets: Target[] = [], bed: Place[] = [];
   days.forEach((day, i) => {
     const x = EDGE + across * i + (across - wide * pitch) / 2;
