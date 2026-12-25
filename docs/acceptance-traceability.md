@@ -105,7 +105,7 @@ Run them with `bash tests/acceptance.sh slice10a2 native=token-rate,cache-cost,p
 
 **All renderer cases on this branch:** 969 of 1,078 pass. Of the 109 failures, 106 are the red list, two are the strip case above, and one is `activity-history.spec.ts:264`. That one is a known product defect at `profiles.tsx:177-183`, planned for 10a-3.
 
-NATIVE_RESULT
+**Native journeys changed:** `token-rate`, `cache-cost`, `projects` and `agent-activity` open dates and pictures under the old and the new names. All four pass on today's app (`20261225T020253Z-392ee3461554`). They have not met the new names yet.
 
 **Not verified:** no build has passed the red cases, so checks after the first failure in a case are untested. WebKitGTK timing, Windows, macOS and a real phone are open. The owner judges the look.
 
