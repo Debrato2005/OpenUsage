@@ -74,14 +74,24 @@ export function useModelSeries(view: LocalUsageView, active: boolean) {
   return { slices: slices as Slice[], failed, ready: slices.every(slice => slice.models !== null) };
 }
 
-type Series = { key: string; name: string; tool: LocalLogTool | null; step: number; values: (bigint | null)[]; sum: bigint; missing: boolean };
+/** Null has no count or price. Undefined was not used. */
+type Amount = bigint | null | undefined;
+type Series = { key: string; name: string; tool: LocalLogTool | null; step: number; values: Amount[]; sum: bigint | null; missing: boolean };
+/** The known part of a sum. Null when nothing in it is known, so a sum without a price is never zero. */
+function sumOf(amounts: Amount[]): bigint | null {
+  const used = amounts.filter(v => v !== undefined), known = used.filter(v => v !== null);
+  return used.length && !known.length ? null : known.reduce((sum, v) => sum + v, 0n);
+}
+/** The largest first, and an unknown amount after a zero. */
+const larger = (a: bigint | null, b: bigint | null) => { const x = a ?? -1n, y = b ?? -1n; return x > y ? -1 : x < y ? 1 : 0; };
 /** The three largest models of each tool keep a colour step. Every other token joins Other. */
 export function seriesOf(slices: Slice[], metric: 'tokens' | 'value'): Series[] {
   const pick = (m: ModelRow) => metric === 'tokens' ? m.totalTokens : m.estimatedValueUsdMicros;
-  const totals = new Map<string, { tool: LocalLogTool; model: string; sum: bigint; tokens: bigint }>();
+  const amount = (m: ModelRow) => { const v = pick(m); return v === null ? null : BigInt(v); }, idOf = (m: ModelRow) => `model:${m.tool}:${m.model}`;
+  const totals = new Map<string, { tool: LocalLogTool; model: string; tokens: bigint }>();
   for (const slice of slices) for (const m of slice.models ?? []) {
-    const id = `model:${m.tool}:${m.model}`, seen = totals.get(id) ?? { tool: m.tool, model: m.model, sum: 0n, tokens: 0n };
-    totals.set(id, { ...seen, sum: seen.sum + BigInt(pick(m) ?? 0), tokens: seen.tokens + BigInt(m.totalTokens ?? 0) });
+    const seen = totals.get(idOf(m)) ?? { tool: m.tool, model: m.model, tokens: 0n };
+    totals.set(idOf(m), { ...seen, tokens: seen.tokens + BigInt(m.totalTokens ?? 0) });
   }
   const named = new Map<string, number>();
   for (const tool of new Set([...totals.values()].map(m => m.tool))) {
@@ -91,17 +101,18 @@ export function seriesOf(slices: Slice[], metric: 'tokens' | 'value'): Series[] 
   }
   const series = [...named].map(([key, step]): Series => {
     const model = totals.get(key)!;
-    const values = slices.map(slice => { const row = slice.models?.find(m => m.tool === model.tool && m.model === model.model); return row ? (pick(row) === null ? null : BigInt(pick(row)!)) : slice.models ? 0n : null; });
-    return { key, name: model.model, tool: model.tool, step, values, sum: model.sum, missing: slices.some(s => s.models?.some(m => m.tool === model.tool && m.model === model.model && pick(m) === null)) };
-  }).sort((a, b) => a.sum > b.sum ? -1 : a.sum < b.sum ? 1 : a.name.localeCompare(b.name));
-  const rest = slices.map((slice, index) => {
-    if (!slice.models) return null;
-    const placed = series.reduce((sum, s) => sum + (s.values[index] ?? 0n), 0n);
-    const whole = metric === 'tokens' ? slice.total : slice.models.reduce((sum, m) => sum + BigInt(m.estimatedValueUsdMicros ?? 0), 0n);
-    return whole > placed ? whole - placed : 0n;
+    const values = slices.map((slice): Amount => { const row = slice.models?.find(m => idOf(m) === key); return row && amount(row); });
+    return { key, name: model.model, tool: model.tool, step, values, sum: sumOf(values), missing: values.includes(null) };
+  }).sort((a, b) => larger(a.sum, b.sum) || a.name.localeCompare(b.name));
+  const rest = slices.map((slice, index): Amount[] => {
+    if (!slice.models) return [];
+    if (metric === 'tokens') { const left = slice.total - series.reduce((sum, s) => sum + (s.values[index] ?? 0n), 0n); return left > 0n ? [left] : []; }
+    // Tokens that the log gives no model have no price either.
+    const loose = slice.models.every(m => m.totalTokens !== null) && slice.models.reduce((sum, m) => sum + BigInt(m.totalTokens!), 0n) < slice.total;
+    return [...slice.models.filter(m => !named.has(idOf(m)) && m.totalTokens !== '0').map(amount), ...loose ? [null] : []];
   });
-  const other = rest.reduce<bigint>((sum, v) => sum + (v ?? 0n), 0n);
-  return other > 0n ? [...series, { key: 'unit:other:models', name: 'Other', tool: null, step: 0, values: rest, sum: other, missing: false }] : series;
+  const all = rest.flat(), values = rest.map((amounts): Amount => amounts.length ? sumOf(amounts) : undefined);
+  return all.length ? [...series, { key: 'unit:other:models', name: 'Other', tool: null, step: 0, values, sum: sumOf(all), missing: all.includes(null) }] : series;
 }
 
 type Mode = 'bars' | 'share' | 'river' | 'race';
@@ -123,8 +134,8 @@ export function ModelRiver({ view, active, measure }: { view: LocalUsageView; ac
   const { focus, setFocus } = useHighlight();
   const { pin, toggle } = usePin();
   const heading = useId();
-  const grand = series.reduce((sum, s) => sum + s.sum, 0n);
-  const text = (value: bigint) => metric === 'tokens' ? compactCount(value) : compactDollars(value);
+  const grand = series.reduce((sum, s) => sum + (s.sum ?? 0n), 0n);
+  const text = (value: bigint | null) => value === null ? 'Not available' : metric === 'tokens' ? compactCount(value) : compactDollars(value);
   const full = (value: bigint | null) => value === null ? 'Not available' : metric === 'tokens' ? exact.format(value) : dollars(value);
   const monthly = slices.length > 0 && slices.some(s => s.start.slice(0, 7) === s.end.slice(0, 7) && at(s.end) - at(s.start) > 7 * DAY);
   const name = (slice: Slice) => slice.start === slice.end ? new Date(at(slice.start)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : `${monthDay(slice.start)} to ${monthDay(slice.end)}`;
@@ -138,14 +149,14 @@ export function ModelRiver({ view, active, measure }: { view: LocalUsageView; ac
       <ol className="model-river-rank" aria-label="Models by rank">{series.map((s, index) => <li key={s.key}>
         <button type="button" className="viz-dimmable" data-tint={s.tool ? localLogToolTints[s.tool] : undefined} data-step={step(s.step)} data-other={s.tool ? undefined : ''} data-dim={relates(focus, s.key, s.tool) ? undefined : ''} aria-pressed={pin === s.key} disabled={!s.tool}
           onMouseEnter={() => setFocus(s.key)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(s.key)} onBlur={() => setFocus(null)} onClick={() => toggle(s.key)} data-model-rank={s.key}>
-          <span>{index + 1}</span><i aria-hidden="true" /><bdi>{s.name}</bdi><b>{text(s.sum)}</b><small>{percentText(s.sum, grand)}</small></button></li>)}</ol>
+          <span>{index + 1}</span><i aria-hidden="true" /><bdi>{s.name}</bdi><b>{text(s.sum)}</b><small>{s.sum !== null && percentText(s.sum, grand)}</small></button></li>)}</ol>
     </div>}
     {ready && <div className="sr-only"><table><caption>{metric === 'tokens' ? 'Tokens' : 'Estimated value'} by model over time</caption><thead><tr><th scope="col">Dates</th>{series.map(s => <th key={s.key} scope="col">{s.name}</th>)}</tr></thead>
-      <tbody>{slices.map((slice, i) => <tr key={slice.start}><th scope="row">{name(slice)}</th>{series.map(s => <td key={s.key}>{slice.saved ? full(s.values[i] ?? null) : 'No saved usage'}</td>)}</tr>)}</tbody></table></div>}
+      <tbody>{slices.map((slice, i) => <tr key={slice.start}><th scope="row">{name(slice)}</th>{series.map(s => <td key={s.key}>{slice.saved ? full(s.values[i] === undefined ? 0n : s.values[i]!) : 'No saved usage'}</td>)}</tr>)}</tbody></table></div>}
   </section>;
 }
 
-type PlotProps = { mode: 'bars' | 'share' | 'river'; slices: Slice[]; series: Series[]; text: (v: bigint) => string; full: (v: bigint | null) => string; name: (s: Slice) => string; short: (s: Slice) => string; view: LocalUsageView };
+type PlotProps = { mode: 'bars' | 'share' | 'river'; slices: Slice[]; series: Series[]; text: (v: bigint | null) => string; full: (v: bigint | null) => string; name: (s: Slice) => string; short: (s: Slice) => string; view: LocalUsageView };
 function Plot({ mode, slices, series, text, full, name, short, view }: PlotProps) {
   const [frame, measured] = useWidth<HTMLDivElement>(760);
   const { focus } = useHighlight();
@@ -158,18 +169,18 @@ function Plot({ mode, slices, series, text, full, name, short, view }: PlotProps
   // Geometry only from here: every number on screen comes from the exact values.
   const values = series.map(s => s.values.map(v => Number(v ?? 0n)));
   const sums = slices.map((_, i) => values.reduce((sum, row) => sum + row[i]!, 0));
-  const max = Math.max(1, ...sums), rough = max / 4, power = 10 ** Math.floor(Math.log10(Math.max(1, rough))), tick = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10].map(m => m * power).find(m => m >= rough) ?? rough, ceiling = tick * 4;
+  const peak = Math.max(0, ...sums), max = Math.max(1, peak), rough = max / 4, power = 10 ** Math.floor(Math.log10(Math.max(1, rough))), tick = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10].map(m => m * power).find(m => m >= rough) ?? rough, ceiling = tick * 4;
   const slot = (width - left - 4) / Math.max(1, slices.length), bar = Math.max(2, Math.min(34, slot - (slot > 8 ? 4 : 1)));
   const y = (v: number) => height - bottom - v / ceiling * plot;
   const shown = hover ?? cursor;
   const every = Math.max(1, Math.ceil(58 / slot));
   const order = series.map((_, i) => i).reverse();
   const x = (i: number) => left + i * slot + slot / 2;
-  const whole = (i: number) => series.reduce((sum, s) => sum + (s.values[i] ?? 0n), 0n);
-  const rows = (i: number) => series.map((s, index) => ({ s, index, v: s.values[i] ?? null })).filter(r => r.v === null || r.v > 0n).sort((a, b) => (b.v ?? 0n) > (a.v ?? 0n) ? 1 : -1);
+  const whole = (i: number) => sumOf(series.map(s => s.values[i]));
+  const rows = (i: number) => series.flatMap(s => { const v = s.values[i]; return v === null || v ? [{ s, v }] : []; }).sort((a, b) => larger(a.v, b.v));
   const tipFor = (i: number) => <><TipTitle>{name(slices[i]!)}</TipTitle>{slices[i]!.saved ? rows(i).map(({ s, v }) => <span key={s.key} data-step={step(s.step)} className="viz-tip-step"><TipRow tint={s.tool ? localLogToolTints[s.tool] : undefined} name={<bdi>{s.name}</bdi>} value={full(v)} /></span>) : null}<TipRow strong name="Total" value={slices[i]!.saved ? full(whole(i)) : 'Not available'} /></>;
   const details = (i: number) => open({ label: `${name(slices[i]!)} models`, title: name(slices[i]!), content: <dl className="detail-rows">
-    {rows(i).map(({ s, v }) => <span className="detail-row-pair" key={s.key}><dt><bdi>{s.name}</bdi></dt><dd>{v === null ? 'Not available' : `${full(v)}, ${percentText(v, whole(i))}`}</dd></span>)}
+    {rows(i).map(({ s, v }) => <span className="detail-row-pair" key={s.key}><dt><bdi>{s.name}</bdi></dt><dd>{v === null ? 'Not available' : `${full(v)}, ${percentText(v, whole(i) ?? 0n)}`}</dd></span>)}
     <dt>Total</dt><dd>{slices[i]!.saved ? full(whole(i)) : 'Not available'}</dd><dt>Source</dt><dd>Local logs on this device, read by ccusage {view.scannerVersions.join(', ') || 'Not available'}</dd><dt>Time zone</dt><dd>{view.timeZone}</dd></dl> });
   const keys = (event: KeyboardEvent) => {
     const now = cursor ?? slices.length - 1, next = { ArrowLeft: now - 1, ArrowRight: now + 1, Home: 0, End: slices.length - 1 }[event.key];
@@ -180,7 +191,7 @@ function Plot({ mode, slices, series, text, full, name, short, view }: PlotProps
   const dim = (s: Series) => relates(focus, s.key, s.tool) ? undefined : '';
   const mark = (s: Series) => ({ 'data-tint': s.tool ? localLogToolTints[s.tool] : undefined, 'data-step': step(s.step), 'data-other': s.tool ? undefined : '', 'data-dim': dim(s) });
   return <div className="viz-plot" ref={frame}><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${mode === 'share' ? 'Share' : 'Amount'} by model, ${view.startDate} to ${view.endDate}`}>
-    {mode !== 'river' && [0, 1, 2, 3, 4].map(i => <g key={i}><line x1={left} x2={width - 4} y1={y(tick * i)} y2={y(tick * i)} className="overview-grid" /><text x={left - 8} y={y(tick * i) + 4} textAnchor="end" className="overview-axis">{mode === 'share' ? `${i * 25}%` : i === 0 ? '0' : text(BigInt(Math.round(tick * i)))}</text></g>)}
+    {mode !== 'river' && [0, 1, 2, 3, 4].map(i => <g key={i}><line x1={left} x2={width - 4} y1={y(tick * i)} y2={y(tick * i)} className="overview-grid" /><text x={left - 8} y={y(tick * i) + 4} textAnchor="end" className="overview-axis">{mode === 'share' ? `${i * 25}%` : i === 0 ? '0' : peak > 0 && text(BigInt(Math.round(tick * i)))}</text></g>)}
     {mode === 'river' ? <g key="river" className="model-river-flow">{order.map(index => {
       const base = (i: number) => height / 2 - bottom / 2 + sums[i]! / max * plot / 2;
       const below = (i: number) => values.slice(index + 1).reduce((sum, row) => sum + row[i]!, 0);
@@ -202,7 +213,7 @@ function Plot({ mode, slices, series, text, full, name, short, view }: PlotProps
 }
 
 /** A replay of the range. Each step adds one slice, and the models change places as their totals pass each other. */
-function Race({ slices, series, name, text }: { slices: Slice[]; series: Series[]; name: (s: Slice) => string; text: (v: bigint) => string }) {
+function Race({ slices, series, name, text }: { slices: Slice[]; series: Series[]; name: (s: Slice) => string; text: (v: bigint | null) => string }) {
   const last = slices.length - 1;
   const [frame, setFrame] = useState(last);
   const [playing, setPlaying] = useState(false);
@@ -215,14 +226,14 @@ function Race({ slices, series, name, text }: { slices: Slice[]; series: Series[
     return () => window.clearTimeout(timer);
   }, [playing, frame, last]);
   const now = Math.min(frame, last);
-  const runners = series.map((s, index) => ({ s, index, sum: s.values.slice(0, now + 1).reduce<bigint>((sum, v) => sum + (v ?? 0n), 0n) }));
-  const ranked = [...runners].sort((a, b) => a.sum > b.sum ? -1 : a.sum < b.sum ? 1 : a.index - b.index);
+  const runners = series.map((s, index) => ({ s, index, sum: s.sum === null ? null : sumOf(s.values.slice(0, now + 1)) }));
+  const ranked = [...runners].sort((a, b) => larger(a.sum, b.sum) || a.index - b.index);
   const max = ranked[0]?.sum ?? 0n;
   return <div className="model-race" style={{ '--race-ms': `${prefersReducedMotion() ? 0 : Math.max(160, Math.min(700, 7000 / slices.length))}ms` } as CSSProperties}>
     <p className="model-race-date" aria-live="off">{slices[now] && name(slices[now])}</p>
     <div className="model-race-field" style={{ height: runners.length * 40 }}>{runners.map(r => <div key={r.s.key} className="model-race-row viz-dimmable" data-race-row={r.s.key} data-tint={r.s.tool ? localLogToolTints[r.s.tool] : undefined} data-step={step(r.s.step)} data-other={r.s.tool ? undefined : ''}
       data-dim={relates(focus, r.s.key, r.s.tool) ? undefined : ''} onMouseEnter={() => setFocus(r.s.key)} onMouseLeave={() => setFocus(null)} style={{ transform: `translateY(${ranked.indexOf(r) * 40}px)` }}>
-      <span><bdi>{r.s.name}</bdi>{r.s.tool && <span className="sr-only"> {localLogToolNames[r.s.tool]}</span>}</span><i style={{ width: `${max > 0n ? Number(r.sum * 10_000n / max) / 100 : 0}%` }} /><b>{text(r.sum)}</b></div>)}</div>
+      <span><bdi>{r.s.name}</bdi>{r.s.tool && <span className="sr-only"> {localLogToolNames[r.s.tool]}</span>}</span><i style={{ width: `${max > 0n ? Number((r.sum ?? 0n) * 10_000n / max) / 100 : 0}%` }} /><b data-none={r.sum === null ? '' : undefined}>{text(r.sum)}</b></div>)}</div>
     <div className="model-race-controls"><Button variant="outline" onClick={() => { if (!playing && now >= last) setFrame(0); setPlaying(!playing); }} data-race-play>{playing ? 'Pause' : 'Replay'}</Button>
       <input type="range" min={0} max={Math.max(0, last)} value={now} aria-label="Replay position" aria-valuetext={slices[now] ? name(slices[now]) : ''} onChange={event => { setPlaying(false); setFrame(Number(event.target.value)); }} /></div>
   </div>;

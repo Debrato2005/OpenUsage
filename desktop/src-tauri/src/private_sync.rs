@@ -1111,7 +1111,17 @@ fn poll_refresh(
         Err(_) => return false,
     };
     lock(&shared.control).update_presence(claim.open_browsers, at_ms);
-    if !claim.requested {
+    let Some(proof) = claim.proof else {
+        return false;
+    };
+    // The service relays requests and can lie about them, so only a new proof from the current key runs (OU-SYNC-018).
+    let proved = with_storage(workspace, |storage| {
+        storage
+            .accept_refresh_proof(credential.device_id(), &proof, at_ms)
+            .map_err(local_issue)
+    });
+    if !matches!(proved, Ok(true)) {
+        let _ = client.report_refresh(&credential, false);
         return false;
     }
     // A paused desktop runs nothing. A running one collects due accounts and scans once.

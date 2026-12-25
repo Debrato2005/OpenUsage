@@ -20,8 +20,8 @@ The API works at the exact configured HTTPS `WEB_ORIGIN`. Desktop calls use `Aut
 | `DELETE /api/desktops/<id>/snapshot/parts` | The named desktop discards its staged parts. |
 | `GET /api/desktops/<id>/snapshot` | A browser linked to that desktop receives the unchanged encrypted packet. A multipart snapshot returns JSON with `format`, `revision`, `keyEpoch`, `snapshotId`, `partCount` and `receivedAtMs`. |
 | `GET /api/desktops/<id>/snapshot/revisions/<revision>/parts/<index>` | A browser linked to that desktop receives one unchanged part. A superseded revision returns `404`. |
-| `POST /api/desktops/<id>/refresh` | A same-origin browser linked to that desktop asks it to refresh (OU-SYNC-017). One request a minute. Returns `requestedAtMs`. |
-| `POST /api/desktops/<id>/refresh/claim` | The named desktop takes an unclaimed request once. Returns `requested`. |
+| `POST /api/desktops/<id>/refresh` with `proof` | A same-origin browser linked to that desktop asks it to refresh (OU-SYNC-017). One request a minute. Returns `requestedAtMs`. The service checks only the form of the [refresh proof](../../docs/data-contracts.md#refresh-proof), because it has no key. |
+| `POST /api/desktops/<id>/refresh/claim` | The named desktop takes an unclaimed request once. Returns `requested`, and `proof` when there is one. |
 | `POST /api/desktops/<id>/refresh/result` with `ran` | The named desktop reports whether the claimed request ran. |
 | `DELETE /api/desktops/<id>/browsers/<browserId>` | A desktop revokes a browser linked to it. |
 | `DELETE /api/browsers/session` | A browser revokes its own session and clears its cookie. |

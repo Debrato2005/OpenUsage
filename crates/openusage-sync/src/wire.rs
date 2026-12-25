@@ -1,5 +1,6 @@
 use crate::Error;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use openusage_storage::private_sync::REFRESH_PROOF_LENGTH;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use std::{collections::BTreeSet, num::NonZeroU64};
 use uuid::{Uuid, Variant};
@@ -91,6 +92,17 @@ fn millis<'de, D: Deserializer<'de>>(decoder: D) -> Result<u64, D::Error> {
     }
 }
 
+fn proof<'de, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<[u8; REFRESH_PROOF_LENGTH]>, D::Error> {
+    URL_SAFE_NO_PAD
+        .decode(String::deserialize(decoder)?)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .map(Some)
+        .ok_or_else(|| D::Error::custom("invalid refresh proof"))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct EnrollmentReply {
@@ -163,13 +175,18 @@ impl DesktopState {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RefreshClaim {
     pub requested: bool,
+    /// Sealed by a linked browser. Only the desktop's key can check it (OU-SYNC-018).
+    #[serde(default, deserialize_with = "proof")]
+    pub proof: Option<[u8; REFRESH_PROOF_LENGTH]>,
     #[serde(default)]
     pub open_browsers: Option<u32>,
 }
 
 impl RefreshClaim {
     pub(crate) fn validate(&self) -> Result<(), Error> {
-        if self.open_browsers.is_some_and(|count| count > 10) {
+        if self.requested != self.proof.is_some()
+            || self.open_browsers.is_some_and(|count| count > 10)
+        {
             return Err(Error::UnexpectedResponse);
         }
         Ok(())

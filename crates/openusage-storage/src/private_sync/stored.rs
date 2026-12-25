@@ -1,4 +1,4 @@
-use super::{DeviceSnapshotKey, SealedSnapshot, sync_id};
+use super::{DeviceSnapshotKey, NONCE_LENGTH, REFRESH_PROOF_LENGTH, SealedSnapshot, sync_id};
 use crate::Storage;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{collections::BTreeSet, fmt};
@@ -57,6 +57,12 @@ pub enum SharedSource {
     /// The Rank account's league standings for the current week.
     Leagues,
 }
+
+/// How far the time of a refresh request can be from this desktop's clock (SC-070).
+const REFRESH_WINDOW_MS: u64 = 10 * 60_000;
+/// The desktop claims a request at most every 30 seconds, so this is over two hours of requests.
+/// Dropping by count and not by age keeps a proof refused after the clock moves back.
+const KEPT_REFRESH_NONCES: usize = 256;
 
 const MAX_EXCLUDED: usize = 512;
 const MAX_SOURCE_ID: usize = 128;
@@ -532,13 +538,57 @@ impl Storage {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_change(tx.execute(
             "UPDATE private_sync_state \
-             SET key_epoch=?3,snapshot_key=?4,packet=NULL,retry_at_ms=NULL,pending_format=NULL,pending_snapshot_id=NULL,pending_part_count=NULL \
+             SET key_epoch=?3,snapshot_key=?4,refresh_nonces=x'',packet=NULL,retry_at_ms=NULL,pending_format=NULL,pending_snapshot_id=NULL,pending_part_count=NULL \
              WHERE singleton=1 AND desktop_id=?1 AND key_epoch=?2",
             params![id.to_string(),expected_epoch.to_string(),new_epoch.to_string(),key.as_slice()],
         )?)?;
         tx.execute("DELETE FROM private_sync_parts", [])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Accepts a website refresh request once: the current key opens its proof, it is recent, and
+    /// it was not accepted before. The nonce is saved before the caller runs anything, so a crash
+    /// or a restart cannot run a request twice.
+    pub fn accept_refresh_proof(
+        &mut self,
+        id: Uuid,
+        proof: &[u8; REFRESH_PROOF_LENGTH],
+        now_ms: u64,
+    ) -> Result<bool, LocalSyncError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let state = read_enrollment(&tx)?.ok_or(LocalSyncError::Inactive)?;
+        if state.key.device_id != id {
+            return Err(LocalSyncError::Stale);
+        }
+        let recent = state
+            .key
+            .open_refresh_proof(proof)
+            .is_some_and(|at_ms| at_ms.abs_diff(now_ms) <= REFRESH_WINDOW_MS);
+        if !recent {
+            return Ok(false);
+        }
+        let nonce = &proof[..NONCE_LENGTH];
+        let mut nonces: Vec<u8> = tx.query_row(
+            "SELECT refresh_nonces FROM private_sync_state WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )?;
+        if nonces.chunks(NONCE_LENGTH).any(|used| used == nonce) {
+            return Ok(false);
+        }
+        nonces.extend_from_slice(nonce);
+        let dropped = nonces
+            .len()
+            .saturating_sub(KEPT_REFRESH_NONCES * NONCE_LENGTH);
+        require_change(tx.execute(
+            "UPDATE private_sync_state SET refresh_nonces=?1 WHERE singleton=1",
+            [&nonces[dropped..]],
+        )?)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// A pause discards the packet and retains the credential for later revocation or consent.

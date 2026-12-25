@@ -23,6 +23,8 @@ use uuid::{Uuid, Variant};
 use zeroize::Zeroizing;
 
 const MAGIC: &[u8; 4] = b"OUSN";
+const REFRESH_MAGIC: &[u8; 4] = b"OURR";
+const REFRESH_VERSION: u8 = 1;
 const FORMAT: u8 = 1;
 const V2_FORMAT: u8 = 2;
 const VERSION: u8 = 1;
@@ -30,6 +32,8 @@ const HEADER_LENGTH: usize = 4 + 1 + 8 + 8 + 1;
 const V2_HEADER_LENGTH: usize = 4 + 1 + 8 + 8 + 1 + 2 + 2 + 32;
 const NONCE_LENGTH: usize = 12;
 const TAG_LENGTH: usize = 16;
+const REFRESH_TIME_LENGTH: usize = 8;
+pub const REFRESH_PROOF_LENGTH: usize = NONCE_LENGTH + REFRESH_TIME_LENGTH + TAG_LENGTH;
 const PADDING_BYTES: usize = 4096;
 const MAX_PACKET_BYTES: usize = 1024 * 1024;
 const MAX_PLAINTEXT: usize = 16 * 1024 * 1024;
@@ -286,6 +290,29 @@ impl DeviceSnapshotKey {
     /// Use the key only to make a browser link on the desktop.
     pub fn browser_link_key(&self) -> (u64, &[u8; 32]) {
         (self.epoch, &self.key)
+    }
+
+    /// The request time that a linked browser sealed with this key (OU-SYNC-018, SC-070).
+    /// None when the proof has another key, epoch, desktop or purpose, or was changed.
+    fn open_refresh_proof(&self, proof: &[u8; REFRESH_PROOF_LENGTH]) -> Option<u64> {
+        let mut aad = [0; 4 + 1 + 8 + 16];
+        aad[..4].copy_from_slice(REFRESH_MAGIC);
+        aad[4] = REFRESH_VERSION;
+        aad[5..13].copy_from_slice(&self.epoch.to_be_bytes());
+        aad[13..].copy_from_slice(self.device_id.as_bytes());
+        let (nonce, sealed) = proof.split_first_chunk::<NONCE_LENGTH>()?;
+        let (time, tag) = sealed.split_first_chunk::<REFRESH_TIME_LENGTH>()?;
+        let tag: [u8; TAG_LENGTH] = tag.try_into().ok()?;
+        let mut time = *time;
+        Aes256Gcm::new((&*self.key).into())
+            .decrypt_inout_detached(
+                &Nonce::from(*nonce),
+                &aad,
+                time.as_mut_slice().into(),
+                &tag.into(),
+            )
+            .ok()?;
+        Some(u64::from_be_bytes(time))
     }
 
     pub fn seal_for_upload(

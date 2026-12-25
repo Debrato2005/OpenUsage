@@ -241,6 +241,11 @@ export async function readLimited(stream: ReadableStream<Uint8Array> | null, cap
   return bytes;
 }
 
+function idBytes(id: string) {
+  const hex = id.replaceAll('-', '');
+  return Uint8Array.from({ length: 16 }, (_, index) => parseInt(hex.slice(index * 2, index * 2 + 2), 16));
+}
+
 type Envelope = { epoch: string; revision: string; part?: { index: number; count: number; id: string } };
 
 async function unseal(packet: Uint8Array<ArrayBuffer>, key: CryptoKey, id: string, expected: Envelope | { epoch: string }) {
@@ -257,12 +262,22 @@ async function unseal(packet: Uint8Array<ArrayBuffer>, key: CryptoKey, id: strin
 
   const aad = new Uint8Array(size + 16);
   aad.set(packet.subarray(0, size));
-  const hex = id.replaceAll('-', '');
-  for (let index = 0; index < 16; index++) aad[size + index] = parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  aad.set(idBytes(id), size);
   const body = new Uint8Array(await crypto.subtle.decrypt({
     name: 'AES-GCM', iv: packet.subarray(size, size + 12), additionalData: aad, tagLength: 128,
   }, key, packet.subarray(size + 12)));
   return { body, revision };
+}
+
+/** Seals the time of a website Refresh for one desktop and key epoch, as base64url (SC-070). */
+export async function sealRefresh(key: CryptoKey, id: string, epoch: string, atMs: number) {
+  const nonce = crypto.getRandomValues(new Uint8Array(12)), time = new DataView(new ArrayBuffer(8)), aad = new Uint8Array(29);
+  time.setBigUint64(0, BigInt(atMs));
+  aad.set([0x4f, 0x55, 0x52, 0x52, 1]);
+  new DataView(aad.buffer).setBigUint64(5, BigInt(epoch));
+  aad.set(idBytes(id), 13);
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: 128 }, key, time));
+  return btoa(String.fromCharCode(...nonce, ...sealed)).replaceAll('+', '-').replaceAll('/', '_');
 }
 
 async function read(body: Uint8Array<ArrayBuffer>, id: string, revision: string) {

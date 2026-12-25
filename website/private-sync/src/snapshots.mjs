@@ -1,5 +1,6 @@
 const DESKTOP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+const REFRESH_PROOF = /^[A-Za-z0-9_-]{48}$/;
 export const MAX_PACKET_BYTES = 1024 * 1024;
 export const MAX_PARTS = 16;
 const MIN_PARTS = 2;
@@ -23,7 +24,7 @@ const STAGED_TTL_MS = DAY_MS;
 const RETENTION_DAYS = 90;
 const RETENTION_MS = RETENTION_DAYS * DAY_MS;
 const MIN_REFRESH_INTERVAL_MS = 60_000;
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 function toBytes(value) {
   if (value instanceof Uint8Array) return value;
@@ -74,6 +75,7 @@ function partMetadata(packet, expectedIndex) {
 
 export const validClientId = id => typeof id === 'string' && DESKTOP_ID.test(id);
 export const validHash = hash => typeof hash === 'string' && SHA256.test(hash);
+export const validRefreshProof = proof => typeof proof === 'string' && REFRESH_PROOF.test(proof);
 
 /** Single indexed read to check whether this Durable Object is already migrated (no DDL/PRAGMA on cold wake). */
 export function isSchemaCurrent(storage) {
@@ -162,8 +164,10 @@ export class SnapshotStore {
         desktop_id TEXT PRIMARY KEY NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
         requested_at_ms INTEGER NOT NULL,
         claimed_at_ms INTEGER,
-        result TEXT CHECK (result IN ('ran', 'deferred'))
+        result TEXT CHECK (result IN ('ran', 'deferred')),
+        proof TEXT
       ) STRICT`);
+      this.#ensureColumn('refresh_requests', 'proof', 'TEXT');
       this.#sql.exec(`CREATE TABLE IF NOT EXISTS link_limits (
         hour INTEGER PRIMARY KEY,
         count INTEGER NOT NULL
@@ -506,8 +510,8 @@ export class SnapshotStore {
     return { browserId: browser.id, desktops };
   }
 
-  // A linked browser asks its desktop to collect (OU-SYNC-017). Only the time is kept.
-  requestRefresh(id, hash, now) {
+  // A linked browser asks its desktop to collect (OU-SYNC-017). The proof is relayed unread: only the desktop has its key (OU-SYNC-018).
+  requestRefresh(id, hash, now, proof) {
     if (!validClientId(id) || !Number.isSafeInteger(now) || now < 0) return { status: 'not_authorized' };
     return this.#storage.transactionSync(() => {
       const browser = this.#browser(hash);
@@ -516,20 +520,20 @@ export class SnapshotStore {
       }
       const saved = this.#first('SELECT requested_at_ms FROM refresh_requests WHERE desktop_id = ?', id);
       if (saved && now - saved.requested_at_ms < MIN_REFRESH_INTERVAL_MS) return { status: 'rate_limited' };
-      this.#sql.exec(`INSERT INTO refresh_requests (desktop_id, requested_at_ms) VALUES (?, ?)
+      this.#sql.exec(`INSERT INTO refresh_requests (desktop_id, requested_at_ms, proof) VALUES (?, ?, ?)
         ON CONFLICT (desktop_id) DO UPDATE SET requested_at_ms = excluded.requested_at_ms,
-        claimed_at_ms = NULL, result = NULL`, id, now);
+        claimed_at_ms = NULL, result = NULL, proof = excluded.proof`, id, now, proof);
       return { status: 'requested', requestedAtMs: now };
     });
   }
 
-  // The desktop takes an unclaimed request at most once.
+  // The desktop takes an unclaimed request at most once. One from before proofs existed has none and stays here.
   claimRefresh(id, hash, now) {
     return this.#storage.transactionSync(() => {
       if (!this.#desktop(id, hash)) return { status: 'not_authorized' };
       const claimed = this.#first(`UPDATE refresh_requests SET claimed_at_ms = ?
-        WHERE desktop_id = ? AND claimed_at_ms IS NULL RETURNING requested_at_ms`, now, id);
-      return { status: 'loaded', requested: Boolean(claimed) };
+        WHERE desktop_id = ? AND claimed_at_ms IS NULL AND proof IS NOT NULL RETURNING proof`, now, id);
+      return { status: 'loaded', requested: Boolean(claimed), proof: claimed?.proof };
     });
   }
 

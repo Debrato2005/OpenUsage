@@ -433,6 +433,18 @@ The writer seals 2 to 16 parts when the padded body does not fit one packet. The
 
 The additional authenticated data is the 58 header bytes followed by the 16 bytes of the desktop UUID. The Worker stages parts in any order and commits the revision only when it has all of them. The browser reads the manifest, then every part of that revision. It opens a snapshot only if the epoch, revision, index, count and snapshot ID of every part match the manifest and every tag is valid. Otherwise it keeps the previous complete view. [Browser reader](../apps/web/src/snapshot.ts)
 
+### Refresh proof
+
+A website Refresh carries a proof that a linked browser made it (OU-SYNC-018). The proof is 36 bytes, sent as 48 base64url characters without padding.
+
+| Field | Bytes |
+|---|---:|
+| Random nonce | 12 |
+| Encrypted request time, Unix milliseconds as a big-endian integer | 8 |
+| Authentication tag | 16 |
+
+The browser seals it with AES-256-GCM and the key of its current session and epoch. The additional authenticated data is ASCII `OURR`, the byte `1`, the key epoch in 8 big-endian bytes and the 16 bytes of the desktop UUID. The desktop runs a request only when its current key opens the proof, the time is within 10 minutes of its own clock, and it did not accept that nonce before. It saves the nonce before it runs. It keeps the last 256 nonces of an epoch, which is over two hours of requests at the 30-second claim interval. A refused request runs nothing, and the desktop reports it as deferred. [Browser](../apps/web/src/sync.ts) · [Desktop](../crates/openusage-storage/src/private_sync.rs) · [SC-070](srs-clarifications.md#sc-070-refresh-proof-unpriced-models-and-a-failed-presentation-read)
+
 ### Desktop private sync state
 
 The encrypted workspace saves the service origin, desktop credential, current key epoch, and snapshot key. It saves one authenticated pending packet with its revision and retry time. Reopening the workspace authenticates the packet before the client can send it. A receipt clears only the matching pending revision and records the service receive time. Key rotation and a pause discard the pending packet and keep the revision counter.
