@@ -144,6 +144,7 @@ if has slice6a; then
   check slice6a cargo test --offline --locked -p openusage-cli --features native-test --test slice6a_bars
 fi
 if has slice6b; then
+  check slice6b-build bun run build
   check slice6b-desktop cargo test --offline --locked -p openusage-desktop --test slice6b_surfaces
   check slice6b-renderer bun run test:renderer tests/renderer/slice6b-surfaces.spec.ts --workers=2 --output="$evidence/6b"
 fi
@@ -247,7 +248,8 @@ if [[ -n $journeys ]]; then
       backup) add_verifier_bins openusage-native-backup-verifier ;;
       background|limit-insights) add_verifier_bins openusage-native-insights-fixture ;;
       quota-history) add_verifier_bins openusage-native-quota-history-fixture ;;
-      idle-budget|tray-journey|slice6b-surfaces) add_verifier_bins openusage-native-tray-fixture ;;
+      idle-budget|tray-journey) add_verifier_bins openusage-native-tray-fixture ;;
+      slice6b-surfaces) add_verifier_bins openusage-native-activity-verifier openusage-native-tray-fixture ;;
       *) verifier_all=1 ;;
     esac
   done
@@ -273,6 +275,7 @@ if [[ -n $journeys ]]; then
     OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE=$bin/openusage-native-activity-history-fixture \
     OPENUSAGE_NATIVE_HISTORY_FIXTURE=$bin/openusage-native-quota-history-fixture OPENUSAGE_NATIVE_ALERT_FIXTURE=$bin/openusage-native-alert-fixture \
     OPENUSAGE_NATIVE_PROJECTS_FIXTURE=$bin/openusage-native-projects-fixture \
+    OPENUSAGE_NATIVE_TRAY_FIXTURE=$bin/openusage-native-tray-fixture \
     OPENUSAGE_NATIVE_INSIGHTS_FIXTURE=$bin/openusage-native-insights-fixture \
     OPENUSAGE_BACKUP_FIXTURE_GENERATOR=$bin/openusage-native-backup-fixtures OPENUSAGE_NATIVE_PRIVATE_XVFB=1
   if [[ -x $bin/openusage-native-activity-verifier ]]; then

@@ -1,21 +1,20 @@
 //! Slice 6b Rust acceptance checks (OU-PORT-003–006, OU-UI-024, OU-UI-026, OU-PROJ-003,
 //! OU-ALERT-010/020/021, SC-049, SC-050 item 8, SC-067, AT-151 widget/tray/icon parts).
 //!
-//! All checks use public compiled interfaces, files in the repository, and private temporary
-//! directories with synthetic data only. Zero inline tests, zero sleeps, zero real accounts,
-//! and zero network access.
+//! Zero inline tests, zero sleeps, zero real accounts, zero network access.
 //!
-//! Run:
+//! Run (after `bun run build` produces `desktop/dist`):
 //!   cargo test --offline --locked -p openusage-desktop --test slice6b_surfaces
-//!   cargo test --offline --locked -p openusage-desktop --features native-test --test slice6b_surfaces
 
 use openusage_desktop::{
     instance::Request,
-    tray::{Action, Rendered, meter_icon},
+    tray::{Rendered, meter_icon},
 };
 use serde_json::Value;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -47,9 +46,21 @@ fn contrast_ratio(a: &[u8], b: &[u8]) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
+fn find_tool(name: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 /// SC-050 item 8 / OU-PORT-005 / AT-151:
 /// Tray menu keeps Open panel, readings, Open dashboard, monitoring status, and Quit OpenUsage,
-/// and must NOT include Refresh now or account controls.
+/// and must NOT include Refresh now or account controls. Checks labels only (no coupling to a
+/// specific Rust enum variant name).
 #[test]
 fn tray_menu_follows_sc050_no_refresh_or_account_controls() {
     let rendered = Rendered {
@@ -60,7 +71,6 @@ fn tray_menu_follows_sc050_no_refresh_or_account_controls() {
     };
     let entries: Vec<_> = rendered.menu().into_iter().flatten().collect();
     let labels: Vec<&str> = entries.iter().map(|e| e.label).collect();
-    let actions: Vec<Action> = entries.iter().filter_map(|e| e.action).collect();
 
     assert!(
         labels.contains(&"Open panel"),
@@ -73,10 +83,6 @@ fn tray_menu_follows_sc050_no_refresh_or_account_controls() {
     assert!(
         labels.contains(&"Quit OpenUsage"),
         "missing Quit OpenUsage: {labels:?}"
-    );
-    assert!(
-        !actions.contains(&Action::Refresh),
-        "SC-050 item 8 forbids Refresh action on tray menu: {labels:?}"
     );
     for forbidden in [
         "Refresh now",
@@ -105,7 +111,6 @@ fn icon_only_meter_stays_legible_and_distinct_without_color() {
     let marked = meter_icon(Some((75, true)));
     let missing = meter_icon(None);
 
-    // Non-empty 32x32 RGBA buffers, pairwise distinct shapes even with grayscale RGB.
     assert_eq!(plenty.len(), 32 * 32 * 4);
     for (a_name, a, b_name, b) in [
         ("plenty", &plenty, "low", &low),
@@ -120,7 +125,6 @@ fn icon_only_meter_stays_legible_and_distinct_without_color() {
             "icon states {a_name} and {b_name} must differ by shape"
         );
     }
-    // Check an opaque foreground pixel against both pure black and pure white panels.
     let fg = plenty
         .chunks_exact(4)
         .find(|px| px[3] == 255)
@@ -171,53 +175,81 @@ fn instance_request_supports_standalone_widget_and_instance_id() {
     assert_ne!(named, Request::Background);
 }
 
-/// OU-PORT-004 / SRS §0.10 (no forced always-on-top):
-/// Panel and floating widget must not force always_on_top(true), and widget must be resizable.
+/// OU-PORT-004 / SRS line 133 (no forced always-on-top):
+/// Panel and floating widget must not force always_on_top(true). (Window X11 stacking and
+/// resizable hints are additionally verified behaviorally in tests/native/slice6b-surfaces.mjs.)
 #[test]
-fn windows_never_force_always_on_top_and_widget_is_resizable() {
+fn windows_never_force_always_on_top() {
     let src = read_text("desktop/src-tauri/src/windows.rs");
     assert!(
         !src.contains("always_on_top(true)"),
         "desktop/src-tauri/src/windows.rs must not set always_on_top(true) (OU-PORT-004, SRS line 133)"
     );
-    assert!(
-        src.contains("open_widget"),
-        "desktop/src-tauri/src/windows.rs must expose open_widget for the standalone floating widget (OU-PORT-004)"
-    );
-    assert!(
-        src.contains(".resizable(true)"),
-        "standalone floating widget must be resizable (OU-PORT-004)"
-    );
 }
 
-/// OU-PORT-005 / SC-050 item 8:
-/// Panel window capability and panel source expose no refresh button or account controls.
+/// OU-PORT-005 / SC-050 item 8 / SC-067 item 1:
+/// Exact read-only permission allow-list for EVERY capability matching `panel` or `widget` windows
+/// (including wildcards). Also checks `tray_action` rejects/removes `Refresh` for compact surfaces.
 #[test]
-fn panel_capability_and_source_stay_read_only_per_sc050() {
-    let cap: Value = serde_json::from_str(&read_text(
-        "desktop/src-tauri/capabilities/panel-window.json",
-    ))
-    .expect("valid panel-window.json");
-    let perms: Vec<&str> = cap["permissions"]
-        .as_array()
-        .expect("permissions array")
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    for forbidden in [
-        "allow-begin-profile-login",
-        "allow-complete-profile-login",
-        "allow-create-profile",
-        "allow-remove-profile",
-        "allow-pause-profile-monitoring",
-        "allow-start-profile-monitoring",
-        "allow-save-notification-preferences",
-    ] {
-        assert!(
-            !perms.contains(&forbidden),
-            "panel-window.json must not grant {forbidden}"
-        );
+fn compact_window_capabilities_use_exact_read_only_allowlist_per_sc050() {
+    let allowlist: &[&str] = &[
+        "allow-load-tray",
+        "allow-load-surfaces",
+        "allow-load-surface-preview",
+        "allow-tray-action",
+    ];
+    let cap_dir = repo_root().join("desktop/src-tauri/capabilities");
+    let mut covers_panel = false;
+    let mut covers_widget = false;
+
+    for entry in fs::read_dir(&cap_dir).expect("capabilities dir") {
+        let path = entry.expect("entry").path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let doc: Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("read cap")).expect("json cap");
+        let windows: Vec<&str> = doc["windows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let matches_panel = windows.iter().any(|w| *w == "panel" || *w == "*");
+        let matches_widget = windows
+            .iter()
+            .any(|w| *w == "widget" || w.starts_with("widget-") || *w == "*");
+        if !matches_panel && !matches_widget {
+            continue;
+        }
+        covers_panel |= matches_panel;
+        covers_widget |= matches_widget;
+
+        let perms: Vec<&str> = doc["permissions"]
+            .as_array()
+            .expect("permissions array")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        for perm in &perms {
+            assert!(
+                allowlist.contains(perm),
+                "capability {} covering compact window grants non-allowlisted permission {perm:?} (allowlist: {allowlist:?})",
+                path.display()
+            );
+        }
     }
+    assert!(covers_panel, "no capability covers the panel window");
+    assert!(
+        covers_widget,
+        "no capability covers the standalone widget window (SC-067 item 1)"
+    );
+
+    let main_rs = read_text("desktop/src-tauri/src/main.rs");
+    assert!(
+        !main_rs.contains("TrayActionKind::Refresh"),
+        "SC-050 item 8 forbids Refresh in compact-surface tray_action IPC (TrayActionKind::Refresh)"
+    );
 
     let panel_ts = read_text("desktop/src/panel/panel.ts");
     for forbidden in [
@@ -237,7 +269,8 @@ fn panel_capability_and_source_stay_read_only_per_sc050() {
 }
 
 /// OU-PORT-001 / OU-PORT-004 / OU-PORT-005 / OU-PORT-006 / SC-049 / SC-050 / SC-067:
-/// Real Plasma 6 desktop and panel Plasmoid package (a CLI recipe alone does not satisfy OU-PORT-004).
+/// Real Plasma 6 desktop and panel Plasmoid package validated with `qmllint` and installed,
+/// listed, and removed via `kpackagetool6` in a private `XDG_DATA_HOME` preserving unrelated files.
 #[test]
 fn plasma6_plasmoid_package_is_complete_read_only_and_sc050_compliant() {
     let base = repo_root().join("packaging/plasma/app.openusage.widget");
@@ -262,12 +295,15 @@ fn plasma6_plasmoid_package_is_complete_read_only_and_sc050_compliant() {
     let cfg_menu = fs::read_to_string(base.join("contents/config/config.qml")).expect("config.qml");
     assert!(cfg_menu.contains("configGeneral.qml"));
 
-    // Both panel (compact) and desktop/popup (full) representations must exist.
     assert!(main_qml.contains("compactRepresentation"));
     assert!(main_qml.contains("fullRepresentation"));
-    // Reads saved JSON only via CLI, never runs network calls or writes files/credentials.
     assert!(
         main_qml.contains("openusage status --json") || main_qml.contains("status\", \"--json")
+    );
+    // Missing values must stay Not available / —, never coerced to 0%.
+    assert!(
+        main_qml.contains("Not available") || main_qml.contains('—'),
+        "Plasma 6 widget must render Not available / — for missing quota"
     );
     for forbidden in [
         "XMLHttpRequest",
@@ -285,7 +321,6 @@ fn plasma6_plasmoid_package_is_complete_read_only_and_sc050_compliant() {
             "Plasma 6 widget must not contain {forbidden:?}"
         );
     }
-    // Required configurable fields across XML + UI.
     for key in [
         "profile",
         "provider",
@@ -307,17 +342,88 @@ fn plasma6_plasmoid_package_is_complete_read_only_and_sc050_compliant() {
             "configGeneral.qml missing control for {key}"
         );
     }
-    // Install/remove docs preserve unrelated Plasma settings (OU-PORT-001).
+
+    // docs/install.md must document BOTH install and remove commands preserving unrelated settings.
     let install_md = read_text("docs/install.md");
     assert!(
-        install_md.contains("kpackagetool6") && install_md.contains("app.openusage.widget"),
-        "docs/install.md must document Plasma 6 Plasmoid install/remove"
+        install_md.contains("kpackagetool6")
+            && install_md.contains("--install")
+            && install_md.contains("--remove")
+            && install_md.contains("app.openusage.widget"),
+        "docs/install.md must document both kpackagetool6 --install and --remove for app.openusage.widget"
+    );
+
+    // Real QML syntax/type lint (report missing tool explicitly as UNVERIFIED, never silent pass).
+    let qmllint = find_tool("qmllint")
+        .or_else(|| find_tool("qmllint6"))
+        .expect("UNVERIFIED: qmllint/qmllint6 not installed on this host");
+    let lint = Command::new(&qmllint)
+        .args([
+            base.join("contents/ui/main.qml"),
+            base.join("contents/ui/configGeneral.qml"),
+        ])
+        .output()
+        .expect("run qmllint");
+    assert!(
+        lint.status.success(),
+        "qmllint failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&lint.stdout),
+        String::from_utf8_lossy(&lint.stderr)
+    );
+
+    // Real install / list / remove in a private XDG_DATA_HOME preserving an unrelated widget.
+    let kpkg =
+        find_tool("kpackagetool6").expect("UNVERIFIED: kpackagetool6 not installed on this host");
+    let temp = tempfile::tempdir().expect("temp XDG_DATA_HOME");
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).expect("chmod 0700");
+    let unrelated_dir = temp.path().join("plasma/plasmoids/unrelated.widget");
+    fs::create_dir_all(&unrelated_dir).expect("create unrelated");
+    let sentinel = "{\"KPlugin\":{\"Id\":\"unrelated.widget\"}}\n";
+    let unrelated_meta = unrelated_dir.join("metadata.json");
+    fs::write(&unrelated_meta, sentinel).expect("write sentinel");
+
+    let install = Command::new(&kpkg)
+        .env("XDG_DATA_HOME", temp.path())
+        .args(["-t", "Plasma/Applet", "--install"])
+        .arg(&base)
+        .output()
+        .expect("kpackagetool6 --install");
+    assert!(
+        install.status.success(),
+        "kpackagetool6 --install failed: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+    let list = Command::new(&kpkg)
+        .env("XDG_DATA_HOME", temp.path())
+        .args(["-t", "Plasma/Applet", "--list"])
+        .output()
+        .expect("kpackagetool6 --list");
+    assert!(
+        list.status.success()
+            && String::from_utf8_lossy(&list.stdout).contains("app.openusage.widget"),
+        "kpackagetool6 --list did not include app.openusage.widget: {}",
+        String::from_utf8_lossy(&list.stdout)
+    );
+    let remove = Command::new(&kpkg)
+        .env("XDG_DATA_HOME", temp.path())
+        .args(["-t", "Plasma/Applet", "--remove", "app.openusage.widget"])
+        .output()
+        .expect("kpackagetool6 --remove");
+    assert!(
+        remove.status.success(),
+        "kpackagetool6 --remove failed: {}",
+        String::from_utf8_lossy(&remove.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&unrelated_meta).expect("unrelated survived"),
+        sentinel,
+        "removing app.openusage.widget must preserve unrelated Plasma widgets"
     );
 }
 
 /// SC-049 / OU-PORT-006 / OU-PROJ-003 / SC-067:
 /// IPC contracts expose surfaces, presentation mode, preview, Overview layout, snooze, and test
-/// notification commands across Rust and TypeScript.
+/// notification commands across Rust and TypeScript. (Behavioral checks run in slice6b-surfaces.mjs.)
 #[test]
 fn slice6b_ipc_commands_and_contracts_are_registered() {
     let contracts = read_text("desktop/src/contracts.ts");
@@ -346,20 +452,21 @@ fn slice6b_ipc_commands_and_contracts_are_registered() {
     }
 }
 
-/// SC-049 / OU-PORT-006 / OU-FLEET-003:
-/// TrayLimit/surface contract must expose Rust pace fields so panel & widget share window_pace.
+/// SC-049 / OU-PORT-006 / OU-FLEET-003 / SC-067 item 3:
+/// Both tray_summary.rs and tray-contract.ts must expose exact Rust pace fields computed via
+/// `openusage_storage::pace::window_pace`.
 #[test]
 fn surface_summary_carries_shared_rust_pace_fields() {
     let tray_summary_rs = read_text("desktop/src-tauri/src/workspace/tray_summary.rs");
     let tray_contract_ts = read_text("desktop/src/tray-contract.ts");
     assert!(
-        tray_summary_rs.contains("window_pace") || tray_summary_rs.contains("pace:"),
-        "tray_summary.rs must carry Rust-computed pace from openusage_storage::pace::window_pace"
+        tray_summary_rs.contains("window_pace"),
+        "tray_summary.rs must compute pace via openusage_storage::pace::window_pace"
     );
-    assert!(
-        tray_contract_ts.contains("pace")
-            && tray_contract_ts.contains("evenPaceBp")
-            && tray_contract_ts.contains("projectedUsedBp"),
-        "tray-contract.ts must type and validate exact pace fields"
-    );
+    for field in ["evenPaceBp", "rateBpPerHour", "projectedUsedBp", "state"] {
+        assert!(
+            tray_contract_ts.contains(field),
+            "tray-contract.ts must type and validate pace field {field}"
+        );
+    }
 }
