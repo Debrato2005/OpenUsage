@@ -159,7 +159,7 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 **Builder reading, 25 December 2026.** Reversible. These points are not in the prototype or the tests.
 
 - **Shared hardware** lives only in `desktop/src/machine/` and the board in `desktop/src/stage/field.ts`. Slices 10a-3, 6b and 8 reuse them.
-- **Phone head.** Share stays as a key beside Scan logs and Menu, because an earlier frozen test opens it from there.
+- **Phone head.** Share stays as a key beside Scan logs and Menu, because an earlier frozen test opens it from there. The state of monitoring is a small line under the page name, so the page does not move when the state arrives.
 - **Keys in flight** are one plain colour with a shadow and get their shading at rest. The board draws at most two pixels for each screen pixel. Both keep a view change as smooth as in the build before Slice 10a.
 - **First picture first.** The first Overview waits only for local usage and accounts. Limits, records and the daily bars of the projects follow right after the first picture. Until then a project shows a plain bar.
 - **Usual level of Ghost Mode** is an outline in pale blue, so it never looks like an amount that is left.

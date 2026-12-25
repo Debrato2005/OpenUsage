@@ -34,7 +34,7 @@ export function AgentActivity({ view }: { view: Activity | null | undefined }) {
   return <section className="agent-activity" aria-labelledby="agent-activity-heading">
     <h2 id="agent-activity-heading">Agent activity</h2>
     {view.sessions.length === 0 ? <p>No sessions</p> : <ul tabIndex={0} aria-labelledby="agent-activity-heading">{view.sessions.map(session => <li key={session.id}>
-      <Row name={sessionName(session.id)} state={session.state} counts={[counted(session.requests, 'request'), counted(session.toolCalls, 'tool call'), counted(session.failures, 'failure')]} />
+      <Row name={`Claude Code, ${sessionName(session.id)}`} state={session.state} counts={[counted(session.requests, 'request'), counted(session.toolCalls, 'tool call'), counted(session.failures, 'failure')]} />
       {session.agents.length > 0 && <ul aria-label="Subagents">{session.agents.map((agent, i) => <li key={agent.id}>
         <Row name={`Subagent ${i + 1}`} state={agent.state} counts={[counted(agent.toolCalls, 'tool call'), counted(agent.failures, 'failure')]} />
       </li>)}</ul>}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, type LocalSession, type LocalToolTotals, type LocalUsageView } from '../contracts';
 import type { LocalLogTool } from '../local-tools';
 import { useProjectsRevision } from '../projects/store';
@@ -62,7 +62,7 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
     return { days, weeks: weeks.reverse() };
   }, [range, year, names]);
   const signature = `${need.days ? plan.days.map(d => d.key).join() : ''}#${need.hours ? plan.weeks.map(w => w.key).join() : ''}`;
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState(0), last = useRef(range);
   useEffect(() => { if (!failed || !active) return; const timer = window.setTimeout(() => setAttempt(n => n + 1), 30_000); return () => window.clearTimeout(timer); }, [failed, active, attempt]);
   useEffect(() => {
     if (!active || !range) return;
@@ -73,7 +73,9 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
       if (raf || !current) return;
       raf = window.requestAnimationFrame(() => { raf = 0; if (current) setVersion(v => v + 1); });
     };
-    // A drag changes the range for each frame, so the reads start when the hand rests. The newest day comes first.
+    // A drag changes the range for each frame, so the reads start when the hand rests. Another picture reads at once. The newest day comes first.
+    const rest = last.current === range ? 0 : 120;
+    last.current = range;
     const timer = window.setTimeout(() => {
       const days = need.days ? plan.days.filter(d => !dayCache.has(d.key)) : [], weeks = need.hours ? plan.weeks.filter(w => !hourCache.has(w.key)) : [];
       if (!days.length && !weeks.length) { setFailed(false); return; }
@@ -82,7 +84,7 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
       const readHours = async () => { for (let w = weeks.shift(); w && current; w = weeks.shift()) { const read = await invoke('load_local_usage', { ...source, since: w.since, until: w.until, period: 'hour' });
         hourCache.set(w.key, read.hours.map(h => { const p = Object.fromEntries(parts.formatToParts(new Date(h.startUtc)).map(x => [x.type, x.value])), date = `${p.year}-${p.month}-${p.day}`; return { date, weekday: weekdayOf(date), hour: Number(p.hour) % 24, tool: h.tool, tokens: BigInt(h.totalTokens) }; })); flush(); } };
       void Promise.all([readDays(), readDays(), readDays(), readHours(), readHours()]).then(() => { if (current) setFailed(false); }).catch(() => { if (current) setFailed(true); }).finally(() => { if (raf) { window.cancelAnimationFrame(raf); raf = 0; } if (current) setVersion(v => v + 1); });
-    }, 120);
+    }, rest);
     return () => { current = false; window.clearTimeout(timer); if (raf) window.cancelAnimationFrame(raf); };
   }, [active, signature, attempt]);
   return useMemo(() => {

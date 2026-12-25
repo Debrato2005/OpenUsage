@@ -163,13 +163,19 @@ main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { positi
 @media (max-width: 760px) {
   .app-shell:not(.onboarding-shell) { --keys: calc(4.5rem + env(safe-area-inset-bottom)); padding-bottom: var(--keys); }
   .workspace-header { gap: .5rem; min-height: 3.75rem; padding: .5rem .75rem; }
-  .workspace-header .brand { width: 8.75rem; } .workspace-header .brand-wordmark b { display: none; }
+  .workspace-header .brand { width: 8.75rem; min-height: 2.75rem; } .workspace-header .brand-wordmark b { display: none; }
   .workspace-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; height: var(--keys); padding: .5rem .75rem calc(.5rem + env(safe-area-inset-bottom)); background: var(--dock); box-shadow: var(--dock-shadow); }
   .workspace-nav a { flex-direction: column; gap: .125rem; min-width: 0; min-height: 2.75rem; padding: .1875rem .125rem; font-size: min(.75rem, 4vw); line-height: 1.1; text-align: center; } .workspace-nav .nav-icon { flex: none; width: 1.25rem; height: 1.25rem; }
   .workspace-tools { flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-left: auto; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { height: auto; min-height: 2.25rem; padding-inline: .75rem; font-size: .8125rem; } .workspace-tools > .coss-button:is(.menu-key, [data-share-open]) { gap: 0; width: 2.5rem; padding: 0; font-size: 0; } .menu-key svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
   .workspace-appearance { margin-left: 0; } .workspace-tools:empty + .workspace-appearance { margin-left: auto; } .workspace-appearance .repository-star { min-height: 2.25rem; }
 }
-@media (max-width: 759px) { .workspace-appearance:not(:has(.status-pill)) { display: none; } .workspace-appearance .repository-star { display: none; } }
+@media (max-width: 759px) {
+  .workspace-appearance:not(:has(.status-pill)), .workspace-appearance .repository-star { display: none; }
+  /* The state of monitoring sits under the name of the page, so the page does not move when the state arrives. */
+  .workspace-appearance { position: absolute; top: 2.125rem; left: 3.625rem; max-width: max(7rem, 100vw - 16rem); margin: 0; pointer-events: none; } .workspace-tools:empty + .workspace-appearance { max-width: calc(100vw - 4.5rem); }
+  .workspace-header .status-pill { display: block; overflow: hidden; min-height: 0; padding: 0; border: 0; border-radius: 0; font-size: .65625rem; line-height: 1.3; text-overflow: ellipsis; } .status-pill .status-dot { display: inline-block; width: .375rem; height: .375rem; margin-right: .25rem; vertical-align: .0625rem; }
+  .workspace-header:has(.status-pill) ~ .workspace > main > .page-heading { height: 2.875rem; }
+}
 
 /* Errors that stay: one bar above every page. */
 .workspace:has(> .faults) { display: flex; flex-direction: column; }
