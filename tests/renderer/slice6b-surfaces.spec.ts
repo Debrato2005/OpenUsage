@@ -394,6 +394,7 @@ function installSlice6bIpc(options: FixtureOptions & { fixedNowMs: number }) {
       case 'load_tray': return trayState();
       case 'save_tray_preferences':
         trayPrefs = args.preferences as typeof trayPrefs;
+        surfaces = surfaces.map(s => s.id === 'panel' ? { ...s, order: [...trayPrefs.order], hidden: [...trayPrefs.hidden] } : s);
         return trayState();
       case 'set_start_at_login':
         return { ...trayState(), startAtLogin: Boolean(args.enabled) };
@@ -404,6 +405,7 @@ function installSlice6bIpc(options: FixtureOptions & { fixedNowMs: number }) {
         const idx = surfaces.findIndex(s => s.id === next.id);
         if (idx >= 0) surfaces[idx] = next;
         else surfaces.push(next);
+        if (next.id === 'panel') trayPrefs = { ...trayPrefs, order: [...next.order], hidden: [...next.hidden] };
         return surfacesState();
       }
       case 'remove_surface_instance':
@@ -414,6 +416,7 @@ function installSlice6bIpc(options: FixtureOptions & { fixedNowMs: number }) {
         const target = surfaces.find(s => s.id === args.id);
         if (!target) throw 'invalid_arguments';
         surfaces = surfaces.map(s => s.id === args.id ? baseSurface(target.id, target.kind, target.name) : s);
+        if (target.id === 'panel') trayPrefs = { ...trayPrefs, order: [], hidden: [] };
         return surfacesState();
       }
       case 'load_surface_preview': return previewSample(args.state as PreviewState);
@@ -826,37 +829,71 @@ test('surface settings cover all OU-PORT-003/006 controls, assert exact saved pa
   ).toBe(true);
 
   const preview = pane.locator('[data-surface-preview]');
+  const sampleRow = preview.locator('[data-preview-row]');
   await expect(preview).toContainText('Sample preview');
-  for (const [state, expected] of [
-    ['low', /8%|Low/i],
-    ['stale', /Stale/i],
-    ['missing', /Not available/i],
-    ['sign_in_needed', /Sign-in needed/i],
-  ] as const) {
-    await preview.locator(`[data-preview-state="${state}"]`).click();
-    await expect(preview).toContainText(expected);
-    await expect(preview).not.toContainText(EMAIL_LABEL);
-    await expect(preview).not.toContainText(SECRET_PROJECT);
-  }
+
+  await preview.locator('[data-preview-state="low"]').click();
+  await expect(sampleRow).toHaveCount(1);
+  await expect(sampleRow).toContainText(/\b8%/);
+  await expect(preview).not.toContainText(EMAIL_LABEL);
+  await expect(preview).not.toContainText(SECRET_PROJECT);
+  const lowText = await sampleRow.innerText();
+
+  await preview.locator('[data-preview-state="stale"]').click();
+  await expect.poll(() => sampleRow.innerText()).not.toBe(lowText);
+  await expect(sampleRow.locator('[data-mark="stale"]')).toBeVisible();
+  await expect(sampleRow).toContainText(/Stale/i);
+  await expect(sampleRow).toContainText(/\b45%/);
+  await expect(preview).not.toContainText(EMAIL_LABEL);
+  await expect(preview).not.toContainText(SECRET_PROJECT);
+  const staleText = await sampleRow.innerText();
+
+  await preview.locator('[data-preview-state="missing"]').click();
+  await expect.poll(() => sampleRow.innerText()).not.toBe(staleText);
+  await expect(sampleRow).toContainText('Not available');
+  await expect(sampleRow).not.toContainText('0%');
+  await expect(preview).not.toContainText(EMAIL_LABEL);
+  await expect(preview).not.toContainText(SECRET_PROJECT);
+  const missingText = await sampleRow.innerText();
+
+  await preview.locator('[data-preview-state="sign_in_needed"]').click();
+  await expect.poll(() => sampleRow.innerText()).not.toBe(missingText);
+  await expect(sampleRow).toContainText(/Sign-in needed/i);
+  await expect(preview).not.toContainText(EMAIL_LABEL);
+  await expect(preview).not.toContainText(SECRET_PROJECT);
+  const signInText = await sampleRow.innerText();
+
+  expect(new Set([lowText, staleText, missingText, signInText]).size).toBe(4);
+  // Click back to low so the low button itself is also proven to change the sample row.
+  await preview.locator('[data-preview-state="low"]').click();
+  await expect.poll(() => sampleRow.innerText()).not.toBe(signInText);
+  await expect(sampleRow).toContainText(/\b8%/);
 
   const axe = await new AxeBuilder({ page }).include('[data-tray-settings]').analyze();
   expect(axe.violations).toEqual([]);
 });
 
-test('notification snooze supports all five durations, morning uses quiet end, and test button reports delivery outcome truthfully', async ({ page }) => {
-  await openApp(page, { quietEnabled: true, quietEnd: '07:00', testOutcome: 'accepted' });
+test('notification snooze supports all five durations, clears status on off, uses quietEnd or 08:00 for morning, and reports test delivery truthfully', async ({ page, browser }) => {
+  await openApp(page, { quietEnabled: true, quietEnd: '07:30', testOutcome: 'accepted' });
   await navigate(page, 'settings', 'notifications');
   const section = page.locator('[data-reset-notifications]');
+  const snoozeStatus = section.locator('[data-snooze-status]');
   await expect(section).toBeVisible();
+  await expect(snoozeStatus).toBeEmpty();
 
   for (const duration of ['30m', '1h', '2h', '4h', 'morning', 'off'] as SnoozeDuration[]) {
     await section.locator(`[data-snooze="${duration}"]`).click();
     await expect.poll(async () =>
-      (await getCalls(page, 'set_notification_snooze')).some(c => c.args.duration === duration),
-    ).toBe(true);
+      (await getCalls(page, 'set_notification_snooze')).at(-1)?.args.duration,
+    ).toBe(duration);
   }
+  await expect(snoozeStatus).toBeEmpty();
+
   await section.locator('[data-snooze="morning"]').click();
-  await expect(section).toContainText(/07:00|7:00/);
+  await expect(snoozeStatus).toContainText(/07:30|7:30/);
+  await expect(snoozeStatus).not.toContainText('22:00');
+  await section.locator('[data-snooze="off"]').click();
+  await expect(snoozeStatus).toBeEmpty();
 
   for (const [outcome, pattern] of [
     ['accepted', /accepted by the system/i],
@@ -869,6 +906,23 @@ test('notification snooze supports all five durations, morning uses quiet end, a
     await expect(section).toContainText(pattern);
   }
   await expect(section).not.toContainText(/you saw|was seen|read by user/i);
+
+  const noQuietCtx = await browser.newContext();
+  try {
+    const noQuietPage = await noQuietCtx.newPage();
+    await openApp(noQuietPage, { quietEnabled: false, quietEnd: '07:30', testOutcome: 'accepted' });
+    await navigate(noQuietPage, 'settings', 'notifications');
+    const noQuietSection = noQuietPage.locator('[data-reset-notifications]');
+    const noQuietStatus = noQuietSection.locator('[data-snooze-status]');
+    await expect(noQuietStatus).toBeEmpty();
+    await noQuietSection.locator('[data-snooze="morning"]').click();
+    await expect(noQuietStatus).toContainText(/08:00|8:00/);
+    await expect(noQuietStatus).not.toContainText(/07:30|7:30/);
+    await noQuietSection.locator('[data-snooze="off"]').click();
+    await expect(noQuietStatus).toBeEmpty();
+  } finally {
+    await noQuietCtx.close();
+  }
 });
 
 test('presentation mode reveals names when off, masks Overview aliases/identifiers when on, and hides adversarial raw values & amounts on panel (WB-04)', async ({ page, browser }) => {

@@ -276,6 +276,49 @@ try {
   const pInfo = listX11().ownedWindows.find(w => w.mapState === 2 && w.title === 'OpenUsage panel');
   assert.equal(pInfo.above, false, 'panel must not set _NET_WM_STATE_ABOVE (OU-PORT-004)');
 
+  // Wait for the seeded tightest percentage (7d = 19% left) BEFORE panel-sync & icon-only checks.
+  await waitFor(() => tray().label === '19%', 'seeded tray percentage shown before icon-only', 30000);
+
+  // SC-067 item 3: tray.v1.json is authoritative for panel order/hidden and carries over when
+  // surfaces.v1.json has no saved panel entry; panel saves write through; widget saves stay isolated.
+  const trayBefore = await call('load_tray');
+  const fiveHour = trayBefore.summary.limits.find(l => l.durationMins === 300)?.key;
+  const sevenDay = trayBefore.summary.limits.find(l => l.durationMins === 10080)?.key;
+  assert.ok(fiveHour && sevenDay, 'seeded 5h and 7d limits required for tray/panel precedence check');
+
+  await call('save_tray_preferences', { preferences: { ...trayBefore.preferences, order: [sevenDay, fiveHour], hidden: [fiveHour] } });
+  const carriedPanel = (await call('load_surfaces')).surfaces.find(s => s.id === 'panel');
+  assert.ok(carriedPanel, 'load_surfaces must expose panel entry');
+  assert.deepEqual(carriedPanel.order, [sevenDay, fiveHour], 'tray.v1.json order must carry over to panel');
+  assert.deepEqual(carriedPanel.hidden, [fiveHour], 'tray.v1.json hidden must carry over to panel');
+  await waitFor(() => {
+    const lines = menuLabels(tray()).filter(l => l?.includes(emailLabel));
+    return lines.length === 1 && lines[0].includes('7d');
+  }, 'tray menu reflects hidden 5h limit', 15000);
+
+  await call('save_surface_preferences', { surface: { ...carriedPanel, order: [fiveHour, sevenDay], hidden: [] } });
+  const afterPanelSave = await call('load_tray');
+  assert.deepEqual(afterPanelSave.preferences.order, [fiveHour, sevenDay], 'panel save must write order through to tray.v1.json');
+  assert.deepEqual(afterPanelSave.preferences.hidden, [], 'panel save must write hidden through to tray.v1.json');
+
+  const deskA = (await call('load_surfaces')).surfaces.find(s => s.id === 'desk-a');
+  assert.ok(deskA, 'desk-a widget exists');
+  await call('save_surface_preferences', { surface: { ...deskA, order: [sevenDay, fiveHour], hidden: [fiveHour] } });
+  const afterWidgetSave = await call('load_tray');
+  assert.deepEqual(afterWidgetSave.preferences.order, [fiveHour, sevenDay], 'widget order must not overwrite tray.v1.json');
+  assert.deepEqual(afterWidgetSave.preferences.hidden, [], 'widget hidden must not overwrite tray.v1.json');
+
+  await call('reset_surface_preferences', { id: 'panel' });
+  const afterPanelReset = await call('load_tray');
+  assert.deepEqual(afterPanelReset.preferences.order, [], 'resetting panel clears tray order');
+  assert.deepEqual(afterPanelReset.preferences.hidden, [], 'resetting panel clears tray hidden');
+  assert.equal(afterPanelReset.preferences.enabled, trayBefore.preferences.enabled);
+  assert.equal(afterPanelReset.preferences.icon, trayBefore.preferences.icon);
+  assert.equal(afterPanelReset.preferences.label, trayBefore.preferences.label);
+  assert.equal(afterPanelReset.preferences.tools, trayBefore.preferences.tools);
+  assert.equal(afterPanelReset.preferences.refreshSeconds, trayBefore.preferences.refreshSeconds);
+  await waitFor(() => menuLabels(tray()).filter(l => l?.includes(emailLabel)).length === 2 && tray().label === '19%', 'tray restored to both limits and 19% label', 15000);
+
   // Icon-only mode clears text label while retaining readable icon file.
   const trayState = await call('load_tray');
   await call('save_tray_preferences', { preferences: { ...trayState.preferences, label: false } });

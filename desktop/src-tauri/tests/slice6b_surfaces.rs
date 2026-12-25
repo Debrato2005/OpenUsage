@@ -173,6 +173,49 @@ fn instance_request_supports_standalone_widget_and_instance_id() {
     assert_ne!(named, Request::Dashboard);
     assert_ne!(named, Request::Panel);
     assert_ne!(named, Request::Background);
+    assert_ne!(
+        named, widget,
+        "--widget --instance <id> must differ from default --widget"
+    );
+    assert_eq!(
+        named,
+        Request::from_args(args(&["--widget", "--instance", "codex-corner"])),
+        "parsing the same instance id twice must be deterministic"
+    );
+    let other = Request::from_args(args(&["--widget", "--instance", "claude-corner"]));
+    assert_ne!(other, Request::Dashboard);
+    assert_ne!(other, Request::Panel);
+    assert_ne!(other, Request::Background);
+    assert_ne!(other, widget);
+    assert_ne!(
+        other, named,
+        "distinct --instance ids must produce distinct requests"
+    );
+
+    // Invalid or missing instance ids must not become a named instance; per SC-067 item 2 they
+    // fall back to the default --widget request (never forcing Dashboard open).
+    for invalid in [
+        &["--widget", "--instance", "../x"][..],
+        &["--widget", "--instance", "Bad/Id"][..],
+        &["--widget", "--instance", ""][..],
+        &["--widget", "--instance", "-leading"][..],
+        &[
+            "--widget",
+            "--instance",
+            "a12345678901234567890123456789012",
+        ][..],
+        &["--widget", "--instance"][..],
+    ] {
+        let parsed = Request::from_args(args(invalid));
+        assert_eq!(
+            parsed, widget,
+            "invalid instance args {invalid:?} must fall back to default --widget"
+        );
+        assert_ne!(
+            parsed, named,
+            "invalid instance args {invalid:?} must not become a named instance"
+        );
+    }
 }
 
 /// OU-PORT-004 / SRS line 133 (no forced always-on-top):
