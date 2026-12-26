@@ -51,6 +51,7 @@ enum Route {
     Quota,
     CliQuota,
     CliBalance,
+    CliBoth,
 }
 
 use Route::*;
@@ -66,6 +67,7 @@ impl Route {
     ) {
         let email = match self {
             CliQuota => return ("glm", "glm-quota", "unofficial", None),
+            CliBoth => return ("minimax", "minimax-token-plan", "unofficial", None),
             CliBalance => return ("openrouter", "openrouter-credits", "official", None),
             Quota => "synthetic-quota@example.invalid",
             Activity => "synthetic-activity@example.invalid",
@@ -146,6 +148,14 @@ fn adapter(ws: &mut Workspace, route: Route) -> (ProfileProvider, String) {
             ProfileProvider::Glm,
             json!({"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":37}]}}),
         ),
+        CliBoth => (
+            ProfileProvider::MiniMax,
+            json!({
+                "points_balance": 42,
+                "model_remains": [{"current_interval_remaining_percent": 63}],
+                "extra_field": 1
+            }),
+        ),
         CliBalance => (
             ProfileProvider::OpenRouter,
             json!({"data":{"total_credits":20,"total_usage":3}}),
@@ -180,37 +190,28 @@ fn adapter(ws: &mut Workspace, route: Route) -> (ProfileProvider, String) {
     (provider, profiles.profiles[0].id.clone())
 }
 
-fn snapshot(db: &Connection) -> Vec<(&'static str, Vec<Vec<Value>>)> {
-    [
-        "profile_identities",
-        "profile_identity_events",
-        "profile_bindings",
-        "collection_runs",
-        "reading_evidence",
-        "quota_snapshots",
-        "quota_limits",
-        "current_quota_readings",
-        "current_quota",
-        "activity_summaries",
-        "current_activity",
-        "current_activity_days",
-        "activity_day_history",
-        "profile_balances",
-        "profile_balance_entries",
-        "profiles",
-    ]
-    .into_iter()
-    .map(|table| {
-        let mut stmt = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
-        let n = stmt.column_count();
-        let rows = stmt
-            .query_map([], |row| (0..n).map(|i| row.get(i)).collect())
-            .unwrap()
-            .collect::<Result<Vec<Vec<Value>>, _>>()
-            .unwrap();
-        (table, rows)
-    })
-    .collect()
+fn snapshot(db: &Connection) -> Vec<(String, Vec<Vec<Value>>)> {
+    let mut tables = db
+        .prepare(
+            "SELECT name, quote(name) FROM sqlite_schema
+         WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name",
+        )
+        .unwrap();
+    tables
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .unwrap()
+        .map(|entry| {
+            let (table, quoted) = entry.unwrap();
+            let mut stmt = db.prepare(&format!("SELECT * FROM {quoted}")).unwrap();
+            let n = stmt.column_count();
+            let rows = stmt
+                .query_map([], |row| (0..n).map(|i| row.get(i)).collect())
+                .unwrap()
+                .collect::<Result<Vec<Vec<Value>>, _>>()
+                .unwrap();
+            (table, rows)
+        })
+        .collect()
 }
 
 fn exercise(root: &Path, route: Route, fault: &str) {
@@ -231,7 +232,7 @@ fn exercise(root: &Path, route: Route, fault: &str) {
     let hex = Zeroizing::new(key.iter().map(|b| format!("{b:02x}")).collect::<String>());
     db.pragma_update(None, "key", format!("x'{}'", hex.as_str()))
         .unwrap();
-    let (provider, id) = if matches!(route, CliQuota | CliBalance) {
+    let (provider, id) = if matches!(route, CliQuota | CliBalance | CliBoth) {
         let (provider, id) = adapter(&mut ws, route);
         let home = ws.cli_profile_context(&id).unwrap().3;
         ws.commit_cli_connection_state(
@@ -272,6 +273,13 @@ fn exercise(root: &Path, route: Route, fault: &str) {
         db.execute_batch("CREATE TRIGGER reject_insert BEFORE INSERT ON profile_identities BEGIN SELECT RAISE(ABORT,'identity'); END;
             CREATE TRIGGER reject_update BEFORE UPDATE ON profile_identities BEGIN SELECT RAISE(ABORT,'identity'); END;").unwrap();
     }
+    if fault == "balance" {
+        db.execute_batch(
+            "CREATE TRIGGER reject_balance BEFORE INSERT ON profile_balance_entries
+            BEGIN SELECT RAISE(ABORT,'balance'); END;",
+        )
+        .unwrap();
+    }
     let before = snapshot(&db);
     let result = if let Some(provider) = provider {
         refresh_direct(&Arc::new(Mutex::new(Some(ws))), &id, provider)
@@ -290,10 +298,12 @@ fn exercise(root: &Path, route: Route, fault: &str) {
             ),
             "{result:?}"
         );
+        let after = snapshot(&db);
+        assert_eq!(before.len(), after.len());
         let changed: Vec<_> = before
             .iter()
-            .zip(snapshot(&db))
-            .filter_map(|((name, old), (_, new))| (*old != new).then_some(*name))
+            .zip(&after)
+            .filter_map(|((name, old), (next, new))| (name != next || old != new).then_some(name))
             .collect();
         assert!(
             changed.is_empty(),
@@ -308,7 +318,7 @@ fn exercise(root: &Path, route: Route, fault: &str) {
     );
     let quota = matches!(
         route,
-        Quota | CliQuota | Collection("success" | "activity_unsupported")
+        Quota | CliQuota | CliBoth | Collection("success" | "activity_unsupported")
     );
     let count = |table: &str| {
         db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
@@ -324,7 +334,7 @@ fn exercise(root: &Path, route: Route, fault: &str) {
     );
     assert_eq!(
         count("profile_balance_entries"),
-        i64::from(route == CliBalance)
+        i64::from(matches!(route, CliBalance | CliBoth))
     );
     if provider.is_some() {
         assert_eq!(
@@ -341,6 +351,16 @@ fn exercise(root: &Path, route: Route, fault: &str) {
     } else {
         "SELECT observed_at_utc FROM collection_runs"
     }, [], |r|r.get(0)).unwrap();
+    if route == CliBoth {
+        assert_eq!(count("adapter_changes"), 1);
+        assert!(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM adapter_changes JOIN profile_balance_entries USING(profile_id)
+             WHERE profile_id=?1 AND adapter_changes.observed_at_utc=?2
+             AND profile_balance_entries.observed_at_utc=?2 AND amount='42' AND unit='points'
+             AND adapter_changes.kind='added_field' AND json_extract(fields_json, '$[0]')='extra_field')",
+            rusqlite::params![id, observed], |r| r.get::<_, bool>(0)
+        ).unwrap());
+    }
     let (group, label, level, email) = route.identity();
     let expected = if activity { "9007199254740993" } else { tokens };
     assert!(db.query_row("SELECT EXISTS(SELECT 1 FROM profile_identities WHERE profile_id=?1 AND provider_group=?2 AND source_label=?3 AND source_level=?4 AND returned_email IS ?5 AND verified_account_id IS NULL AND activity_tokens=?6 AND updated_at=?7)",
@@ -375,7 +395,7 @@ fn isolated(name: &str, route: Route, fault: &str) {
         .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=MISSING")
         .env("OPENUSAGE_NATIVE_FIXTURE_ROOT", root.path())
         .env("OPENUSAGE_PRIVATE_KEYRING_FIXTURE", root.path());
-    if matches!(route, CliQuota | CliBalance) {
+    if matches!(route, CliQuota | CliBalance | CliBoth) {
         child
             .env("OPENUSAGE_NATIVE_CLOCK", "2026-12-20T12:00:00Z")
             .env("OPENUSAGE_NATIVE_SEED", "1");
@@ -424,3 +444,15 @@ cases!(
     cli_balance_rollback,
     cli_balance_lookup_rollback
 );
+
+cases!(
+    CliBoth,
+    cli_both,
+    cli_both_rollback,
+    cli_both_lookup_rollback
+);
+
+#[test]
+fn cli_both_balance_rollback() {
+    isolated("cli_both_balance_rollback", CliBoth, "balance");
+}
