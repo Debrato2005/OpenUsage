@@ -169,6 +169,21 @@ impl Entry {
         self.early = kept.early;
     }
 
+    fn revoke(&mut self, issue: MonitoringIssue) {
+        self.early = false;
+        self.eligibility = None;
+        self.kept = None;
+        self.grant_id = None;
+        self.read_grant = None;
+        // Keep unscheduled profiles stopped instead of reporting them as paused.
+        if self.state != MonitoringState::Stopped {
+            self.state = MonitoringState::Paused;
+        }
+        self.issue = Some(issue);
+        self.auth_required_confirmed = issue == MonitoringIssue::SignInRequired;
+        self.due = None;
+    }
+
     /// Codex reads only with a permission from a sign-in or from the launch.
     pub(super) fn has_grant(&self) -> bool {
         self.eligibility.is_some()
@@ -924,15 +939,7 @@ impl Workspace {
         self.monitoring.direct.remove(id);
         self.monitoring.withdraw_scheduled(id);
         if let Some(entry) = self.monitoring.entries.get_mut(id) {
-            entry.early = false;
-            entry.eligibility = None;
-            entry.kept = None;
-            entry.grant_id = None;
-            entry.read_grant = None;
-            entry.state = MonitoringState::Paused;
-            entry.issue = Some(issue);
-            entry.auth_required_confirmed = issue == MonitoringIssue::SignInRequired;
-            entry.due = None;
+            entry.revoke(issue);
         }
     }
     pub fn revoke_all_monitoring(&mut self, issue: MonitoringIssue) {
@@ -941,15 +948,7 @@ impl Workspace {
             self.monitoring.withdraw_scheduled(id);
         }
         for entry in self.monitoring.entries.values_mut() {
-            entry.early = false;
-            entry.eligibility = None;
-            entry.kept = None;
-            entry.grant_id = None;
-            entry.read_grant = None;
-            entry.state = MonitoringState::Paused;
-            entry.issue = Some(issue);
-            entry.auth_required_confirmed = issue == MonitoringIssue::SignInRequired;
-            entry.due = None;
+            entry.revoke(issue);
         }
     }
     pub(super) fn record_monitoring_read(&mut self, id: &str, request: &str) {
