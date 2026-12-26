@@ -111,8 +111,12 @@ async function load() {
 }
 
 for (const used of ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(used, () => { touched = Date.now(); }, { passive: true });
-// Rust sends this after a change of the settings. A read from before it can hold names that presentation mode now hides.
-window.addEventListener('openusage:surfaces', () => { replies.changed(); void load(); });
+// Rust sends this after a change of the settings, without saying which. Presentation mode can be on now, so names and amounts hide until the next reading tells.
+window.addEventListener('openusage:surfaces', () => {
+  replies.changed();
+  if (state) { state = { ...state, presentationMode: true }; render(); }
+  void load();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void load(); });
 void load();
 // Countdowns move while the surface is open. Closing it destroys this page and its timers.
