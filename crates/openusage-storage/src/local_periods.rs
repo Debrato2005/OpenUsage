@@ -317,25 +317,43 @@ fn read_metrics(row: &Row<'_>, start: usize) -> Result<(Option<u64>, TokenDetail
 const MODEL_METRICS: &str = "m.total_tokens,m.input_tokens,m.output_tokens,m.cache_write_tokens,m.cache_read_tokens,m.reasoning_tokens,m.estimated_value_micros";
 
 fn read_records(connection: &Connection, schema: &str, tool_id: &str) -> Result<Vec<Record>> {
-    read_selected_records(connection, schema, tool_id, "1=1", &[])
+    read_selected_records(connection, schema, tool_id, &["1=1"], &[])
 }
 
-// Only fixed predicates from this module reach the query.
+fn key_sort(key: &LocalUsageKey) -> (u8, &str) {
+    match key {
+        LocalUsageKey::Day(day) => (0, day),
+        LocalUsageKey::Session(session) => (1, session),
+        LocalUsageKey::Unplaced => (2, ""),
+    }
+}
+
+// Only fixed predicates from this module reach the query. Disjoint branches are joined with
+// UNION ALL so SQLite seeks each branch's index instead of scanning a whole tool or kind on OR.
 fn read_selected_records(
     connection: &Connection,
     schema: &str,
     tool_id: &str,
-    selection: &str,
+    branches: &[&str],
     extra_params: &[&dyn ToSql],
 ) -> Result<Vec<Record>> {
     let mut query_params: Vec<&dyn ToSql> = Vec::with_capacity(1 + extra_params.len());
     query_params.push(&tool_id);
     query_params.extend_from_slice(extra_params);
+    // Sort in Rust so SQLite picks the activity index for session windows instead of
+    // scanning the (tool, kind, period_key) unique index solely to avoid a temp sort.
+    let record_sql = branches
+        .iter()
+        .map(|branch| {
+            format!(
+                "SELECT {} FROM {schema}.local_usage_records WHERE tool=?1 AND ({branch})",
+                TABLES[3].1
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
     let mut statement = connection
-        .prepare_cached(&format!(
-            "SELECT {} FROM {schema}.local_usage_records WHERE tool=?1 AND ({selection}) ORDER BY kind,period_key",
-            TABLES[3].1
-        ))
+        .prepare_cached(&record_sql)
         .map_err(|_| LocalLogError::ReadFailed)?;
     let mut rows = statement
         .query(params_from_iter(query_params.iter().copied()))
@@ -369,11 +387,19 @@ fn read_selected_records(
     if records.is_empty() {
         return Ok(records);
     }
+    records.sort_by(|a, b| key_sort(&a.key).cmp(&key_sort(&b.key)));
     let mut models_by_record: HashMap<String, Vec<ModelDetail>> = HashMap::new();
+    let model_sql = branches
+        .iter()
+        .map(|branch| {
+            format!(
+                "SELECT m.record_id,m.model,{MODEL_METRICS} FROM {schema}.local_usage_records r CROSS JOIN {schema}.local_usage_record_models m ON m.record_id=r.id WHERE r.tool=?1 AND ({branch})"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
     let mut models = connection
-        .prepare_cached(&format!(
-            "SELECT m.record_id,m.model,{MODEL_METRICS} FROM {schema}.local_usage_record_models m JOIN {schema}.local_usage_records r ON r.id=m.record_id WHERE r.tool=?1 AND ({selection}) ORDER BY m.record_id,m.model"
-        ))
+        .prepare_cached(&model_sql)
         .map_err(|_| LocalLogError::ReadFailed)?;
     let mut model_rows = models
         .query(params_from_iter(query_params.iter().copied()))
@@ -393,7 +419,8 @@ fn read_selected_records(
         }
     }
     for record in &mut records {
-        if let Some(list) = models_by_record.remove(&record.id) {
+        if let Some(mut list) = models_by_record.remove(&record.id) {
+            list.sort_by(|a, b| a.model.cmp(&b.model));
             record.models = list;
         }
         if !canonical_uuid(&record.id) || !canonical_uuid(&record.scan_id) || !valid_record(record)
@@ -506,6 +533,15 @@ impl Storage {
             })
             .transpose()
     }
+    /// All saved grouped tool scopes in tool definition order, loaded in one scope query.
+    pub fn local_tool_scopes(&self) -> Result<Vec<LocalToolScope>> {
+        let mut cache = HashMap::new();
+        let mut scopes = self.local_tool_scopes_cached(&mut cache)?;
+        Ok(openusage_locallogs::tools()
+            .iter()
+            .filter_map(|tool| scopes.remove(tool.id.as_str()))
+            .collect())
+    }
     pub(crate) fn local_tool_scopes_cached(
         &self,
         cache: &mut HashMap<String, LocalScanProvenance>,
@@ -535,7 +571,7 @@ impl Storage {
     /// Includes the explicit unplaced period. Use local_dated_periods for any dated view.
     pub fn local_periods(&self, tool_id: &str) -> Result<Vec<SavedLocalPeriod>> {
         let mut cache = HashMap::new();
-        self.local_periods_selected(tool_id, "kind IN ('day','unplaced')", &[], &mut cache)
+        self.local_periods_selected(tool_id, &["kind='day'", "kind='unplaced'"], &[], &mut cache)
     }
     pub(crate) fn local_periods_in_range_cached(
         &self,
@@ -546,7 +582,10 @@ impl Storage {
     ) -> Result<Vec<SavedLocalPeriod>> {
         self.local_periods_selected(
             tool_id,
-            "(kind='day' AND period_key>=?2 AND period_key<=?3) OR kind='unplaced'",
+            &[
+                "kind='day' AND period_key>=?2 AND period_key<=?3",
+                "kind='unplaced'",
+            ],
             &[&from, &to],
             cache,
         )
@@ -554,11 +593,11 @@ impl Storage {
     fn local_periods_selected(
         &self,
         tool_id: &str,
-        selection: &str,
+        branches: &[&str],
         extra_params: &[&dyn ToSql],
         cache: &mut HashMap<String, LocalScanProvenance>,
     ) -> Result<Vec<SavedLocalPeriod>> {
-        read_selected_records(&self.connection, "main", tool_id, selection, extra_params)?
+        read_selected_records(&self.connection, "main", tool_id, branches, extra_params)?
             .into_iter()
             .filter(|r| !matches!(r.key, LocalUsageKey::Session(_)))
             .map(|r| {
@@ -593,14 +632,14 @@ impl Storage {
         let mut cache = HashMap::new();
         self.local_periods_selected(
             tool_id,
-            "kind='day' AND period_key>=?2 AND period_key<=?3",
+            &["kind='day' AND period_key>=?2 AND period_key<=?3"],
             &[&from, &to],
             &mut cache,
         )
     }
     pub fn grouped_local_sessions(&self, tool_id: &str) -> Result<Vec<SavedGroupedSession>> {
         let mut cache = HashMap::new();
-        self.grouped_local_sessions_selected(tool_id, "kind='session'", &[], &mut cache)
+        self.grouped_local_sessions_selected(tool_id, &["kind='session'"], &[], &mut cache)
     }
     pub(crate) fn grouped_local_sessions_in_window_cached(
         &self,
@@ -611,21 +650,24 @@ impl Storage {
         match window {
             Some((start, end)) => self.grouped_local_sessions_selected(
                 tool_id,
-                "kind='session' AND ((last_activity_utc>=?2 AND last_activity_utc<?3) OR last_activity_utc IS NULL)",
+                &[
+                    "kind='session' AND last_activity_utc>=?2 AND last_activity_utc<?3",
+                    "kind='session' AND last_activity_utc IS NULL",
+                ],
                 &[&start, &end],
                 cache,
             ),
-            None => self.grouped_local_sessions_selected(tool_id, "kind='session'", &[], cache),
+            None => self.grouped_local_sessions_selected(tool_id, &["kind='session'"], &[], cache),
         }
     }
     fn grouped_local_sessions_selected(
         &self,
         tool_id: &str,
-        selection: &str,
+        branches: &[&str],
         extra_params: &[&dyn ToSql],
         cache: &mut HashMap<String, LocalScanProvenance>,
     ) -> Result<Vec<SavedGroupedSession>> {
-        read_selected_records(&self.connection, "main", tool_id, selection, extra_params)?
+        read_selected_records(&self.connection, "main", tool_id, branches, extra_params)?
             .into_iter()
             .filter(|r| matches!(r.key, LocalUsageKey::Session(_)))
             .map(|r| {

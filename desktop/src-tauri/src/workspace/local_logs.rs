@@ -383,9 +383,10 @@ impl Workspace {
         to: &str,
         sources: &std::collections::BTreeSet<&str>,
         combined: bool,
+        days: &[openusage_storage::LocalUsageDay],
     ) -> Result<openusage_storage::UsageEvidenceSummary, CommandError> {
         self.local_logs_storage()?
-            .observation_evidence(from, to, Some(sources), combined)
+            .observation_evidence_with_days(from, to, Some(sources), combined, days)
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
@@ -396,23 +397,6 @@ impl Workspace {
     ) -> Result<(), CommandError> {
         self.local_logs_storage()?
             .replace_usage_evidence(batch, recorded_at_utc)
-            .map_err(|_| CommandError::StorageUnavailable)
-    }
-
-    /// The zone of the saved days: the first pinned source zone, else the display zone (OU-LOG-010).
-    pub(crate) fn local_usage_zone(&mut self) -> Result<String, CommandError> {
-        self.local_logs_storage()?
-            .local_usage_zone()
-            .map_err(|_| CommandError::StorageUnavailable)
-    }
-
-    pub(crate) fn local_usage_read(
-        &mut self,
-        since: &str,
-        until: &str,
-    ) -> Result<openusage_storage::LocalUsageRead, CommandError> {
-        self.local_logs_storage()?
-            .local_usage_read(since, until)
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
@@ -432,20 +416,39 @@ impl Workspace {
     pub(crate) fn local_usage_scopes(
         &mut self,
     ) -> Result<Vec<openusage_storage::LocalToolScope>, CommandError> {
+        self.local_logs_storage()?
+            .local_tool_scopes()
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    /// Reads only legacy sessions and hours for the UTC window when the caller already loaded
+    /// days, differences, and sources from `local_usage_snapshot`.
+    pub(crate) fn local_usage_sessions_and_hours(
+        &mut self,
+        (since_utc, until_utc): (&str, &str),
+    ) -> Result<LocalUsageRange, CommandError> {
         let storage = self.local_logs_storage()?;
-        locallogs::tools()
-            .iter()
-            .filter_map(|tool| match storage.local_tool_scope(&tool.id) {
-                Ok(Some(scope)) => Some(Ok(scope)),
-                Ok(None) => None,
-                Err(_) => Some(Err(CommandError::StorageUnavailable)),
-            })
-            .collect()
+        let unavailable = |_| CommandError::StorageUnavailable;
+        Ok(LocalUsageRange {
+            days: Vec::new(),
+            differences: Vec::new(),
+            sources: Vec::new(),
+            sessions: storage
+                .local_usage_sessions(since_utc, until_utc)
+                .map_err(unavailable)?,
+            hours: storage
+                .local_usage_hours(since_utc, until_utc)
+                .map_err(unavailable)?,
+            window: Some((since_utc.into(), until_utc.into())),
+        })
     }
 
     /// Saved days and differences from `since` to `until`, and the sources that own them. With a
     /// UTC window, also the sessions that ended in it and the hours that start in it. Share images
     /// ask for neither (OU-LOG-004).
+    // Retained for the inline `local_logs` unit test; production reads use `local_usage_snapshot`
+    // and `local_usage_sessions_and_hours`.
+    #[allow(dead_code)]
     pub(crate) fn local_usage_range(
         &mut self,
         (since, until): (&str, &str),

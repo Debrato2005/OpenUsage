@@ -5,7 +5,7 @@ use crate::backup_validation::canonical_uuid;
 use crate::local_logs::valid_model;
 use crate::{BackupValidationError, LocalLogError, Storage, activity};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Result<T> = std::result::Result<T, LocalLogError>;
 
@@ -672,20 +672,37 @@ impl Storage {
                 session,
             )?);
         }
+        let mut models_by_record: HashMap<String, Vec<(String, Option<u64>)>> = HashMap::new();
+        if sessions.iter().any(|(_, record)| record.is_some()) {
+            let model_rows = rows(
+                &tx,
+                &format!(
+                    "SELECT m.record_id,m.model,m.total_tokens
+                     FROM project_sessions p
+                     CROSS JOIN local_usage_records s ON s.tool=p.tool AND s.kind='session' AND s.period_key=p.session_key
+                     CROSS JOIN local_usage_record_models m ON m.record_id=s.id
+                     WHERE p.log_source_id='' AND p.{ON} AND (s.last_activity_utc IS NULL OR s.last_activity_utc>=?1) AND coalesce(s.first_activity_utc,'')<?2
+                     ORDER BY m.record_id,m.model"
+                ),
+                [since_utc, until_utc],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, count(r, 2)?)),
+            )?;
+            for (record_id, model, total_tokens) in model_rows {
+                models_by_record
+                    .entry(record_id)
+                    .or_default()
+                    .push((model, total_tokens));
+            }
+        }
         let sessions = sessions
             .into_iter()
             .map(|(mut session, record)| {
                 if let Some(record) = record {
-                    session.models = rows(
-                        &tx,
-                        "SELECT model,total_tokens FROM local_usage_record_models WHERE record_id=?1 ORDER BY model",
-                        [record],
-                        |r| Ok((r.get(0)?, count(r, 1)?)),
-                    )?;
+                    session.models = models_by_record.remove(&record).unwrap_or_default();
                 }
-                Ok(session)
+                session
             })
-            .collect::<Result<_>>()?;
+            .collect();
         tx.commit().map_err(read)?;
         Ok(SavedProjects {
             projects,

@@ -969,6 +969,30 @@ impl Storage {
         sources: Option<&BTreeSet<&str>>,
         combined: bool,
     ) -> Result<UsageEvidenceSummary, StorageError> {
+        self.observation_evidence_inner(from, to, sources, combined, None)
+    }
+
+    /// Reuses legacy day rows already loaded by `local_usage_snapshot` to avoid re-reading
+    /// `local_usage_days`.
+    pub fn observation_evidence_with_days(
+        &self,
+        from: &str,
+        to: &str,
+        sources: Option<&BTreeSet<&str>>,
+        combined: bool,
+        days: &[crate::LocalUsageDay],
+    ) -> Result<UsageEvidenceSummary, StorageError> {
+        self.observation_evidence_inner(from, to, sources, combined, Some(days))
+    }
+
+    fn observation_evidence_inner(
+        &self,
+        from: &str,
+        to: &str,
+        sources: Option<&BTreeSet<&str>>,
+        combined: bool,
+        preloaded_days: Option<&[crate::LocalUsageDay]>,
+    ) -> Result<UsageEvidenceSummary, StorageError> {
         let mut stmt = self
             .connection
             .prepare(&format!(
@@ -1002,21 +1026,32 @@ impl Storage {
         }
         // Older days have no evidence row. Include their saved disjoint components once.
         if let Some(ids) = sources {
-            for day in self
-                .local_usage_days(from, to)
-                .map_err(|_| StorageError::ReadFailed)?
-            {
-                let r = day.counts;
+            let owned_days;
+            let days = match preloaded_days {
+                Some(days) => days,
+                None => {
+                    owned_days = self
+                        .local_usage_days(from, to)
+                        .map_err(|_| StorageError::ReadFailed)?;
+                    &owned_days
+                }
+            };
+            for day in days {
+                let r = &day.counts;
                 if !ids.contains(day.log_source_id.as_str())
-                    || covered.contains(&(day.log_source_id, r.local_date.clone(), r.model.clone()))
+                    || covered.contains(&(
+                        day.log_source_id.clone(),
+                        r.local_date.clone(),
+                        r.model.clone(),
+                    ))
                 {
                     continue;
                 }
                 scanned = true;
                 obs_rows.push(RawUsageObservation {
-                    tool: r.tool,
-                    model: r.model,
-                    local_date: r.local_date,
+                    tool: r.tool.clone(),
+                    model: r.model.clone(),
+                    local_date: r.local_date.clone(),
                     channel: None,
                     scope: "session".into(),
                     read_scope: None,

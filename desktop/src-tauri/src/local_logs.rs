@@ -2033,7 +2033,8 @@ pub fn load_local_logs(
 ) -> Result<LocalLogsView, CommandError> {
     let _: LoadArgs = arguments(&request)?;
     let scan = service.4.status();
-    service.access(move |w| load(w, &detect_user_home(), scan))
+    let detected = detect_user_home();
+    service.access(move |w| load(w, &detected, scan))
 }
 
 /// A newly detected tool is on by default (OU-LOG-001). Saving it before the view keeps Settings
@@ -2056,8 +2057,8 @@ pub fn scan_local_logs(
 ) -> Result<LocalLogsView, CommandError> {
     let _: LoadArgs = arguments(&request)?;
     let worker = Arc::clone(&service.4);
+    let detected = detect_user_home();
     service.access(move |w| {
-        let detected = detect_user_home();
         w.register_new_log_tools(&detected)?;
         view(w, &detected, worker.scan_now())
     })
@@ -2108,8 +2109,8 @@ pub fn save_local_log_consent(
 ) -> Result<LocalLogsView, CommandError> {
     let args: ConsentArgs = arguments(&request)?;
     let worker = Arc::clone(&service.4);
+    let detected = detect_user_home();
     service.access(move |w| {
-        let detected = detect_user_home();
         if let Some(token) = args.replacement {
             let [tool] = args.tools.as_slice() else {
                 return Err(CommandError::InvalidArguments);

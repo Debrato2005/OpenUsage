@@ -47,7 +47,7 @@ pub use local_periods::{
 };
 pub use local_usage_read::{
     GroupedUsageRead, LegacyUsageRead, LocalModelTotal, LocalPeriodTotal, LocalTokenDetails,
-    LocalUsageRead, LocalUsageWindow,
+    LocalUsageRead, LocalUsageSnapshot, LocalUsageWindow,
 };
 mod currency_scales;
 pub mod private_sync;
@@ -161,6 +161,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v29.sql"),
     include_str!("schema_v30.sql"),
     include_str!("schema_v31.sql"),
+    include_str!("schema_v32.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;
