@@ -84,7 +84,7 @@ function metrics(value) { const copy = structuredClone(value); for (const item o
 function withoutProfile(state, profileId) {
   const result = structuredClone(state);
   const methodRuns = new Set(state.tables.collection_runs.filter(row => row.profile_id === profileId).map(row => row.id));
-  const owned = new Set(['profile_identity_events', 'profile_bindings', 'collection_runs', 'activity_summaries', 'current_activity', 'current_activity_days', 'activity_day_history', 'quota_snapshots', 'quota_limits', 'credit_snapshots', 'current_quota_readings', 'current_quota', 'quota_reset_assessments', 'alert_events', 'operational_alert_events', 'operational_alert_outcomes', 'subscriptions', 'reset_alert_overrides', 'threshold_alert_overrides', 'operational_alert_overrides']);
+  const owned = new Set(['profile_identities', 'profile_identity_events', 'profile_bindings', 'collection_runs', 'activity_summaries', 'current_activity', 'current_activity_days', 'activity_day_history', 'quota_snapshots', 'quota_limits', 'credit_snapshots', 'current_quota_readings', 'current_quota', 'quota_reset_assessments', 'alert_events', 'operational_alert_events', 'operational_alert_outcomes', 'subscriptions', 'reset_alert_overrides', 'threshold_alert_overrides', 'operational_alert_overrides']);
   const events = new Set(['alert_events', 'operational_alert_events'].flatMap(name => state.tables[name].filter(row => row.profile_id === profileId).map(row => row.id)));
   for (const [name, rows] of Object.entries(result.tables)) {
     if (name === 'profiles') result.tables[name] = rows.filter(row => row.id !== profileId);
@@ -105,6 +105,11 @@ function onlyCapabilityChanged(before, after, profile, capability) {
   const added = after.tables.collection_runs.filter(row => row.profile_id === profile.id && !before.tables.collection_runs.some(previous => previous.id === row.id));
   assert.equal(added.length, 1, 'Exactly one supported method may add an accepted run.');
   assert.equal(added[0].source_method, method); assert.equal(added[0].outcome, 'accepted');
+  const identity = left.tables.profile_identities.find(row => row.profile_id === profile.id);
+  assert.ok(identity);
+  assert.equal(identity.source_level, 'provisional');
+  assert.equal(identity.verified_account_id, null);
+  identity.updated_at = added[0].observed_at_utc;
   const addedEvidence = after.tables.reading_evidence.filter(row => !before.tables.reading_evidence.some(previous => previous.collection_run_id === row.collection_run_id));
   assert.equal(addedEvidence.length, 1, 'Exactly one supported method must add evidence.');
   assert.equal(addedEvidence[0].collection_run_id, added[0].id);
@@ -291,6 +296,7 @@ try {
     pendingDelete.push({ profile, receipt, child: await stage(profile, 'activity-pending', offset) });
   }
   const beforeDelete = await oracle('before selected-profile deletion with two pending workers');
+  assert.ok(beforeDelete.tables.profile_identities.some(row => row.profile_id === first.id));
   assert.ok(beforeDelete.tables.collection_runs.some(row => row.profile_id === first.id));
   assert.equal(beforeDelete.tables.subscriptions.find(row => row.profile_id === first.id).amount_minor, 0);
   assert.equal(beforeDelete.tables.subscriptions.find(row => row.profile_id === reassociation.id).amount_minor, null);
@@ -310,6 +316,7 @@ try {
   assert.doesNotThrow(() => process.kill(pendingDelete[1].child.pid, 0));
   assert.equal(await driver.execute('return window.__collectionOtherCompletion;'), null);
   const afterDelete = await oracle('deletion removes only selected records and preserves independent journals');
+  assert.equal(afterDelete.tables.profile_identities.some(row => row.profile_id === first.id), false);
   assert.deepEqual(afterDelete, withoutProfile(beforeDelete, first.id));
   await call('cancel_profile_collection_read', args(pendingDelete[1].receipt));
   await reaped(pendingDelete[1].child); active.delete(pendingDelete[1].receipt.requestId);
