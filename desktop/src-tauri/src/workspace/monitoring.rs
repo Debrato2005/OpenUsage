@@ -67,6 +67,9 @@ pub(super) struct Entry {
     read_grant: Option<(String, String)>,
     pub(super) state: MonitoringState,
     pub(super) issue: Option<MonitoringIssue>,
+    /// True only when a runtime auth failure or sign-out confirmed SignInRequired in this session
+    /// (as opposed to `Entry::stopped()` defaults inserted for an unopened/unscheduled profile).
+    pub(super) auth_required_confirmed: bool,
     pub(super) due: Option<Instant>,
     previous_start: Option<Instant>,
     /// Refresh Now or a provider update set `due`.
@@ -154,6 +157,7 @@ impl Entry {
     pub(super) fn run_from(&mut self, now: Instant) {
         self.state = MonitoringState::Running;
         self.issue = None;
+        self.auth_required_confirmed = false;
         self.due = Some(self.next_start().map_or(now, |at| at.max(now)));
         self.early = false;
     }
@@ -927,6 +931,7 @@ impl Workspace {
             entry.read_grant = None;
             entry.state = MonitoringState::Paused;
             entry.issue = Some(issue);
+            entry.auth_required_confirmed = issue == MonitoringIssue::SignInRequired;
             entry.due = None;
         }
     }
@@ -943,6 +948,7 @@ impl Workspace {
             entry.read_grant = None;
             entry.state = MonitoringState::Paused;
             entry.issue = Some(issue);
+            entry.auth_required_confirmed = issue == MonitoringIssue::SignInRequired;
             entry.due = None;
         }
     }

@@ -262,10 +262,11 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
     let mut state = SEND_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut failed_this_pass = BTreeSet::new();
     loop {
-        if !workspace
-            .lock()
-            .is_ok_and(|guard| guard.as_ref().is_some_and(Workspace::weather_wanted))
-        {
+        if !workspace.lock().is_ok_and(|guard| {
+            guard
+                .as_ref()
+                .is_some_and(|ws| ws.weather_wanted() && !ws.rank_leave_pending())
+        }) {
             return false;
         }
         // The credential store can wait for the person, and answers, consent, resets and the block
@@ -274,8 +275,20 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
             return false;
         };
         let epoch = INVALIDATE_EPOCH.load(Ordering::Acquire);
-        let Ok((ws_session, block, windows)) = read_workspace(workspace) else {
-            return false;
+        let (ws_session, block, windows) = {
+            let Ok(mut guard) = workspace.lock() else {
+                return false;
+            };
+            let Some(ws) = guard.as_mut() else {
+                return false;
+            };
+            if !ws.weather_wanted() || ws.rank_leave_pending() {
+                return false;
+            }
+            let Ok(snapshot) = ws.weather_windows() else {
+                return false;
+            };
+            snapshot
         };
         if state.epoch != epoch || state.workspace_session.as_deref() != Some(ws_session.as_str()) {
             state.reset(epoch, Some(ws_session));
