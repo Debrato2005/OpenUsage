@@ -11,7 +11,7 @@ use openusage_storage::{ProjectDay, ProjectName, ProjectScan, SavedNames, valid_
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 /// The tools whose logs give both a project and accepted dates (SC-060).
 const TOOLS: [&str; 3] = ["claude", "pi", "zcode"];
@@ -316,8 +316,10 @@ pub struct ProjectSwitch {
     saved: bool,
 }
 
-fn switches(workspace: &mut Workspace) -> Result<Vec<ProjectSwitch>, CommandError> {
-    let detected = detect_user_home();
+fn switches(
+    workspace: &mut Workspace,
+    detected: &[locallogs::Detected],
+) -> Result<Vec<ProjectSwitch>, CommandError> {
     let storage = workspace.local_logs_storage()?;
     let unavailable = |_| CommandError::StorageUnavailable;
     let on = storage.project_consents().map_err(unavailable)?;
@@ -367,7 +369,8 @@ pub fn load_project_switches(
     service: &WorkspaceService,
 ) -> Result<Vec<ProjectSwitch>, CommandError> {
     let _: NoArgs = arguments(&request)?;
-    service.access(switches)
+    let detected = detect_user_home();
+    service.access(move |workspace| switches(workspace, &detected))
 }
 
 /// Turning a switch on reads the logs again, also when they have not changed (SC-060).
@@ -379,12 +382,12 @@ pub fn save_project_switch(
     if !TOOLS.contains(&args.tool.as_str()) || (!args.on && args.saved.is_some()) {
         return Err(CommandError::InvalidArguments);
     }
-    let worker = Arc::clone(&service.4);
-    service.access(move |workspace| {
+    let detected = detect_user_home();
+    let homes = if args.on { homes() } else { Vec::new() };
+    let result = service.access(move |workspace| {
         let now = workspace.now_utc();
         let storage = workspace.local_logs_storage()?;
         if args.on {
-            let homes = homes();
             storage
                 .grant_projects(
                     &args.tool,
@@ -401,14 +404,17 @@ pub fn save_project_switch(
                     }
                     _ => CommandError::StorageUnavailable,
                 })?;
-            worker.queue();
         } else {
             storage
                 .revoke_projects(&args.tool)
                 .map_err(|_| CommandError::StorageUnavailable)?;
         }
-        switches(workspace)
-    })
+        switches(workspace, &detected)
+    })?;
+    if args.on {
+        service.4.queue();
+    }
+    Ok(result)
 }
 
 pub fn delete_project_names(
@@ -416,11 +422,12 @@ pub fn delete_project_names(
     service: &WorkspaceService,
 ) -> Result<Vec<ProjectSwitch>, CommandError> {
     let args: ToolArgs = arguments(&request)?;
+    let detected = detect_user_home();
     service.access(move |workspace| {
         workspace
             .local_logs_storage()?
             .delete_project_names(&args.tool)
             .map_err(|_| CommandError::StorageUnavailable)?;
-        switches(workspace)
+        switches(workspace, &detected)
     })
 }

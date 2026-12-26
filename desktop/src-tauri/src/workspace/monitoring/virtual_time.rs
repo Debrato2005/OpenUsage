@@ -597,6 +597,7 @@ impl Workspace {
                 if e.issue == Some(MonitoringIssue::SignInRequired) {
                     e.state = MonitoringState::Running;
                     e.issue = None;
+                    e.auth_required_confirmed = false;
                     e.due = Some(now);
                 }
             }

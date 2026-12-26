@@ -902,6 +902,7 @@ impl Workspace {
                         entry.state = MonitoringState::Paused;
                         entry.due = None;
                         entry.issue = Some(MonitoringIssue::SignInRequired);
+                        entry.auth_required_confirmed = true;
                         return Ok(None);
                     }
                 };
@@ -1029,6 +1030,7 @@ impl Workspace {
                 let entry = self.monitoring.entries.entry(id.into()).or_default();
                 entry.group = provider.as_str().into();
                 entry.issue = None;
+                entry.auth_required_confirmed = false;
                 if is_manual_provider && manual_refresh {
                     entry.state = MonitoringState::Paused;
                     entry.due = None;
@@ -1056,6 +1058,7 @@ impl Workspace {
                 entry.due = None;
                 entry.retry = None;
                 entry.issue = Some(MonitoringIssue::SignInRequired);
+                entry.auth_required_confirmed = true;
                 let mut first_error = None;
                 if let Some(storage) = self.storage.as_mut() {
                     if let Err(err) = record_changes(storage, &changes) {
@@ -1134,18 +1137,21 @@ impl Workspace {
                 })
             }
             O::MissingMethod { field } => {
-                let entry = self.monitoring.entries.entry(id.into()).or_default();
-                entry.group = provider.as_str().into();
-                entry.state = MonitoringState::Paused;
-                entry.due = None;
-                entry.retry = None;
-                entry.issue = Some(MonitoringIssue::Unsupported);
+                self.clear_initial_auth_required(id, home_ref)?;
                 if let Some(storage) = self.storage.as_mut() {
                     storage
                         .record_adapter_change(id, observed_at_utc, "missing_method", &[field])
                         .map_err(|_| CommandError::StorageUnavailable)?;
                 }
-                self.clear_initial_auth_required(id, home_ref)?;
+                let entry = self.monitoring.entries.entry(id.into()).or_default();
+                entry.group = provider.as_str().into();
+                entry.state = MonitoringState::Paused;
+                entry.due = None;
+                entry.retry = None;
+                // Preserve confirmed SignInRequired until reconnect (OU-MON-011).
+                if !entry.auth_required_confirmed {
+                    entry.issue = Some(MonitoringIssue::Unsupported);
+                }
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -1155,16 +1161,19 @@ impl Workspace {
                 })
             }
             O::SourceChanged { fields } => {
-                let entry = self.monitoring.entries.entry(id.into()).or_default();
-                entry.group = provider.as_str().into();
-                // Keep scheduled adapters Running so the next valid response clears SourceChanged.
-                entry.issue = Some(MonitoringIssue::SourceChanged);
+                self.clear_initial_auth_required(id, home_ref)?;
                 if let Some(storage) = self.storage.as_mut() {
                     storage
                         .record_adapter_change(id, observed_at_utc, "changed_field", &fields)
                         .map_err(|_| CommandError::StorageUnavailable)?;
                 }
-                self.clear_initial_auth_required(id, home_ref)?;
+                let entry = self.monitoring.entries.entry(id.into()).or_default();
+                entry.group = provider.as_str().into();
+                // Keep scheduled adapters Running so the next valid response clears SourceChanged,
+                // and preserve confirmed SignInRequired until reconnect (OU-MON-011).
+                if !entry.auth_required_confirmed {
+                    entry.issue = Some(MonitoringIssue::SourceChanged);
+                }
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -1224,7 +1233,7 @@ impl Workspace {
             .monitoring
             .entries
             .get(id)
-            .is_some_and(|e| e.issue == Some(MonitoringIssue::SignInRequired));
+            .is_some_and(|e| e.auth_required_confirmed);
         let was_auth_required = !sign_in_confirmed
             && self
                 .storage

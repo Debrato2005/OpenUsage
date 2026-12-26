@@ -480,7 +480,7 @@ impl Worker {
                 *lock(&owned.next_upload) = next_upload;
                 let (workspace_open, clock_driven) = workspace_mode(&workspace);
                 let background_ready = workspace_open && !clock_driven;
-                let (link, forced) = {
+                let (link, forced, stale_sync) = {
                     let control = lock(&owned.control);
                     let wait = if clock_driven {
                         Duration::from_millis(50)
@@ -496,19 +496,21 @@ impl Worker {
                         .wait_timeout_while(control, wait, |state| {
                             !state.stopping
                                 && !state.link_requested
-                                && (!background_ready || !state.sync_requested)
+                                && (clock_driven || !state.sync_requested)
                         })
                         .unwrap_or_else(|p| p.into_inner());
                     if control.stopping {
                         break;
                     }
                     let link = std::mem::take(&mut control.link_requested);
-                    let forced = if !background_ready {
-                        false
+                    // Preserve sync_requested across the closed-at-launch -> open transition so
+                    // sync_private_now wakes immediately instead of sleeping refresh_poll (OU-SYNC-007).
+                    let (forced, stale_sync) = if !background_ready {
+                        (false, control.sync_requested)
                     } else {
-                        std::mem::take(&mut control.sync_requested)
+                        (std::mem::take(&mut control.sync_requested), false)
                     };
-                    (link, forced)
+                    (link, forced, stale_sync)
                 };
                 if owned.client.is_none() {
                     next_upload = Instant::now() + UPLOAD_INTERVAL;
@@ -529,6 +531,13 @@ impl Worker {
                         next_upload = Instant::now();
                     }
                     owned.signal.notify_all();
+                    continue;
+                }
+                if stale_sync {
+                    let (open, clock) = workspace_mode(&workspace);
+                    if !open && !clock {
+                        lock(&owned.control).sync_requested = false;
+                    }
                     continue;
                 }
                 if !ready_for_background(&workspace) {

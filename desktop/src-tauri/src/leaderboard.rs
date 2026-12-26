@@ -995,26 +995,55 @@ fn read_rank(
     };
     stopped()?;
     ready(workspace)?;
-    if leave_pending(workspace) {
-        return Err(Issue::Unavailable);
-    }
-    let context = ClientContext::from_current_build().map_err(remote_issue)?;
-    let session = context.open_session().map_err(session_issue)?;
-    ready(workspace)?;
-    update_status(shared, &session);
-    let enrollment = match session.enrollment() {
-        Ok(enrollment) => enrollment,
-        // A user who has not joined reads the public standings. The request has no token.
-        Err(SessionError::NotJoined) if args.board => {
-            stopped()?;
-            let standings = context
-                .client()
-                .standings(args.period, args.metric)
-                .map_err(remote_issue)?;
-            stopped()?;
-            return Ok(public_view(standings));
+    let pending = leave_pending(workspace);
+    let context = ClientContext::from_current_build().map_err(|error| {
+        if pending {
+            Issue::Unavailable
+        } else {
+            remote_issue(error)
         }
-        Err(error) => return Err(session_issue(error)),
+    })?;
+    let session = context.open_session().map_err(|error| {
+        if pending {
+            Issue::Unavailable
+        } else {
+            session_issue(error)
+        }
+    })?;
+    ready(workspace)?;
+    let enrollment = match session.enrollment() {
+        Ok(enrollment) => {
+            if pending || leave_pending(workspace) {
+                return Err(Issue::Unavailable);
+            }
+            update_status(shared, &session);
+            enrollment
+        }
+        // A user who has not joined reads the public standings. The request has no token.
+        // Clear a stale pending-leave marker left after an external departure (e.g. CLI leave).
+        Err(SessionError::NotJoined) => {
+            if pending {
+                clear_leave_pending(workspace);
+            }
+            update_status(shared, &session);
+            if args.board {
+                stopped()?;
+                let standings = context
+                    .client()
+                    .standings(args.period, args.metric)
+                    .map_err(remote_issue)?;
+                stopped()?;
+                return Ok(public_view(standings));
+            }
+            return Err(session_issue(SessionError::NotJoined));
+        }
+        Err(error) => {
+            return Err(if pending {
+                Issue::Unavailable
+            } else {
+                session_issue(error)
+            });
+        }
     };
     stopped()?;
     let rank = context
@@ -1129,6 +1158,9 @@ fn run_action(
             credentials: receipt.credential_state,
         });
     }
+    if matches!(action.kind, Kind::Sync) && leave_pending(workspace) {
+        return Err(Failure::before(Issue::Unavailable));
+    }
     let mut session = context
         .open_session()
         .map_err(|e| Failure::before(session_issue(e)))?;
@@ -1162,6 +1194,9 @@ fn run_action(
             Ok(Outcome::Joined { login })
         }
         Kind::Sync => {
+            if leave_pending(workspace) {
+                return Err(Failure::before(Issue::Unavailable));
+            }
             let enrollment = session
                 .enrollment()
                 .map_err(|e| Failure::before(session_issue(e)))?;
@@ -1174,6 +1209,9 @@ fn run_action(
                     .as_ref()
                     .filter(|w| w.leaderboard_ready())
                     .ok_or_else(|| Failure::before(Issue::WorkspaceLocked))?;
+                if workspace.rank_leave_pending() {
+                    return Err(Failure::before(Issue::Unavailable));
+                }
                 workspace
                     .leaderboard_upload(
                         enrollment.device_id().as_str(),
@@ -1187,6 +1225,9 @@ fn run_action(
             publish(shared, action, Progress::Preview { body })?;
             await_confirmation(shared)?;
             ready(workspace).map_err(Failure::before)?;
+            if leave_pending(workspace) {
+                return Err(Failure::before(Issue::Unavailable));
+            }
             reserve(shared, action)?;
             let accepted = client
                 .sync(enrollment.token(), &approved)
