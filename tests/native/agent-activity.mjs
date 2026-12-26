@@ -37,8 +37,8 @@ const switches = d => d.execute(`return [...document.querySelectorAll('[role=swi
   name: (s.getAttribute('aria-label') || (s.id && document.querySelector('label[for="' + s.id + '"]')?.textContent) || s.closest('label')?.textContent || '').trim(),
   on: s.getAttribute('aria-checked') === 'true' || s.checked === true })).filter(s => / activity$/.test(s.name));`);
 async function press(d) {
-  await d.navigate('settings');
-  await waitFor(async () => (await switches(d)).some(s => s.name === 'Claude Code activity'), 'the switch "Claude Code activity" in Settings');
+  await d.navigate('settings', 'tools');
+  await waitFor(async () => (await switches(d)).some(s => s.name === 'Claude Code activity'), 'the switch "Claude Code activity" in Tools');
   await d.execute(`const target = [...document.querySelectorAll('[role=switch], input[type=checkbox]')].find(s =>
     (s.getAttribute('aria-label') || (s.id && document.querySelector('label[for="' + s.id + '"]')?.textContent) || s.closest('label')?.textContent || '').trim() === 'Claude Code activity');
     target.scrollIntoView({ block: 'center' }); target.focus(); target.click(); return true;`);
@@ -269,7 +269,7 @@ await journey('silence', async (d, restart, f) => {
   // The app was closed for two hours. It saw nothing, so it claims nothing.
   f.clock = '2026-12-19T03:30:00Z';
   d = await restart();
-  await d.navigate('settings');
+  await d.navigate('settings', 'tools');
   await waitFor(() => isOn(d), 'consent stays after a restart');
   await d.navigate('overview');
   await step(d, 'settle');

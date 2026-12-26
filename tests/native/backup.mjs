@@ -145,6 +145,7 @@ try {
   await driver.execute('document.querySelector(".backup-receipt").scrollIntoView({block:"center"}); return true;');
   await driver.screenshot(join(output, 'backup-created-dark.png'));
   evidence.screenshot = 'backup-created-dark.png';
+  await driver.finishBackup();
   assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']);
   assert.ok((await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8')) === CODEX_SENTINEL);
   evidence.steps.push({ syntheticCodexHomeUnchanged: true });

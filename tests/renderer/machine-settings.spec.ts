@@ -417,6 +417,8 @@ test.describe('Backup and restore', () => {
     await open(page, 'data');
     await data(page).getByRole('button', { name: 'Create a backup', exact: true }).click();
     expect(await helperText(page, '[data-settings-pane="data"]', consent), 'backup').toEqual([]);
+    await data(page).getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.locator('#backup-form')).toBeHidden();
     await preview(page);
     await expect(page.locator('.restore-comparison')).toBeVisible();
     expect(await helperText(page, '[data-settings-pane="data"]', consent), 'restore').toEqual([]);
@@ -424,7 +426,7 @@ test.describe('Backup and restore', () => {
 });
 
 test.describe('Every section', () => {
-  const panes = ['general', 'time', 'accounts', 'tools', 'notifications', 'tray', 'data', 'connection', 'sharing', 'website', 'privacy'] as const;
+  const panes = ['general', 'tray', 'time', 'accounts', 'tools', 'notifications', 'data', 'connection', 'sharing', 'privacy'] as const;
   // Required notices (OU-DES-008): where the key is, what a linked website receives, and what a removal deletes and keeps.
   const notices = [/key store protects/, /private file beside/, /Copying the workspace/, /Apps running under your account/, /encrypted copy of your account/, /website cannot read/, /cannot be undone/, /external backups remain/, /^Removes this desktop/];
 

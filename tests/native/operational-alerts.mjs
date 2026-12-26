@@ -99,7 +99,6 @@ async function preferences() {
     await driver.request('POST', `/session/${driver.session}/element/${trigger['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
   }
 }
-async function savePreferences() { await driver.click('.reset-notifications-form button[type=submit]'); await waitFor(() => driver.execute('return document.querySelector(".reset-notifications-form")?.textContent.includes("Notification preferences saved.");'), 'saved GUI notification preferences'); }
 async function read(profile, selected, expectedError) {
   await driver.waitForProfileRefresh(profile.id, 180000); await mode(profile, selected);
   const request = await call('begin_profile_collection_read', { profileId: profile.id, approvalId });
@@ -160,10 +159,10 @@ try {
   const defaults = await call('load_notification_preferences');
   for (const kind of ['reset', 'usage', 'authentication', 'collectionFailure']) assert.equal(defaults[kind].enabled, false);
   assert.deepEqual(await history(), { events: [], truncated: false }); assert.deepEqual(await submissions(), []);
-  await preferences(); await driver.click('#authentication-notifications-enabled'); await driver.click('#collection-failure-notifications-enabled');
+  await preferences(); await driver.changeNotifications(next => { next.authentication.enabled = true; }, () => driver.click('#authentication-notifications-enabled')); await driver.changeNotifications(next => { next.collectionFailure.enabled = true; }, () => driver.click('#collection-failure-notifications-enabled'));
   const offset = (2 - new Date().getUTCHours() + 36) % 24 - 12;
   const zone = offset === 0 ? 'Etc/UTC' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
-  await driver.replaceText('#reset-notifications-zone', zone); await savePreferences();
+  await driver.changeNotifications(next => { next.reset.timeZone = zone; }, () => driver.finishText('#reset-notifications-zone', zone));
   const selected = await call('load_notification_preferences'); assert.equal(selected.reset.quietEnabled, true); assert.equal(selected.reset.timeZone, zone);
   assert.equal(selected.reset.enabled, false); assert.equal(selected.usage.enabled, false); assert.equal(selected.authentication.enabled, true); assert.equal(selected.collectionFailure.enabled, true);
   // A disconnected account exposes Sign in, followed by an automatic first read.
@@ -196,7 +195,7 @@ try {
   const queuedRecords = await oracle('queued-failure-evidence'); assert.equal(queuedRecords.operational_alert_events.length, 2);
   const archive = await call('create_backup', { password: backupPassword }), archivePath = join(archive.directory, archive.fileName), archiveHash = await hash(archivePath);
   const protectedKey = join(workspace, 'database-key.file.v1'), keyHash = await hash(protectedKey);
-  await preferences(); await driver.click('#reset-notifications-quiet'); await savePreferences();
+  await preferences(); await driver.changeNotifications(next => { next.reset.quietEnabled = false; }, () => driver.click('#reset-notifications-quiet'));
   await waitFor(async () => operational(await history()).filter(event => event.deliveryState === 'submitted').length === 2, 'two actual private desktop acknowledgements', 45000);
   const submittedRecords = await oracle('acknowledged-failure-evidence');
   const submitted = await history(), sent = await submissions(); assert.equal(sent.length, 2);
@@ -204,7 +203,9 @@ try {
   assert.equal(sent.filter(row => row.title.startsWith(failing.label) && /readings unavailable/.test(row.title) && /Three readings failed in a row/.test(row.body)).length, 1);
   for (const row of sent) assert.match(row.body, /Open OpenUsage/);
   for (const privateValue of [passphrase, backupPassword, fixture.root, ...snapshots.keys(), 'synthetic-collection@example.invalid', 'synthetic-routing-account']) assert.equal(JSON.stringify(sent).includes(privateValue), false);
-  await driver.navigate('settings', 'notifications'); await driver.click('[data-alert-history] > button');
+  await driver.navigate('settings', 'notifications'); await waitFor(() => driver.execute('return document.querySelector("[data-alert-history] > button").getAttribute("aria-expanded")==="true";'), 'the history is open');
+  // The list is from before the delivery, so it is read again.
+  await driver.clickText('[data-alert-history]', 'Refresh list');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-alert-history-event]").length===2;'), 'operational alert history');
   const authEvent = submitted.events.find(event => event.kind === 'authentication_required');
   await driver.click(`[data-alert-history-event="${authEvent.id}"] .alert-history-event button`);

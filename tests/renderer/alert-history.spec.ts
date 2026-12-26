@@ -43,18 +43,25 @@ async function open(page: Page, options: { empty?: boolean; fail?: boolean; defe
     } } };
   }, { first, second, value: saved, options });
   await page.goto('/');
-  await navigate(page, 'settings', 'notifications');
+  await navigate(page, 'settings');
+  expect(await loads(page), 'no history is read before Alerts opens').toBe(0);
+  await openPane(page, 'notifications');
+  await expect(trigger(page), 'the history is open').toHaveAttribute('aria-expanded', 'true');
 }
 const history = (page: Page) => page.locator('[data-alert-history]');
 const events = (page: Page) => history(page).locator('[data-alert-history-event]');
+const trigger = (page: Page) => history(page).getByRole('button', { name: 'Alert history', exact: true });
+const loads = async (page: Page) => (await calls(page)).filter(command => command === 'load_alert_history').length;
 const calls = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).alertFixture.calls);
 
-test('alert history loads on expansion, preserves exact evidence and opens the event account', async ({ page }) => {
+test('alert history loads when Alerts opens, preserves exact evidence and opens the event account', async ({ page }) => {
   await open(page);
-  expect((await calls(page)).filter(command => command === 'load_alert_history')).toEqual([]);
-  const trigger = history(page).getByRole('button', { name: 'Alert history', exact: true });
-  await trigger.focus(); await page.keyboard.press('Enter');
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(events(page)).toHaveCount(2);
+  await trigger(page).focus(); await page.keyboard.press('Enter');
+  await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(events(page).filter({ visible: true })).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(events(page)).toHaveCount(2);
   const event = events(page).first();
   await expect(event).toContainText('Reset confirmed');
@@ -84,7 +91,7 @@ test('threshold history distinguishes exact levels and covered lower alerts from
     { ...saved.events[0]!, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', kind: 'quota_threshold', thresholdPercent: 80, deliveryState: 'covered' },
   ], truncated: false };
   await page.evaluate(value => { (window as unknown as FixtureWindow).alertFixture.value = value; }, thresholds);
-  await history(page).getByRole('button', { name: 'Alert history', exact: true }).click();
+  await history(page).getByRole('button', { name: 'Refresh list', exact: true }).click();
   await expect(events(page)).toHaveCount(3);
   for (const [index, threshold] of [100, 90, 80].entries()) {
     const event = events(page).nth(index);
@@ -103,7 +110,7 @@ test('threshold history distinguishes exact levels and covered lower alerts from
 test('sign-in and reading alerts show only supported evidence and open the exact account controls', async ({ page }) => {
   await open(page);
   await page.evaluate(value => { (window as unknown as FixtureWindow).alertFixture.value = value; }, operational);
-  await history(page).getByRole('button', { name: 'Alert history', exact: true }).click();
+  await history(page).getByRole('button', { name: 'Refresh list', exact: true }).click();
   await expect(events(page)).toHaveCount(2);
   for (const [index, expected] of [
     { title: 'Sign-in required', account: 'Second account', profileId: second, delivery: 'Accepted by the desktop notification service.' },
@@ -111,8 +118,7 @@ test('sign-in and reading alerts show only supported evidence and open the exact
   ].entries()) {
     if (index > 0) {
       await navigate(page, 'settings', 'notifications');
-      const toggle = history(page).getByRole('button', { name: 'Alert history', exact: true });
-      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+      await expect(trigger(page), 'it is open again on a return').toHaveAttribute('aria-expanded', 'true');
     }
     const event = events(page).nth(index);
     await expect(event.locator('strong')).toHaveText(expected.title);
@@ -133,18 +139,17 @@ test('sign-in and reading alerts show only supported evidence and open the exact
 
 test('alert history reports an empty list and refreshes only when requested', async ({ page }) => {
   await open(page, { empty: true });
-  await history(page).getByRole('button', { name: 'Alert history', exact: true }).click();
   await expect(history(page)).toContainText('No alerts are saved yet.');
+  const before = await loads(page);
   await page.evaluate(value => { (window as unknown as FixtureWindow).alertFixture.value = { events: Array.from({ length: 100 }, (_, index) => ({ ...value.events[index % 2]!, id: `${index.toString(16).padStart(8, '0')}-cccc-4ccc-8ccc-cccccccccccc` })), truncated: true }; }, saved);
   await history(page).getByRole('button', { name: 'Refresh list', exact: true }).click();
   await expect(events(page)).toHaveCount(100);
   await expect(history(page)).toContainText('Showing the latest 100 saved events.');
-  expect((await calls(page)).filter(command => command === 'load_alert_history')).toHaveLength(2);
+  expect(await loads(page)).toBe(before + 1);
 });
 
 test('alert history fails closed on errors and malformed saved events, then retries', async ({ page }) => {
   await open(page, { fail: true });
-  await history(page).getByRole('button', { name: 'Alert history', exact: true }).click();
   await expect(history(page).getByRole('alert')).toContainText('Alert history could not be loaded.');
   for (const invalid of [
     { ...saved.events[0], windowDurationMins: 0 },
@@ -173,23 +178,24 @@ test('alert history fails closed on errors and malformed saved events, then retr
 
 test('closing alert history ignores a late reply before a new load', async ({ page }) => {
   await open(page, { defer: true });
-  const trigger = history(page).getByRole('button', { name: 'Alert history', exact: true });
-  await trigger.click();
   await expect(history(page).getByRole('status')).toHaveText('Loading alert history…');
-  await trigger.click();
+  const before = await loads(page);
+  expect(before).toBeGreaterThan(0);
+  await trigger(page).click();
+  await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
   await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).alertFixture; fixture.defer = false; fixture.value = { events: [], truncated: false }; });
-  await trigger.click();
+  await trigger(page).click();
   await expect(history(page)).toContainText('No alerts are saved yet.');
   await page.evaluate(value => { for (const resolve of (window as unknown as FixtureWindow).alertFixture.pending.splice(0)) resolve(value); }, saved);
   await expect(history(page)).toContainText('No alerts are saved yet.');
   await expect(events(page)).toHaveCount(0);
-  expect((await calls(page)).filter(command => command === 'load_alert_history')).toHaveLength(2);
+  expect(await loads(page)).toBe(before + 1);
 });
 
 test('alert history remains readable and keyboard operable at 200% text', async ({ page }) => {
   await open(page);
   await page.evaluate(value => { (window as unknown as FixtureWindow).alertFixture.value = value; }, { events: [...saved.events, ...operational.events], truncated: false });
-  await history(page).getByRole('button', { name: 'Alert history', exact: true }).click();
+  await history(page).getByRole('button', { name: 'Refresh list', exact: true }).click();
   await expect(events(page)).toHaveCount(4);
   const details = events(page).first().getByRole('button', { name: 'Source details', exact: true });
   await details.focus(); await page.keyboard.press('Enter');

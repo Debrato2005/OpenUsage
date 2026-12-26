@@ -89,7 +89,7 @@ export const step = (driver, op, fields = {}) =>
 
 // The "Use TOOL" switch from Slice 3a, in the Settings table "Provider capabilities".
 export async function setAdapter(driver, tool, on) {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   const label = 'Use ' + tool;
   let state;
   await waitFor(async () => (state = await driver.execute(`

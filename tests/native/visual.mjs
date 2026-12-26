@@ -278,10 +278,9 @@ try {
   await driver.type('#backup-confirmation', 'OpenUsage synthetic backup password 2026');
   await driver.click('.backup-form button[type="submit"]');
   await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".backup-receipt");')), 'native backup receipt', 30000);
-  await waitFor(async () => (await driver.execute('return document.activeElement?.textContent.trim();')) === 'Create a backup', 'focus after backup form collapse');
-  assert.equal(await driver.execute('return Boolean(document.querySelector(".backup-form"));'), false, 'The completed backup form must close.');
-  evidence.backupCompletion = { formClosed: true, focusReturnedToDisclosure: true, receiptRetained: true };
   await captureState('backup-receipt', '.backup-receipt', true);
+  await driver.finishBackup();
+  evidence.backupCompletion = { formClosed: true, receiptInDialog: true, focusReturnedToOpener: true };
   await closeApp();
   await rename(fixture.database, `${fixture.database}.preserved`);
   await openApp();

@@ -254,8 +254,8 @@ const questions = {
   } },
   unlink: { action: 'Unlink', subject: 'desktop', sends: 'unlink_private_sync', ask: async (page: Page) => {
     await navigate(page, 'settings');
-    await page.locator('[data-settings-tile="website"]').click();
-    const from = page.locator('#settings-website').getByRole('button', { name: 'Unlink', exact: true });
+    await page.locator('[data-settings-tile="connection"]').click();
+    const from = page.locator('#settings-connection').getByRole('region', { name: 'Website', exact: true }).getByRole('button', { name: 'Unlink', exact: true });
     await from.click(); return from;
   } },
   leave: { action: 'Leave', subject: 'leaderboard', sends: 'begin_leaderboard', ask: async (page: Page) => {

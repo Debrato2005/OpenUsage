@@ -72,14 +72,12 @@ test('saved consent and withdrawal update the existing account control', async (
   await navigate(page, 'settings', 'tools');
   const logs = page.locator('.local-log-settings');
   await logs.getByRole('checkbox', { name: 'Codex', exact: true }).check();
-  await logs.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await calls(page, 'save_local_log_consent')).length).toBe(1);
   await navigate(page, 'overview');
   await expect(page.getByRole('button', { name: 'Connect OpenAI', exact: true })).toBeVisible();
   await expect(page.locator('[data-overview-add-account]')).toHaveCount(1);
   await navigate(page, 'settings', 'tools');
   await logs.getByRole('checkbox', { name: 'Codex', exact: true }).uncheck();
-  await logs.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await calls(page, 'save_local_log_consent')).length).toBe(2);
   await navigate(page, 'overview');
   await expect(page.locator('[data-connection-suggestion]')).toHaveCount(0);
@@ -104,16 +102,14 @@ test('first launch and Settings keep the Pi consent choice returned by Rust', as
   await navigate(page, 'settings', 'tools');
   const settings = page.getByRole('region', { name: 'Local logs', exact: true });
   const selectedPi = settings.getByRole('checkbox', { name: 'Pi', exact: true });
-  const save = settings.getByRole('button', { name: 'Save', exact: true });
+  const saves = async () => (await calls(page, 'save_local_log_consent')).length;
   await expect(selectedPi).toBeChecked();
-  await expect(save).toBeDisabled();
+  await expect(settings.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   await selectedPi.click();
-  await save.click();
-  await expect(save).toBeDisabled();
+  await expect.poll(saves).toBe(2);
   await expect(selectedPi).not.toBeChecked();
   await selectedPi.click();
-  await save.click();
-  await expect(save).toBeDisabled();
+  await expect.poll(saves).toBe(3);
   await expect(selectedPi).toBeChecked();
   expect(await calls(page, 'save_local_log_consent')).toEqual([
     { command: 'save_local_log_consent', args: { tools: ['pi'] } },
@@ -154,29 +150,30 @@ test('a failed automatic save shows the Local logs dialog, and Escape does not s
   ]);
 });
 
-test('Tools keeps the same bands on the Settings grid and rail', async ({ page }) => {
+test('Tools shows each tool in the same order as its tokens and keeps its row while its switch changes', async ({ page }) => {
   await fixClock(page);
   await page.addInitScript(mockIpc, { theme: 'dark' });
   await page.goto('/');
   await navigate(page, 'settings');
   const tile = page.locator('[data-settings-tile="tools"]');
-  await expect(tile).toHaveText('Tools');
+  await expect(tile.locator('b')).toHaveText('Tools');
   await expect(tile).toHaveAccessibleDescription('Used in 30 days: Claude Code, Codex');
-  const bands = () => tile.locator('rect').evaluateAll(cells => cells.map(c => c.getAttribute('data-tint')));
-  const expected = [...Array(50).fill('2'), ...Array(50).fill('1')];
-  expect(await bands()).toEqual(expected);
   await tile.press('Enter');
   const tools = page.locator('#settings-tools');
   await expect(tools).toBeVisible();
-  expect(await bands()).toEqual(expected);
-  const volume = tools.getByRole('figure', { name: 'Tokens · Last 30 days' });
-  await expect(volume.locator('rect')).toHaveCount(100);
-  await expect(volume.locator('g[data-dim]')).toHaveCount(0);
-  const codex = tools.getByRole('checkbox', { name: 'Codex' });
+  const rows = tools.locator('[data-tool-row]').filter({ has: page.locator('.leds') });
+  const shares = () => rows.evaluateAll(nodes => nodes.map(node => Number(getComputedStyle(node.querySelector('.leds')!).getPropertyValue('--w'))));
+  const names = async () => (await rows.allInnerTexts()).map(text => text.match(/Claude Code|Codex/)?.[0]);
+  await expect(rows).toHaveCount(2);
+  expect(await names()).toEqual(['Claude Code', 'Codex']);
+  const before = await shares();
+  expect(before[0]! + before[1]!).toBeCloseTo(1, 2);
+  expect(before[0]!, 'the tool with more tokens has the larger share').toBeGreaterThan(before[1]!);
+  const codex = tools.getByRole('checkbox', { name: 'Codex', exact: true });
   await codex.focus();
-  await expect(volume.locator('g[data-dim]')).toHaveAttribute('data-tint', '2');
   await codex.press('Space');
-  await expect(volume.locator('dt')).toHaveText(['Claude Code', 'Codex']);
+  expect(await names(), 'saved tokens stay when a tool is turned off').toEqual(['Claude Code', 'Codex']);
+  expect(await shares()).toEqual(before);
 });
 
 test('Settings changes the choice and shows a failed scan', async ({ page }) => {
@@ -187,22 +184,19 @@ test('Settings changes the choice and shows a failed scan', async ({ page }) => 
   await expect(settings.getByRole('checkbox', { name: 'Codex', exact: true })).not.toBeChecked();
   await expect(page.locator('[data-settings-tile="tools"]')).toHaveAccessibleName('Tools');
   await expect(settings.getByRole('alert')).toHaveText('Some local logs could not be read. Previously saved totals are still available.');
-  const save = settings.getByRole('button', { name: 'Save', exact: true });
-  await expect(save).toBeDisabled();
+  expect(await calls(page, 'save_local_log_consent')).toEqual([]);
   await settings.getByRole('checkbox', { name: 'Codex', exact: true }).press('Space');
-  await expect(settings.getByRole('status')).toContainText('Unsaved changes');
-  await expect(settings.getByRole('button', { name: 'Scan local logs' })).toBeDisabled();
-  await expect(save).toBeEnabled();
-  await save.click();
-  await expect(save).toBeDisabled();
+  await expect.poll(() => calls(page, 'save_local_log_consent')).toEqual([{ command: 'save_local_log_consent', args: { tools: ['claude', 'codex'] } }]);
   await expect(settings.getByRole('checkbox', { name: 'Codex', exact: true })).toBeChecked();
-  expect(await calls(page, 'save_local_log_consent')).toEqual([{ command: 'save_local_log_consent', args: { tools: ['claude', 'codex'] } }]);
+  await expect(settings.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  await expect(settings).not.toContainText('Unsaved changes');
+  await expect(settings.getByRole('button', { name: /^Scan (local )?logs$/ })).toBeEnabled();
 });
 
-test('Settings Save follows the scan that it queues and refreshes the totals', async ({ page }) => {
+test('a tool switch follows the scan that it queues and refreshes the totals', async ({ page }) => {
   await open(page, ready, { consentRequired: false, tools: detected({ claude: true }), scan: idle });
   await navigate(page, 'settings', 'tools');
-  // Rust queues a scan on Save and reports it as running. The next load reports it done.
+  // Rust queues a scan on each save and reports it as running. The next load reports it done.
   await page.evaluate(() => {
     const core = window.__TAURI__!.core as { invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> };
     const original = core.invoke;
@@ -227,9 +221,8 @@ test('Settings Save follows the scan that it queues and refreshes the totals', a
     };
   });
   const settings = page.getByRole('region', { name: 'Local logs', exact: true });
-  await settings.getByRole('checkbox', { name: 'Codex', exact: true }).press('Space');
   const loadsBeforeSave = (await calls(page, 'load_local_logs')).length;
-  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await settings.getByRole('checkbox', { name: 'Codex', exact: true }).press('Space');
   await expect(settings.getByText('Scanned', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as unknown as { scannedEvents: number }).scannedEvents)).toBeGreaterThanOrEqual(1);
   expect((await calls(page, 'load_local_logs')).length).toBeGreaterThan(loadsBeforeSave);
@@ -266,9 +259,7 @@ test(`an older load ${settlement} cannot undo ${granted ? 'withdrawn' : 'granted
   await expect(codex).toBeVisible();
   await expect.poll(() => page.evaluate(() => typeof (window as unknown as { settleOldLoad?: (settlement: 'success' | 'failure') => void }).settleOldLoad)).toBe('function');
   await codex.setChecked(!granted);
-  const save = logs.getByRole('button', { name: 'Save', exact: true });
-  await save.click();
-  await expect(save).toBeDisabled();
+  await expect.poll(async () => (await calls(page, 'save_local_log_consent')).length).toBe(1);
   await expect(account).toHaveText(granted ? 'Add account' : 'Connect OpenAI');
   await page.evaluate(async settlement => {
     const fixture = window as unknown as { settleOldLoad: (settlement: 'success' | 'failure') => void; holdLoads: boolean };

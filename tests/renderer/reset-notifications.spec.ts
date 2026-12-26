@@ -57,9 +57,12 @@ const enabled = (page: Page) => panel(page).getByRole('checkbox', { name: 'Notif
 const usageEnabled = (page: Page) => panel(page).getByRole('checkbox', { name: 'Notify me at 80%, 90% and 100% quota used', exact: true });
 const authenticationEnabled = (page: Page) => panel(page).getByRole('checkbox', { name: 'Sign-in is required', exact: true });
 const collectionFailureEnabled = (page: Page) => panel(page).getByRole('checkbox', { name: 'Three readings fail in a row', exact: true });
+const saving = (page: Page) => panel(page).locator('[aria-busy="true"]');
+const savedStatus = (page: Page) => panel(page).getByRole('status').filter({ hasText: /^Notification preferences saved\.$/ });
+const saves = async (page: Page) => (await calls(page, 'save_notification_preferences')).map(call => (call.args as { preferences: NotificationPreferences }).preferences);
 const calls = (page: Page, command: string) => page.evaluate(command => (window as unknown as FixtureWindow).resetNotificationFixture.calls.filter(call => call.command === command), command);
 
-test('notification preferences save all four alert types atomically and preserve independent account overrides', async ({ page }) => {
+test('each notification choice saves at once with all the others and preserves independent account overrides', async ({ page }) => {
   await open(page);
   expect(await calls(page, 'load_notification_preferences')).toHaveLength(0);
   await page.evaluate(archived => { const value = (window as unknown as FixtureWindow).resetNotificationFixture.value; value.reset.profileOverrides = [{ profileId: archived, enabled: true }]; value.usage.profileOverrides = [{ profileId: archived, enabled: false }]; value.authentication.profileOverrides = [{ profileId: archived, enabled: true }]; value.collectionFailure.profileOverrides = [{ profileId: archived, enabled: false }]; }, archived);
@@ -68,34 +71,50 @@ test('notification preferences save all four alert types atomically and preserve
   await expect(usageEnabled(page)).not.toBeChecked();
   await expect(authenticationEnabled(page)).not.toBeChecked();
   await expect(collectionFailureEnabled(page)).not.toBeChecked();
-  await enabled(page).check(); await usageEnabled(page).check(); await authenticationEnabled(page).check(); await collectionFailureEnabled(page).check();
   expect(await calls(page, 'save_notification_preferences')).toHaveLength(0);
-  await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default · Not saved');
   await expect(page.locator('[data-settings-tile="notifications"]')).toContainText('0 of 4 on');
+  // Every choice is one save of the whole record, so no save can lose an earlier choice.
+  const expected: NotificationPreferences[] = [];
+  let wanted = await page.evaluate(() => structuredClone((window as unknown as FixtureWindow).resetNotificationFixture.value));
+  const saved = async (change: (next: NotificationPreferences) => void) => {
+    wanted = structuredClone(wanted); change(wanted); expected.push(wanted);
+    await expect.poll(() => saves(page)).toEqual(expected);
+    await expect(savedStatus(page)).toBeVisible();
+  };
+  await enabled(page).check(); await saved(next => { next.reset.enabled = true; });
+  await usageEnabled(page).check(); await saved(next => { next.usage.enabled = true; });
+  await authenticationEnabled(page).check(); await saved(next => { next.authentication.enabled = true; });
+  await collectionFailureEnabled(page).check(); await saved(next => { next.collectionFailure.enabled = true; });
+  await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default');
+  await expect(page.locator('[data-settings-tile="notifications"]')).toContainText('4 of 4 on');
+  await expect(panel(page).getByRole('button', { name: /^Sav(e|ing) preferences/ })).toHaveCount(0);
+  await expect(panel(page)).not.toContainText('Not saved');
   const preview = panel(page).getByRole('button', { name: 'Edit quiet hours', exact: true });
   await expect(preview).toHaveAccessibleDescription('22:00–08:00, Asia/Kolkata');
+  const start = panel(page).getByLabel('Start time', { exact: true }), zone = panel(page).getByLabel('Time zone', { exact: true });
+  await expect(start, 'the fields are open').toBeVisible();
   await preview.press('Enter');
-  await expect(panel(page).getByRole('button', { name: 'Quiet hours', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await expect(panel(page).getByLabel('Start time', { exact: true })).toHaveValue('22:00');
+  await expect(preview).not.toBeFocused();
+  await expect(panel(page).locator(':focus'), 'Edit leads to the fields').toBeInViewport();
+  await expect(start).toBeVisible();
+  await expect(start).toHaveValue('22:00');
   await expect(panel(page).getByLabel('End time', { exact: true })).toHaveValue('08:00');
-  await panel(page).getByLabel('Start time', { exact: true }).fill('23:30');
-  await panel(page).getByLabel('Time zone', { exact: true }).fill('Europe/London');
+  await start.fill('23:30'); await start.blur(); await saved(next => { next.reset.quietStart = '23:30'; });
+  await zone.fill('Europe/London'); await zone.blur(); await saved(next => { next.reset.timeZone = 'Europe/London'; });
   await expect(preview).toHaveAccessibleDescription('23:30–08:00, Europe/London');
   await panel(page).getByRole('button', { name: 'Account overrides', exact: true }).click();
   await panel(page).getByRole('combobox', { name: 'Reset alerts for Second account', exact: true }).click();
-  await page.getByRole('option', { name: 'Off', exact: true }).click();
+  await page.getByRole('option', { name: 'Off', exact: true }).click(); await saved(next => { next.reset.profileOverrides.push({ profileId: second, enabled: false }); });
   await panel(page).getByRole('combobox', { name: 'Usage alerts for First account', exact: true }).click();
-  await page.getByRole('option', { name: 'On', exact: true }).click();
+  await page.getByRole('option', { name: 'On', exact: true }).click(); await saved(next => { next.usage.profileOverrides.push({ profileId: first, enabled: true }); });
   await panel(page).getByRole('combobox', { name: 'Sign-in alerts for Second account', exact: true }).click();
-  await page.getByRole('option', { name: 'On', exact: true }).click();
+  await page.getByRole('option', { name: 'On', exact: true }).click(); await saved(next => { next.authentication.profileOverrides.push({ profileId: second, enabled: true }); });
   await panel(page).getByRole('combobox', { name: 'Reading failure alerts for First account', exact: true }).click();
-  await page.getByRole('option', { name: 'Off', exact: true }).click();
-  await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
-  await expect(panel(page).getByRole('status')).toHaveText('Notification preferences saved.');
+  await page.getByRole('option', { name: 'Off', exact: true }).click(); await saved(next => { next.collectionFailure.profileOverrides.push({ profileId: first, enabled: false }); });
   await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default');
   await expect(page.locator('[data-settings-tile="notifications"]')).toContainText('4 of 4 on');
-  const expected = { reset: { ...defaults.reset, enabled: true, quietStart: '23:30', timeZone: 'Europe/London', profileOverrides: [{ profileId: archived, enabled: true }, { profileId: second, enabled: false }] }, usage: { enabled: true, profileOverrides: [{ profileId: archived, enabled: false }, { profileId: first, enabled: true }] }, authentication: { enabled: true, profileOverrides: [{ profileId: archived, enabled: true }, { profileId: second, enabled: true }] }, collectionFailure: { enabled: true, profileOverrides: [{ profileId: archived, enabled: false }, { profileId: first, enabled: false }] } };
-  expect(await calls(page, 'save_notification_preferences')).toEqual([{ command: 'save_notification_preferences', args: { preferences: expected } }]);
+  const last = { reset: { ...defaults.reset, enabled: true, quietStart: '23:30', timeZone: 'Europe/London', profileOverrides: [{ profileId: archived, enabled: true }, { profileId: second, enabled: false }] }, usage: { enabled: true, profileOverrides: [{ profileId: archived, enabled: false }, { profileId: first, enabled: true }] }, authentication: { enabled: true, profileOverrides: [{ profileId: archived, enabled: true }, { profileId: second, enabled: true }] }, collectionFailure: { enabled: true, profileOverrides: [{ profileId: archived, enabled: false }, { profileId: first, enabled: false }] } };
+  expect((await calls(page, 'save_notification_preferences')).at(-1)).toEqual({ command: 'save_notification_preferences', args: { preferences: last } });
   await toggle(page).click(); await toggle(page).click();
   await expect(enabled(page)).toBeChecked();
   await expect(usageEnabled(page)).toBeChecked();
@@ -113,28 +132,34 @@ test('notification preferences save all four alert types atomically and preserve
   expect((await page.evaluate(() => (window as unknown as FixtureWindow).resetNotificationFixture.calls)).some(call => /^(begin_|start_profile|complete_profile|check_profile)/.test(call.command))).toBe(false);
 });
 
-test('notification preference failures retain the draft and give an actionable retry', async ({ page }) => {
+test('a notification choice that cannot be saved goes back, says why and can be made again', async ({ page }) => {
   await open(page, { loadError: true });
   await toggle(page).click();
   await expect(panel(page).getByRole('alert')).toContainText('Notification preferences could not be loaded.');
   await page.evaluate(() => { (window as unknown as FixtureWindow).resetNotificationFixture.loadError = false; });
   await panel(page).getByRole('button', { name: 'Retry notification preferences', exact: true }).click();
-  await enabled(page).check(); await usageEnabled(page).check(); await authenticationEnabled(page).check(); await collectionFailureEnabled(page).check();
+  const rules = [enabled(page), usageEnabled(page), authenticationEnabled(page), collectionFailureEnabled(page)];
   await page.evaluate(() => { (window as unknown as FixtureWindow).resetNotificationFixture.saveError = 'notification_permission_denied'; });
-  await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
-  await expect(panel(page).getByRole('alert')).toHaveText('Allow OpenUsage notifications in your system settings, then try again.');
-  await expect(enabled(page)).toBeChecked();
-  await expect(usageEnabled(page)).toBeChecked();
-  await expect(authenticationEnabled(page)).toBeChecked();
-  await expect(collectionFailureEnabled(page)).toBeChecked();
+  for (const [index, rule] of rules.entries()) {
+    await rule.click();
+    await expect.poll(async () => (await saves(page)).length).toBe(index + 1);
+    await expect(panel(page).getByRole('alert')).toHaveText('Allow OpenUsage notifications in your system settings, then try again.');
+    await expect(rule).not.toBeChecked();
+  }
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).resetNotificationFixture.value)).toEqual(defaults);
-  await expect(panel(page).getByRole('status')).toHaveCount(0);
+  await expect(savedStatus(page)).toHaveCount(0);
   await toggle(page).click(); await toggle(page).click();
-  await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default · Not saved');
-  await expect(usageEnabled(page)).toBeChecked();
+  await expect(toggle(page)).toHaveAccessibleDescription('0 of 4 on by default');
+  for (const rule of rules) await expect(rule).not.toBeChecked();
   await page.evaluate(() => { (window as unknown as FixtureWindow).resetNotificationFixture.saveError = null; });
-  await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
-  await expect(panel(page).getByRole('status')).toHaveText('Notification preferences saved.');
+  for (const [index, rule] of rules.entries()) {
+    await rule.click();
+    await expect.poll(async () => (await saves(page)).length).toBe(rules.length + index + 1);
+    await expect(savedStatus(page)).toBeVisible();
+    await expect(rule).toBeChecked();
+  }
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default');
 });
 
 test('closing notification preferences discards a late load before reopening', async ({ page }) => {
@@ -156,29 +181,35 @@ test('closing notification preferences discards a late load before reopening', a
   expect(await calls(page, 'save_notification_preferences')).toHaveLength(0);
 });
 
-test('a save reply from a previous Settings visit cannot replace a new draft or clear its busy state', async ({ page }) => {
+test('a save reply from a previous Settings visit cannot replace a new choice or clear its busy state', async ({ page }) => {
   await open(page, { deferSave: true });
-  await toggle(page).click(); await enabled(page).check();
-  await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
-  await expect(panel(page).getByRole('button', { name: 'Saving preferences…', exact: true })).toBeDisabled();
+  await toggle(page).click(); await enabled(page).click();
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  await expect(enabled(page), 'the choice shows while its save runs').toBeChecked();
+  await expect(saving(page)).not.toHaveCount(0);
   await navigate(page, 'overview'); await navigate(page, 'settings', 'notifications');
   await expect(enabled(page)).not.toBeChecked();
-  await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
+  await usageEnabled(page).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).resetNotificationFixture.saves.length)).toBe(2);
   await page.evaluate(value => { (window as unknown as FixtureWindow).resetNotificationFixture.saves[0]!.resolve({ ...value, reset: { ...value.reset, enabled: true }, usage: { ...value.usage, enabled: true }, authentication: { ...value.authentication, enabled: true }, collectionFailure: { ...value.collectionFailure, enabled: true } }); }, defaults);
-  await expect(panel(page).getByRole('button', { name: 'Saving preferences…', exact: true })).toBeDisabled();
+  await expect(saving(page)).not.toHaveCount(0);
+  await expect(savedStatus(page)).toHaveCount(0);
   await expect(enabled(page)).not.toBeChecked();
-  await expect(usageEnabled(page)).not.toBeChecked();
+  await expect(usageEnabled(page)).toBeChecked();
   await expect(authenticationEnabled(page)).not.toBeChecked();
   await expect(collectionFailureEnabled(page)).not.toBeChecked();
-  await page.evaluate(value => { (window as unknown as FixtureWindow).resetNotificationFixture.saves[1]!.resolve(value); }, defaults);
-  await expect(panel(page).getByRole('status')).toHaveText('Notification preferences saved.');
-  await expect(panel(page).getByRole('button', { name: 'Save preferences', exact: true })).toBeEnabled();
+  await page.evaluate(value => { (window as unknown as FixtureWindow).resetNotificationFixture.saves[1]!.resolve({ ...value, usage: { ...value.usage, enabled: true } }); }, defaults);
+  await expect(savedStatus(page)).toBeVisible();
+  await expect(saving(page)).toHaveCount(0);
+  await expect(usageEnabled(page)).toBeChecked();
+  await expect(usageEnabled(page)).toBeEnabled();
+  await expect(enabled(page)).not.toBeChecked();
+  expect((await saves(page)).map(value => [value.reset.enabled, value.usage.enabled])).toEqual([[true, false], [false, true]]);
 });
 
 test('notification settings remain readable and keyboard accessible at 360 pixels with enlarged text', async ({ page }) => {
   await open(page); await toggle(page).click();
-  await panel(page).getByRole('button', { name: 'Quiet hours', exact: true }).click();
+  for (const name of ['Start time', 'End time', 'Time zone']) await expect(panel(page).getByLabel(name, { exact: true })).toBeVisible();
   await panel(page).getByRole('button', { name: 'Account overrides', exact: true }).click();
   await page.setViewportSize({ width: 360, height: 800 });
   await page.evaluate(() => { const sizes = [...document.querySelectorAll<HTMLElement>('body *')].map(node => ({ node, size: getComputedStyle(node).fontSize })); for (const { node, size } of sizes) node.style.fontSize = `${parseFloat(size) * 2}px`; });
@@ -187,7 +218,7 @@ test('notification settings remain readable and keyboard accessible at 360 pixel
   await authenticationEnabled(page).focus(); await page.keyboard.press('Space'); await expect(authenticationEnabled(page)).toBeChecked();
   await collectionFailureEnabled(page).focus(); await page.keyboard.press('Space'); await expect(collectionFailureEnabled(page)).toBeChecked();
   await openPane(page, 'general');
-    await openPane(page, 'notifications');
+  await openPane(page, 'notifications');
   await enabled(page).focus(); await expect(enabled(page)).toBeFocused();
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
   const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();

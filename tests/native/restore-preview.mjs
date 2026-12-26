@@ -147,6 +147,7 @@ try {
     await driver.click('#backup-records');
     await driver.click('.backup-form button[type=submit]');
     await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".backup-receipt");')), 'state A archive');
+    await driver.finishBackup();
     const directory = join(fixture.dirs.downloads, 'OpenUsage');
     [fileName] = await readdir(directory);
     archive = join(directory, fileName);
