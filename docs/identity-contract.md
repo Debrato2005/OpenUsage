@@ -170,3 +170,11 @@ and duplicate selection in the dashboard projection. Native journeys cover
 [combined collection](../tests/native/collection.mjs) with private synthetic data.
 This document cites their scope. It does not record a new execution of them or
 qualify real accounts, Windows, macOS, or WSL.
+
+## Account and project breakdowns
+
+SC-071 is a target, not a claim of live support. Keep account quotas, device log counts and provider-wide token reports distinct. Only use counts with the same source, interval and token definition for reconciliation. For each tool and opted-in project, verified allocations plus unattributed tokens must equal the deduplicated total for that scope. Keep unknown project usage outside named projects. Report distinct verified accounts as a lower bound when coverage is partial. Missing counts remain unknown. Never sum quota percentages or turn allowance changes into tokens.
+
+Match records using documented provider, account and workspace scope and a verified binding valid for that usage. A session creator does not prove ownership of subsequent turns after a login change. If a mixed session cannot be partitioned, keep the ambiguous usage unattributed. Never use the active login, email, folder, project, model or elapsed time to infer ownership. Resolve copies and duplicate profiles once, preserve history across reconnect and archive, and test conflicting keys and cross-midnight dates. Do not assume that Gemini CLI and Antigravity share identity or quota scope. Enforce project consent at ingestion, read, cache, export and revocation boundaries.
+
+The current Codex quota parser validates and discards an optional account ID. The collector stores a provisional identity. The local scanner records a creator ID only on its Codex path. The allocation query uses session end for date filtering and matches active profiles. Verify these boundaries before exposing per-account or per-project history. A login authorizes neither collection of credentials nor access to unsupported interfaces.
