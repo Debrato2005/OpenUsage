@@ -967,7 +967,8 @@ impl Workspace {
     ) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
         use provider::adapters::AdapterOutcome as O;
         let record_changes =
-            |storage: &mut Storage, changes: &[provider::adapters::ChangeRecord]| {
+            |storage: &openusage_storage::ReadingTransaction<'_>,
+             changes: &[provider::adapters::ChangeRecord]| {
                 for change in changes {
                     storage
                         .record_adapter_change(id, observed_at_utc, change.kind, &change.fields)
@@ -983,50 +984,59 @@ impl Workspace {
                 changes,
                 account_id,
             } => {
-                if let Some(storage) = self.storage.as_mut() {
-                    record_changes(storage, &changes)?;
-                    if let Some(acct) = account_id {
-                        storage
-                            .set_provider_account_id(id, &acct)
-                            .map_err(|_| CommandError::StorageUnavailable)?;
-                    }
+                let has_quota = quota.is_some();
+                let prepared = quota
+                    .map(|parsed| self.prepare_cli_quota(id, provider, home_ref, parsed, None))
+                    .transpose()?
+                    .flatten();
+                let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+                let run_id =
+                    storage.with_reading_transaction(CommandError::StorageUnavailable, |tx| {
+                        record_changes(tx, &changes)?;
+                        if let Some(acct) = account_id {
+                            tx.set_provider_account_id(id, &acct)
+                                .map_err(|_| CommandError::StorageUnavailable)?;
+                        }
+                        let run_id = prepared.map(|quota| quota.accept(tx)).transpose()?;
+                        if let Some(bal) = &balance {
+                            tx.save_profile_balance(id, observed_at_utc, &bal.entries, bal.replace)
+                                .map_err(|_| CommandError::StorageUnavailable)?;
+                        }
+                        if has_quota || balance.is_some() {
+                            tx.record_profile_connection(
+                                id,
+                                home_ref,
+                                ProfileConnectionState::Connected,
+                            )
+                            .map_err(profile_error)?;
+                            // OU-ID-013: unofficial adapter account IDs never become verified identity keys.
+                            let (provider_group, source_label, source_level) =
+                                super::identity::provider_adapter_identity(provider);
+                            super::identity::record_profile_identity(
+                                tx,
+                                openusage_storage::ProfileIdentityInput {
+                                    profile_id: id.into(),
+                                    provider_group: provider_group.into(),
+                                    source_label: source_label.into(),
+                                    source_level: source_level.into(),
+                                    returned_email: None,
+                                    verified_account_id: None,
+                                    activity_tokens: None,
+                                    updated_at: observed_at_utc.into(),
+                                },
+                                true,
+                            )?;
+                        }
+                        Ok(run_id)
+                    })?;
+                if let Some(run_id) = run_id {
+                    self.note_cli_quota(id, run_id);
                 }
-                let saved_quota = if let Some(parsed) = quota {
-                    self.commit_cli_quota(id, provider, home_ref, parsed, None)?
+                let saved_quota = if has_quota {
+                    self.load_profile_quota(id)?
                 } else {
                     None
                 };
-                let balance_saved = balance.is_some();
-                if let Some(bal) = balance {
-                    self.storage
-                        .as_mut()
-                        .ok_or(CommandError::WorkspaceLocked)?
-                        .save_profile_balance(id, observed_at_utc, &bal.entries, bal.replace)
-                        .map_err(|_| CommandError::StorageUnavailable)?;
-                }
-                if saved_quota.is_some() || balance_saved {
-                    self.commit_cli_connection_state(
-                        id,
-                        home_ref,
-                        ProfileConnectionState::Connected,
-                    )?;
-                    // OU-ID-013: unofficial adapter account IDs never become verified identity keys.
-                    let (provider_group, source_label, source_level) =
-                        super::identity::provider_adapter_identity(provider);
-                    self.record_profile_identity(
-                        openusage_storage::ProfileIdentityInput {
-                            profile_id: id.into(),
-                            provider_group: provider_group.into(),
-                            source_label: source_label.into(),
-                            source_level: source_level.into(),
-                            returned_email: None,
-                            verified_account_id: None,
-                            activity_tokens: None,
-                            updated_at: observed_at_utc.into(),
-                        },
-                        true,
-                    )?;
-                }
                 let entry = self.monitoring.entries.entry(id.into()).or_default();
                 entry.group = provider.as_str().into();
                 entry.issue = None;
@@ -1061,7 +1071,11 @@ impl Workspace {
                 entry.auth_required_confirmed = true;
                 let mut first_error = None;
                 if let Some(storage) = self.storage.as_mut() {
-                    if let Err(err) = record_changes(storage, &changes) {
+                    if let Err(err) = storage
+                        .with_reading_transaction(CommandError::StorageUnavailable, |tx| {
+                            record_changes(tx, &changes)
+                        })
+                    {
                         first_error = Some(err);
                     }
                     if let (Ok(request_id), Some(now_utc)) =

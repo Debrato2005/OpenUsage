@@ -221,7 +221,6 @@ impl Storage {
         association: Option<ProfileBindingInput>,
         now_utc: &str,
     ) -> Result<ActivityCommit> {
-        crate::threshold_alerts::validate_now(now_utc)?;
         self.accept_activity_at(reading, association, Some(now_utc))
     }
     fn accept_activity_at(
@@ -230,6 +229,22 @@ impl Storage {
         association: Option<ProfileBindingInput>,
         now_utc: Option<&str>,
     ) -> Result<ActivityCommit> {
+        self.with_reading_transaction(ActivityError::WriteFailed, |tx| {
+            tx.accept_activity_at(reading, association, now_utc)
+        })
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn accept_activity_at(
+        &self,
+        reading: ActivityReading,
+        association: Option<ProfileBindingInput>,
+        now_utc: Option<&str>,
+    ) -> Result<ActivityCommit> {
+        if let Some(now) = now_utc {
+            crate::threshold_alerts::validate_now(now)?;
+        }
         validate_reading(&reading)?;
         if let Some(input) = &association {
             validate_association(input)?;
@@ -241,25 +256,23 @@ impl Storage {
                     && input.observed_at_utc == reading.observed_at_utc,
             )?;
         }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(write_error)?;
+        let tx = self.connection;
         if let Some(input) = &association {
-            require_profile(&tx, &input.profile_id, &input.expected_home_reference)?;
+            require_profile(tx, &input.profile_id, &input.expected_home_reference)?;
             // Check before association clears the current pointer; a new binding cannot bypass freshness.
-            require_new_reading(&tx, &reading)?;
-            associate_in_transaction(&tx, input)?;
+            require_new_reading(tx, &reading)?;
+            associate_in_transaction(tx, input)?;
         }
-        let commit = accept_in_transaction(&tx, reading)?;
+        let commit = accept_in_transaction(tx, reading)?;
         if let Some(now) = now_utc {
-            crate::operational_alerts::accepted_success(&tx, &commit.collection_run_id, now)
+            crate::operational_alerts::accepted_success(tx, &commit.collection_run_id, now)
                 .map_err(|_| ActivityError::WriteFailed)?;
         }
-        tx.commit().map_err(write_error)?;
         Ok(commit)
     }
+}
 
+impl Storage {
     pub fn current_activity(&self, profile_id: &str) -> Result<Option<StoredActivity>> {
         require_uuid(profile_id)?;
         self.connection.query_row("SELECT e.home_reference,c.binding_id,r.id,r.observed_at_utc,r.source_kind,r.provider_version,s.lifetime_tokens,s.peak_daily_tokens,s.longest_running_turn_sec,s.current_streak_days,s.longest_streak_days,s.daily_state FROM current_activity c JOIN profile_identity_events e ON e.id=c.binding_id JOIN collection_runs r ON r.id=c.collection_run_id JOIN activity_summaries s ON s.id=c.summary_id WHERE c.profile_id=?1",[profile_id],|r| {

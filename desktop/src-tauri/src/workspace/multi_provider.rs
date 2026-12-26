@@ -226,6 +226,34 @@ impl Workspace {
         parsed: ParsedQuota,
         plan: Option<String>,
     ) -> Result<Option<SavedProfileQuota>, CommandError> {
+        if let Some(prepared) =
+            self.prepare_cli_quota(profile_id, provider, home_ref, parsed, plan)?
+        {
+            let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+            let run_id =
+                storage.with_reading_transaction(CommandError::StorageUnavailable, |tx| {
+                    let run_id = prepared.accept(tx)?;
+                    tx.record_profile_connection(
+                        profile_id,
+                        home_ref,
+                        ProfileConnectionState::Connected,
+                    )
+                    .map_err(profile_error)?;
+                    Ok(run_id)
+                })?;
+            self.note_cli_quota(profile_id, run_id);
+        }
+        self.load_profile_quota(profile_id)
+    }
+
+    pub(super) fn prepare_cli_quota(
+        &self,
+        profile_id: &str,
+        provider: ProfileProvider,
+        home_ref: &str,
+        parsed: ParsedQuota,
+        plan: Option<String>,
+    ) -> Result<Option<PreparedCliQuota>, CommandError> {
         let now =
             restore::timestamp(self.wall_time()).ok_or(CommandError::ProviderQuotaSaveFailed)?;
         let source = if self.driven_by_clock()
@@ -235,7 +263,7 @@ impl Workspace {
         } else {
             ActivitySourceKind::OfficialArtifact
         };
-        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         // Storage requires a non-empty descriptive field, so retain the existing sentinel
         // format for provisional CLI bindings without promoting identity.
         let sentinel_email = format!("{}-{profile_id}@local.invalid", provider.as_str());
@@ -272,7 +300,7 @@ impl Workspace {
                 &format_fingerprint,
             )? && !create_binding
             {
-                return self.load_profile_quota(profile_id);
+                return Ok(None);
             }
         }
         let (binding, association) = match existing_binding {
@@ -315,7 +343,7 @@ impl Workspace {
             },
         };
         let reading = QuotaReading {
-            run_id: run_id.clone(),
+            run_id,
             binding,
             identity_evidence,
             provider_version: parsed.provider_version,
@@ -328,12 +356,14 @@ impl Workspace {
             reset_credit_details: None,
             evidence: Some(evidence),
         };
-        storage
-            .accept_live_quota(reading, association, &now)
-            .map_err(quota_storage::save_error)?;
-        storage
-            .record_profile_connection(profile_id, home_ref, ProfileConnectionState::Connected)
-            .map_err(profile_error)?;
+        Ok(Some(PreparedCliQuota {
+            reading,
+            association,
+            now,
+        }))
+    }
+
+    pub(super) fn note_cli_quota(&mut self, profile_id: &str, run_id: String) {
         let state = self.profile_monitoring_state(profile_id);
         self.monitoring
             .observations
@@ -341,7 +371,6 @@ impl Workspace {
         self.quota_sessions
             .insert(profile_id.into(), (run_id, Some(std::time::Instant::now())));
         self.monitoring.note_accepted_quota();
-        self.load_profile_quota(profile_id)
     }
 
     pub fn load_cli_provider_status(
@@ -350,5 +379,22 @@ impl Workspace {
     ) -> Result<multi::ProviderCliStatus, CommandError> {
         let (provider, home, ws_dir, _) = self.cli_profile_context(profile_id)?;
         Ok(multi::load_status(profile_id, provider, &home, &ws_dir))
+    }
+}
+
+pub(super) struct PreparedCliQuota {
+    reading: QuotaReading,
+    association: Option<ProfileBindingInput>,
+    now: String,
+}
+
+impl PreparedCliQuota {
+    pub(super) fn accept(
+        self,
+        tx: &openusage_storage::ReadingTransaction<'_>,
+    ) -> Result<String, CommandError> {
+        tx.accept_quota_at(self.reading, self.association, Some(&self.now))
+            .map(|commit| commit.collection_run_id)
+            .map_err(quota_storage::save_error)
     }
 }

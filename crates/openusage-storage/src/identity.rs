@@ -318,6 +318,18 @@ impl Storage {
         &self,
         profile_id: &str,
     ) -> Result<Option<u128>, StorageError> {
+        crate::ReadingTransaction {
+            connection: &self.connection,
+        }
+        .load_profile_activity_tokens(profile_id)
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn load_profile_activity_tokens(
+        &self,
+        profile_id: &str,
+    ) -> Result<Option<u128>, StorageError> {
         let text: Option<String> = self
             .connection
             .query_row(
@@ -335,11 +347,22 @@ impl Storage {
             None => Ok(None),
         }
     }
+}
 
+impl Storage {
     pub fn save_profile_identity(
         &mut self,
         input: &ProfileIdentityInput,
     ) -> Result<(), StorageError> {
+        crate::ReadingTransaction {
+            connection: &self.connection,
+        }
+        .save_profile_identity(input)
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn save_profile_identity(&self, input: &ProfileIdentityInput) -> Result<(), StorageError> {
         if !canonical_uuid(&input.profile_id)
             || !valid_text(&input.provider_group, 64)
             || !valid_text(&input.source_label, 128)
@@ -380,7 +403,9 @@ impl Storage {
             .map_err(|_| StorageError::WriteFailed)?;
         Ok(())
     }
+}
 
+impl Storage {
     /// The email that the provider returned for each account, archived ones included. It never
     /// proves which account it is (OU-UI-005).
     pub fn returned_emails(&self) -> Result<BTreeMap<String, String>, StorageError> {

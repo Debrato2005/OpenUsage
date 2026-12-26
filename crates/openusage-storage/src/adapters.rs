@@ -2,7 +2,7 @@
 //! non-email provider account IDs (OU-FLEET-006, OU-SRC-004, AT-13, AT-46, AT-57–59, AT-141).
 
 use crate::{Storage, StorageError};
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -173,6 +173,20 @@ impl Storage {
         entries: &[BalanceEntryInput],
         replace: bool,
     ) -> Result<(), StorageError> {
+        self.with_reading_transaction(StorageError::WriteFailed, |tx| {
+            tx.save_profile_balance(profile_id, observed_at_utc, entries, replace)
+        })
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn save_profile_balance(
+        &self,
+        profile_id: &str,
+        observed_at_utc: &str,
+        entries: &[BalanceEntryInput],
+        replace: bool,
+    ) -> Result<(), StorageError> {
         if !replace {
             return Ok(());
         }
@@ -188,10 +202,7 @@ impl Storage {
                 return Err(StorageError::WriteFailed);
             }
         }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|_| StorageError::WriteFailed)?;
+        let tx = self.connection;
         tx.execute(
             "INSERT INTO profile_balances(profile_id, observed_at_utc) VALUES(?1, ?2) \
              ON CONFLICT(profile_id) DO UPDATE SET observed_at_utc=excluded.observed_at_utc",
@@ -218,10 +229,12 @@ impl Storage {
             )
             .map_err(|_| StorageError::WriteFailed)?;
         }
-        tx.commit().map_err(|_| StorageError::WriteFailed)?;
+
         Ok(())
     }
+}
 
+impl Storage {
     pub fn load_profile_balance(
         &self,
         profile_id: &str,
@@ -272,6 +285,21 @@ impl Storage {
         kind: &str,
         fields: &[String],
     ) -> Result<(), StorageError> {
+        crate::ReadingTransaction {
+            connection: &self.connection,
+        }
+        .record_adapter_change(profile_id, observed_at_utc, kind, fields)
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn record_adapter_change(
+        &self,
+        profile_id: &str,
+        observed_at_utc: &str,
+        kind: &str,
+        fields: &[String],
+    ) -> Result<(), StorageError> {
         if !matches!(kind, "added_field" | "changed_field" | "missing_method") {
             return Err(StorageError::WriteFailed);
         }
@@ -288,7 +316,9 @@ impl Storage {
             .map_err(|_| StorageError::WriteFailed)?;
         Ok(())
     }
+}
 
+impl Storage {
     pub fn load_adapter_changes(
         &self,
         profile_id: &str,
@@ -335,6 +365,19 @@ impl Storage {
 
     pub fn set_provider_account_id(
         &mut self,
+        profile_id: &str,
+        account_id: &str,
+    ) -> Result<(), StorageError> {
+        crate::ReadingTransaction {
+            connection: &self.connection,
+        }
+        .set_provider_account_id(profile_id, account_id)
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn set_provider_account_id(
+        &self,
         profile_id: &str,
         account_id: &str,
     ) -> Result<(), StorageError> {

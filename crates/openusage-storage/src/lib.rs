@@ -101,7 +101,7 @@ pub use alerts::{AlertDeliveryState, AlertEvent, AlertHistory};
 pub use quota::*;
 pub use quota_resets::{QuotaResetAssessment, QuotaResetState, QuotaWindowRole};
 mod collection;
-pub use collection::CollectionCommit;
+pub use collection::{CollectionCommit, ReadingTransaction};
 mod activity;
 pub use activity::*;
 mod activity_history;
