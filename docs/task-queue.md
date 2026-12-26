@@ -6,6 +6,8 @@ Take the highest-priority unblocked work first. Independent Astra tasks may proc
 
 ## Priority order
 
+**27 Dec, 03:01 IST, owner order.** [Live assignments](session-handoff.md#next-step) take precedence over older dispatch notes. Prioritize account cancellation, expiry and recovery, consent withdrawal in Combined, and exact cost conversion. Next check pending upload retry after withdrawal, stale scanner cache after restore, schema compatibility and export oracles, and missing provider and scope coverage. Keep the SC-071 failed repair paused. Opus 5.6 handles design and functionality on return. Preserve pending performance work and defer optimization until backend correctness and design/functionality are complete. Resolve migration numbering before combining any schema branches. Full release verification follows the integrated work.
+
 **27 Dec, 00:28 IST · UI interaction bug hunt on `design-p4-parity` `915ea923` (Rule 17, `mcp:286b8936`; 12 confirmed defects, SP-43 excluded).** Private evidence: `/tmp/ou-interaction-audit-high-6d6RhC/` (`build-web.log`, `typecheck.log`, `vite-web.log`, `pw-existing.log`, `repro-audit.log`, `repro-round{2,3,4}.log`, `repro-round5.mjs`, `repro-evidence/*.png`, `results-round{2,3}.json`). Read-only snapshot `915ea923e242420bdfa857388cd246ae6193e8a4` (`design-p4-parity` has since moved to `7610900c` — recheck against current head before repair). Zero tracked edits, zero Cargo, zero Neon, no automatic repairs. **Routing:** Opus 5.6 UI owner (tests + build) with independent Astra 6.3 medium review; keep SP-43 separate.
 
 | ID | Severity | Area (`file:line`) | Reproduced defect & evidence |

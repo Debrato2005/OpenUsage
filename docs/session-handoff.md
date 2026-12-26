@@ -4,6 +4,14 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 03:01 IST · Backend correctness first.** This order supersedes earlier queue priorities. Three independent Astra Medium Step 1 test owners launched in clean worktrees. Check live outcomes before dispatch. Queue Opus 5.6 high independent review before freeze and separate Astra Medium product work. Preserve serialized Cargo, per-step checks and independent acceptance.
+
+- Account cancellation, expiry and rollback, `mcp:14996cb9-796d-4f94-bc92-dd69d2597ed2`, `correct-connect-27`, starting head `1d3e9151d24ef743b3224bc921150ec1b82d2cc7`. Isolate from unrelated design changes. No direct merge of design ancestry.
+- Consent withdrawal and Combined history, `mcp:1dbbb78f-04c6-44d1-9d04-7b050af0d230`, `correct-withdraw-27`, starting head `35ee81b8f0888d70ea7d6994a0dd42d57b9334cb`.
+- Exact cost conversion V6, `mcp:1cd0f8a3-dd61-4729-a413-8e4148c4f159`, `correct-cost-27`, same starting head. Separate from the paused SC-071 fast-mode tie-break defect.
+
+At handoff advance the next independent [correctness item](task-queue.md#priority-order) even if Opus is limited. No Neon. Respect the two-Opus cap and owner-led Design. Keep the existing index branch and evidence intact. Resolve schema dependencies for correctness without making unrelated optimization a prerequisite. Defer dedicated optimization until both tracks are done, then run full release qualification.
+
 **27 Dec, 02:23 IST · Astra Medium only.** The three queued independent read-only reviews have started in isolated checkouts. Check their live outcomes before dispatch. The Claude limit applies to Opus. Both design and Settings backend stopped on quota after the 02:12 snapshot. Preserve their work. Recheck the gate before resuming eligible steps. Keep Neon off and integration holds in place.
 
 - SP-43 Opus repair `09330d58..9041ddfd7f9b856c5c1d2a1184a2c98ef7357080` · `mcp:8ce75ae0-5633-4747-bb75-05e6beff1567` -> **`APPROVE` (delta only; Settings HOLD merge/push, no repair retry).** Integration + owner visual approval + separate `SC-048` test-owner coverage remain; residual pre-existing misleading refusal until next edit after stored lost reply (`reset-notifications.tsx:108,119,159`); native/OS notifications unverified.
