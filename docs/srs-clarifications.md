@@ -146,6 +146,22 @@ December 25, 2026. Reversible test-owner readings for [the web paths](acceptance
 
 ## SC-061. Machine prototype three is the target design
 
+### Prototype 4 screen acceptance
+
+**Owner decision, 26 December 2026.** Port the implementation from private `.tools/machine-prototypes/source-4` using `machine-prototype-4.html` as the rendered reference. Reuse the CSS, board drawing, key scales, colours, labels, spacing and motion with real app integrations. Keep all original files, personal totals and captures out of Git and uploads. Never redraw from screenshots. This order supersedes earlier builder choices and the audit numbering.
+
+1. Settings opens on General. Switches apply immediately without Save buttons. Include low and very-low alert sliders and live tray, panel and widget previews.
+2. Share Story includes all 24 designs, Customize, themes, colours and Shuffle.
+3. Days uses the reference 10M key scale and colours. A day opens its 24 hours.
+4. Left uses full-size boards without the extra strip.
+5. Accounts uses thick limit bars with pace marks and switches in place of links and folds.
+6. Rank and leagues show the user's row in tool colours, Everyone and Week so far charts.
+7. Clock, Week and Year include Models alongside tools and tokens.
+8. Cover every dialog and state behind New screens through its real entry point.
+9. Website home opens with the reference headline, large board and leaderboard.
+
+Work on one screen at a time. At 1440×900, 1280×800 and 390×844, capture both versions side by side locally with identical synthetic data and state. Check presses, transitions and arrow keys. Record every visual difference and fix it unless a named SRS requirement mandates it. No extra badges, tabs, buttons or text. Preserve sharpness, keys and charts. Show the owner the pairs and wait for explicit approval before completion or advancing. On any frozen conflict, report the SRS ID and reproducer to the test owner under SC-048. Leave frozen tests untouched.
+
 **Owner performance target, 26 December 2026.** Design for 4 GB of total system RAM, an older low-end laptop CPU (roughly seventh-generation Intel class as an example), and no dedicated GPU. Exercise integrated graphics and a separate software-rendered path with hardware acceleration unavailable. Preserve Prototype 4 motion, fidelity and functionality. Keep the existing SRS performance and resource budgets. Compare like workloads on the release desktop and laptop web, and independently check mobile web on slower Android and iPhone devices. Record hardware, rendering backend, memory pressure, input latency, frame stalls and time to usable content. Label simulated results. An app-only memory cap cannot certify a 4 GB system. This is a design target pending real-device evidence. Prioritize up to 10 accounts on that laptop. Target smooth 60 FPS with full Prototype 4 motion on a 60 Hz display. Record frame-time percentiles, missed frames and worst stalls during startup, navigation and refresh. Minimize open-idle memory toward 100 MB across the whole process tree, including web views, as a stretch goal. Keep the 200 MiB peak PSS ceiling, 30 MiB tray ceiling and separate 14/50/100-account scale checks. Measure active peaks separately.
 
 **Owner correction, 26 December 2026.** Prototype 4 HTML is the baseline for every screen, interaction, animation and response time. The owner rejected the delivered Settings experience and reported wider mismatches. The reversible Slice 10a builder choices below do not establish acceptance. Settings opens to General with section navigation as in Prototype 4 (`source-4/pages.js`, `set2.js`). Preserve useful search and required actions without substituting a tile landing page. Check the full screen inventory including additional screens, Days and exported share cards against the rendered reference. Record any concrete conflict with an SRS requirement or frozen test for the test owner and independent reviewer. Only the owner approves visual parity.
