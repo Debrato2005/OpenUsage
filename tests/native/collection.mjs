@@ -174,10 +174,17 @@ async function begin(profile) { const receipt = await call('begin_profile_collec
 async function readIpc(profile, selectedMode, error) { await mode(profile, selectedMode); const receipt = await begin(profile); const response = await driver.invoke('complete_profile_collection_read', args(receipt)); active.delete(receipt.requestId); if (error) { assert.deepEqual(response, { ok: false, error }); return; } assert.equal(response.ok, true, JSON.stringify(response)); const value = response.value; assert.equal(value.profileId, profile.id); assert.equal(value.requestId, receipt.requestId); assert.equal(value.approvalId, approvalId); assert.equal(value.identityConfidence, 'provisional'); assert.equal(value.verifiedIdentityKey, null); assert.equal(value.accepted, Boolean(value.quota || value.activity)); if (value.quota && value.activity) { assert.equal(value.quota.bindingId, value.activity.bindingId); assert.notEqual(value.quota.collectionRunId, value.activity.collectionRunId); } return value; }
 // Only a completed sign-in connects an account, and the GUI offers Refresh readings only to connected accounts.
 async function signIn(profile) {
+  const previous = await cached(profile);
   await writeFile(join(home(profile), 'synthetic-collection-config.json'), JSON.stringify({ mode: 'success', requireLogin: true }) + '\n', { mode: 0o600 });
   await driver.openProfileReadings(profile.id); await driver.click(`[data-login-start="${profile.id}"]`);
   await waitFor(async () => (await call('list_profiles')).profiles.find(row => row.id === profile.id)?.connectionState === 'connected', 'synthetic sign-in connects the account', 45000);
-  await waitFor(async () => { const value = await cached(profile); return Boolean(value.quota && value.activity); }, 'automatic readings after sign-in', 45000);
+  await waitFor(async () => {
+    const { quota, activity } = await cached(profile);
+    if (!quota?.collectionRunId || quota.collectionRunId === previous.quota?.collectionRunId) return false;
+    if (!activity?.collectionRunId || activity.collectionRunId === previous.activity?.collectionRunId) return false;
+    const status = (await call('load_monitoring')).profiles.find(row => row.profileId === profile.id);
+    return status?.readingActive === false;
+  }, 'automatic readings after sign-in', 45000);
   await driver.waitForProfileRefresh(profile.id);
 }
 async function guiStart(profile, selectedMode) { await mode(profile, selectedMode); await driver.openProfileReadings(profile.id); await waitFor(async () => driver.execute('const node=document.querySelector(arguments[0]);return Boolean(node&&!node.disabled);', [readSelector(profile)]), 'enabled real Refresh readings button'); const offset = (await rows(profile)).length; await driver.click(readSelector(profile)); return offset; }
