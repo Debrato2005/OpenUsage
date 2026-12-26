@@ -6,6 +6,10 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 ## Priority order
 
+**Saturday 26 December afternoon IST is the working target for automated readiness.** Start qualification and the independent CodexBar review as soon as the integrated build passes. Keep the device checks, one-hour seven-account trial and explicit publication approval as launch gates.
+
+Wave 2 UI review of `fc7a3898` flagged two potential blockers at 06:00 IST. Verify that private data stays hidden while settings load and that a delayed invitation preview cannot submit a different league code. Track both through Opus fixes and Astra Medium recheck before merge.
+
 **Launch target: Sunday 27 December, 22:00 IST** (owner, 24 December: launch by the weekend). "Due" is when a part is accepted and merged. The times allow about 7 hours for a normal part, as Slice 5c took, 12 for Slice 8 and 11 for Slice 9. They run day and night and hold no reserve.
 
 **The owner is the first user, and nothing is published before their yes** (owner, 24 December). The finished app is ready on Sunday 27 December at 19:00. The owner then uses it for an hour on their own computer and connects three Codex, two Claude Code and two Antigravity accounts. Each account shows its own limits. A failure blocks the launch. An earlier try with the same seven accounts follows Slice 5d, because sign-in is already built and one evening is too short to repair it.

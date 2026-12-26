@@ -4,6 +4,10 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**Saturday 26 December afternoon IST is the working target for automated readiness.** Start qualification and the independent CodexBar review as soon as the integrated build passes. Keep the device checks, one-hour seven-account trial and explicit publication approval as launch gates.
+
+Wave 2 UI review of `fc7a3898` flagged two potential blockers at 06:00 IST. Verify that private data stays hidden while settings load and that a delayed invitation preview cannot submit a different league code. Track both through Opus fixes and Astra Medium recheck before merge.
+
 **Hybrid self-propelled chain (Rules 12–14; Prototype 4 target; nothing postponed).** Up to two independent Astra worker steps under [Rule 12](engineering-practices.md#cost-and-size), one per other pool. Workers hand off **immediately** (`notifyOnCompletion: false`, NEVER waking Planning). **`Chain check` (Helium) is the single serialized writer to `main`** via `.tools/chain-step.py` (`.tools/main-merge.lock`): it merges approved branches, runs post-merge verification, updates this table, checks `chain-step.py gate` (`five_hour < 90%`) before Claude launches, pushes `main` via `chain-step.py push-check` when complete and green, and launches the next ready row.
 - **Implementers** commit product files only; **All reviewers** stay strictly read-only. Neither role edits `main` or this file.
 - **Two-prerequisite steps** (e.g. `6b · build`, `8 web · build`): **ONLY `Chain check` launches them**, after both prerequisites are `DONE` on `main`.
