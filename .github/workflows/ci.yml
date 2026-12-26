@@ -335,6 +335,8 @@ jobs:
           set -euo pipefail
           bun run build
           cargo build --locked -p openusage-desktop --features native-test
+          OPENUSAGE_NATIVE_CCUSAGE="$GITHUB_WORKSPACE/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu" \
+            timeout 600 cargo test --locked -p openusage-desktop --features native-test --test session_estimates
           cargo build --locked -p openusage-cli
           cargo build --locked --manifest-path tests/native/backup-verifier/Cargo.toml
           mkdir -p "$RUNNER_TEMP/native-stage/common" "$RUNNER_TEMP/native-stage/prod" "$RUNNER_TEMP/native-stage/slices"

@@ -289,6 +289,9 @@ if [[ -n $journeys ]]; then
   # The pinned scanner is an untracked build output. Journeys check its digest against packaging/ccusage-build.json.
   scanner=$trusted/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
   if [[ -x $scanner ]]; then export OPENUSAGE_NATIVE_CCUSAGE=$scanner; fi
+  if [[ ,$journeys, == *,log-parity,* ]]; then
+    check session-estimates cargo test --offline --locked -p openusage-desktop --features native-test --test session_estimates
+  fi
   if [[ ,$journeys, == *,connections,* || ,$journeys, == *,capabilities,* || ,$journeys, == *,adapters,* || ,$journeys, == *,agent-activity,* || ,$journeys, == *,projects,* || ,$journeys, == *,background,* || ,$journeys, == *,single-instance,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
   if [[ ,$journeys, == *,bars,* || ,$journeys, == *,export-mcp,* || ,$journeys, == *,reliability,* || ,$journeys, == *,linux-env,* || ,$journeys, == *,slice6b-surfaces,* || ,$journeys, == *,tray-journey,* || ,$journeys, == *,codexbar-repairs,* ]]; then check cli-native-build cargo build --offline --locked -p openusage-cli --features native-test --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
