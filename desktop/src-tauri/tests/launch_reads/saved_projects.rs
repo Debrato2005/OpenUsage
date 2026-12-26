@@ -41,7 +41,7 @@ fn one_grant_snapshot(queries: &[sql::Query]) {
     let mut snapshots = 0;
     let mut checked = false;
     for q in queries {
-        match q.sql.split_whitespace().next() {
+        match sql_tokens(&q.sql).first().copied() {
             Some("begin") => {
                 snapshots += 1;
                 active = true;
@@ -67,27 +67,12 @@ fn one_grant_snapshot(queries: &[sql::Query]) {
 
 fn work(root: &Path, retained: bool) {
     let mut db = create(root);
-    if retained {
-        let id = source(&mut db, root, "pi");
-        grouped(
-            &mut db,
-            &id,
-            "UTC",
-            &[period(Some(DAY), 1)],
-            &[AgentSession {
-                first_activity_utc: Some(FIRST.into()),
-                ..session(0, Some("2025-01-31T12:00:00.000Z"))
-            }],
-        );
-        assert_eq!(lookup(&db).sessions.len(), 1);
-        db.revoke_projects("pi").unwrap();
-        assert!(db.saved_project_tools().unwrap().contains("pi"));
-    }
+    let pi = retained.then(|| source(&mut db, root, "pi"));
     let id = source(&mut db, root, "claude");
     let check = connection(root);
     let mut baseline = None;
     let costs = [0, 500, 5000].map(|n| {
-        let sessions: Vec<_> = (0..n)
+        let mut sessions: Vec<_> = (1..=n)
             .map(|i| AgentSession {
                 first_activity_utc: Some(END.into()),
                 ..session(i, Some(END))
@@ -106,6 +91,19 @@ fn work(root: &Path, retained: bool) {
                        WHERE kind='session' AND tool='claude'";
         let count: i64 = check.query_row(sql, [], |r| r.get(0)).unwrap();
         assert_eq!(count, i64::try_from(n).unwrap());
+        if let Some(pi) = &pi {
+            sessions.push(AgentSession {
+                first_activity_utc: Some(FIRST.into()),
+                ..session(0, Some("2025-01-31T12:00:00.000Z"))
+            });
+            grouped(&mut db, pi, "UTC", &[period(Some(DAY), 1)], &sessions);
+            assert_eq!(lookup(&db).sessions.len(), 1);
+            db.revoke_projects("pi").unwrap();
+            assert!(db.saved_project_tools().unwrap().contains("pi"));
+            let sql = "SELECT count(*) FROM project_sessions WHERE tool='pi'";
+            let mappings: i64 = check.query_row(sql, [], |r| r.get(0)).unwrap();
+            assert_eq!(mappings, count + 1);
+        }
         assert!(db.project_consents().unwrap().is_empty());
         let (saved, queries) = sql::measure(|| lookup(&db));
         assert_eq!(saved, SavedProjects::default());
