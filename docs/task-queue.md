@@ -8,7 +8,7 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 **Saturday 26 December afternoon IST is the working target for automated readiness.** Start qualification and the independent CodexBar review as soon as the integrated build passes. Keep the device checks, one-hour seven-account trial and explicit publication approval as launch gates.
 
-Wave 2 UI review of `fc7a3898` flagged two potential blockers at 06:00 IST. Verify that private data stays hidden while settings load and that a delayed invitation preview cannot submit a different league code. Track both through Opus fixes and Astra Medium recheck before merge.
+Audit Wave 2 (Non-UI `80e8c6d0` and UI `ed049476`) are both merged, verified on combined `main`, and pushed. Next automated gate is Slice 9 release qualification and the fresh independent CodexBar review (`Astra 6.3 medium`, read-only).
 
 **Launch target: Sunday 27 December, 22:00 IST** (owner, 24 December: launch by the weekend). "Due" is when a part is accepted and merged. The times allow about 7 hours for a normal part, as Slice 5c took, 12 for Slice 8 and 11 for Slice 9. They run day and night and hold no reserve.
 
@@ -178,7 +178,7 @@ Deduplicated, live-verified triage of `codex-defect-repros-20261225.md` (`626a27
 - **Bucket 1 — Already fixed or covered (12 full + 3 partial):** Fixed by `56b273ce` (`SEC-01`/`INV-13` overflow, `SEC-05` ext/`INV-18`, `INV-17`, `INV-19`, `INV-20`, `INV-23`); covered by frozen `d1f1bb57` (`B3`/`INV-01`/`CDR-09b` + `CDR-09a` path [verify mixed-`Other` in Post-10b Step 5], `INV-16`, `INV-22` TS half); fixed by `a483c7a7` (`INV-26`, `INV-27`); queued in Slice 9 (`INV-28` 18-tool lists / `V4`). Partials: `RT2-04`, `perf #2/#13`, `fuzz` WS3 `AT-149/150`.
 - **Bucket 2 — False positives (0 net-new P0/P1):** Prior Codex discards re-confirmed; `F-11n` `EDGES` `1e16` unreachable post-`56b273ce`. **Warning:** **`RS-01` is NOT a false positive** despite the prior `B1` label (`surface_commands.rs:28-104` uses `#[tauri::command(async)]` without `run_on_main_thread`).
 - **Bucket 3 — Launch-blocking P0/P1 (23 total: 11 Non-UI + 12 UI):**
-  - **Repair · Audit Wave 2 (Non-UI P1s — 11 items; Step 1 tests queued on `Astra 6.3 medium`):**
+  - **Repair · Audit Wave 2 (Non-UI P1s — 11 items; DONE, pushed `80e8c6d0`):**
     1. `RT2-01` (`private_sync.rs:668-674,762-766,1148-1159`, `sharing.rs:125-136`, `OU-SEC-023`, `OU-SYNC-001/004/014`): `stop_all_sharing` returns `stopped: true` without cancelling in-flight `run_link()`.
     2. `RS-01` (`surface_commands.rs:28-44,52-62,64-74,94-104`, `widgets.rs:23-29,226-243`, `OU-REL-*`): 4 `#[tauri::command(async)]` handlers call GTK window ops off the main thread.
     3. `CDR-01` (`website/leaderboard/src/worker.mjs:720-738`, `OU-BOARD-014`, `OU-STATE-002/003`, **repro `626a27fd`**): `foldMonthlyDays` overwrites instead of accumulating already-folded months.
@@ -190,7 +190,7 @@ Deduplicated, live-verified triage of `codex-defect-repros-20261225.md` (`626a27
     9. `RS-05` (`crates/openusage-storage/src/private_sync/projection.rs:295+`, `SC-049`, `OU-SYNC-010`, `OU-WEB-004`): never emits `pace`, leaving web `/accounts` Pace controls dead.
     10. `F-03` (`website/leaderboard/src/leagues.mjs:24`, `worker.mjs:278`, `OU-LEAGUE-*`): `isoDay()` lacks `Number.isNaN` check (500 instead of 400 on `?week=2026-99-99`).
     11. `F-05` (`website/leaderboard/src/profile.mjs:21-26`, `OU-BOARD-016`, `SC-069`): SVG stacked board overflows 28 slots via `Math.max(1, ...)` and silently clips trailing tools.
-  - **Repair · Audit Wave 2 (UI P0/P1s — 12 items; sequence after `Post-10b` merges to avoid `presentation.ts` conflict):**
+  - **Repair · Audit Wave 2 (UI P0/P1s — 12 items; DONE, pushed `ed049476`):**
     1. `F-01` (P0, `apps/web/src/boards.ts:54-58`, `OU-WEB-005`): `linkBoard(w, h)` floors `pitch` to `0` at small sizes → infinite loop/OOM (`NaN` at `16x16`).
     2. `F-02` (P0, `desktop/src/stage/calendar.ts:7-12`, `OU-REL-*`): `shiftDay('9999-12-31', 1)` loops forever (`'+010000-01' <= '9999-12-31'`).
     3. `CDR-02` (`desktop/src/stage/facts.ts:121,128,135`, `OU-STATE-002/003`, `OU-LOG-013`, **repro `626a27fd`**): `until()` coerces `null` → `0n` for tool/model `estimatedValueUsdMicros`.
