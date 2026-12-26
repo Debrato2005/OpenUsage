@@ -4,6 +4,110 @@ Updated December 26, 2026. Native startup, encrypted persistence, backups, resto
 
 > **Settled archive:** Older settled slices (`0–5`, `6a`, `7a`, CI/refresh/baseline repairs, `SRS 3.5 case map`, `Coordinated build matrix`, settled `Evidence log` rows, and `Workbench acceptance proposal`) live verbatim in [archive/acceptance-traceability-settled.md](archive/acceptance-traceability-settled.md). Append new slice entries at the top below. Search any ID across active + archive with `python3 scripts/srs-lookup.py <ID>`.
 
+## December 26 · Settings, Prototype 4 parity path table
+
+Step 1 on `84fa990d`, for Settings only. Synthetic data and a fixed clock. "Parity" is [settings-p4-parity.spec.ts](../tests/renderer/settings-p4-parity.spec.ts) with its replies in [settings-p4-fixture.ts](../tests/renderer/settings-p4-fixture.ts), in Chromium and WebKit:
+
+`bun run test:renderer tests/renderer/settings-p4-parity.spec.ts`
+
+It follows the [Prototype 4 screen acceptance](srs-clarifications.md#prototype-4-screen-acceptance) that the owner decided on 26 December. That text is on `main` (`1a1ea9a3`) and newer than this base. Wide is 1360 px, tablet is 768 px and phone is 390 px. Every row is **red** on the baseline unless it says guard.
+
+| ID · requirement | Route or entry point | Covering test | Baseline result |
+|---|---|---|---|
+| SP-01 · SC-061, OU-UI-001 | Main navigation → Settings, at wide, tablet and phone size, and pressed during the start | General is open, is the only section, and its key is the current one. No All settings, no pictures of one hundred squares | A page of eleven tiles. No section is open |
+| SP-02 · SC-061 | Each of the eleven keys → its section | Names and order of the design, one icon and one name on a key, one section at a time, the keys stay | Tray and startup, sixth |
+| SP-03 · SC-061 | Settings → another page → Settings. Then a new start | The section stays while the app runs. A new start opens General | Back to the tiles |
+| SP-04 · SC-061 | Settings at 1440, 1360, 1280 and 1140 px | One rail of 236 px, keys of 44 px or more, the section beside it | Tiles. An open section has a rail of 248 px |
+| SP-05 · SC-061, OU-ACC-007 | Settings at 1139, 768 and 390 px | One row that scrolls by itself, the current key always in view, the section below it, no sideways page | Tiles. The row begins at 760 px |
+| SP-06 · OU-UI-012, OU-UI-013 | Keyboard on the keys, at the three sizes | Down and Up on the rail, Right and Left on the row, round the ends, visible focus. Tab goes into the open section (guard) | No section to begin from |
+| SP-07 · SC-061 | Find a setting, with a section open, at the three sizes | Typing opens nothing, Enter opens the match, Escape clears, no match says so | No search beside an open section |
+| SP-08 · SC-061 point 5 | Every section | No Light, System, Theme or Appearance, no New screens, and `set_theme` is never sent | Guard |
+| SP-09 · SC-061 | Every section except Website | No Save button for switches, and no Unsaved or Not saved | Save in Tools and in Alerts |
+| SP-10 · SC-061, OU-MON-017 | General → Display, Background, Presentation | These three headings in this order, one place for each, Display scale the only list. Both background switches save at once | Only Display |
+| SP-11 · SC-067, OU-PROJ-004 | General → Presentation → Overview → Names hidden | The exact total stays, the mark leads back to General, and it ends there | No such switch in General |
+| SP-20 · SC-061, OU-LOG-002 | Tools → one row for each tool | Tokens of 30 days and a meter with the share of the total (0.75 and 0.25). A tool that is not here has no number and no meter. Counts that are not known are never zero. No picture of one hundred squares | One picture for all tools |
+| SP-21 · SC-061, OU-PROJ-001 | Tools → Scan logs, project names, Claude Code activity. Connection → Provider capabilities | Each control is in its section and nowhere else | Activity and capabilities stand on the tile page |
+| SP-22 · SC-061, OU-LOG-002 | Tools → a tool switch → `save_local_log_consent` | One press saves, and a tool that is turned off is named as withdrawn. A failed save turns the switch back and says so | Waits for Save |
+| SP-30 · SC-061, OU-BILL-002 | Accounts and plans → one plate for each account | Plan, price and renewal together. A missing price says not entered, never zero. Nothing is read before the section opens | Lists of names, limits and plans in three places |
+| SP-40 · SC-061, OU-ALERT-001 | Alerts → Low and Very low → `save_notification_preferences` | Two sliders that start at 20% and 10% left, which is 80% and 90% used. One key press saves its own level. Very low stays under Low | No sliders |
+| SP-41 · SC-061 | Alerts → dial of quiet hours, at the three sizes | No words outside the dial or over each other | Guard |
+| SP-42 · SC-061, OU-UI-032 | Alerts → history → a day → All days | Thirty days in the display zone, also for an alert after midnight. A day filters the list. Days before a cut list are Not available, never No alerts. Nothing is read before Alerts opens | A closed list without days |
+| SP-43 · SC-061, OU-ALERT-010 | Alerts → an alert switch | One press saves. A failed save turns it back and says so | Waits for Save |
+| SP-44 · SC-061 | Alerts → quiet hours | The fields are open. A time that is not finished is not saved | Behind a fold |
+| SP-50 · SC-061, OU-PORT-003 | Widgets and tray → Surface, six choices at the three sizes | One picture for each surface, with the sample (8%) and no real account or reading | One sample row for the panel |
+| SP-51 · SC-061, OU-PORT-006 | The same picture while a choice changes | Left and Used (8% and 92%) before the save ends, and the percentage beside the icon | No picture of the surface |
+| SP-60 · OU-SEC-023 | Sharing → five rows | A switch with the true state in each. Not known is Not available, neither on nor off | A switch for Weather only |
+| SP-61 · SC-061, OU-SYNC-004 | Sharing → the switches of Rank, Your website, Leagues and Public profile | Turning off Rank or the website asks first. Turning on opens the consent and sends nothing. Public profile ends with one command and shows what it shares before it starts | Open buttons |
+| SP-70 · SC-061, OU-BACKUP-001 | Backups and exports → Create a backup, Inspect a backup | Both are dialogs. Escape and Cancel send nothing, forget the password and return the focus | Forms in the page |
+| SP-71 · SC-061 | Inspect a backup → preview → restore | A wrong password stays in the dialog. The comparison comes before the consent, and the result offers Undo | Forms in the page. No Undo in the result |
+| SP-80 · CB-01, OU-PORT-002 | Connection → MCP access | The field is named Limits and balances | `Limits`. The [repair](#december-26--codexbar-review-findings-path-table) is built and not yet on this base |
+| SP-81 · SC-066, OU-PROTO-005 | Connection → Download Codex → `prepare_provider_connection` | Five states: needed (names github.com/openai/codex, sends nothing before Download), running (no invented percentage, no second download), ready, not finished (can start again), refused (says that the file did not run) | No such button |
+| SP-90 · OU-ACC-007 | Every section at 1440×900, 1360, 1280×800, 768 and 390 px | Everything inside the window, no control on another one, Versions in Privacy and data | Guard |
+| SP-91 · OU-UI-012, OU-ACC-002 | Every section | Tab reaches its controls (guard, at wide and phone size). The accessibility audit | No open section for the audit |
+| SP-92, SP-93 · SC-061 | Every section | Nothing moves with reduced motion. At rest there are no frames, no drawing and no animation | No open section |
+
+**Contract for the build.** Names that the tests use and the design does not fix:
+
+- `[data-settings-tile]`, `[data-settings-pane]`, `#settings-<id>` and the ids of today stay. The words for a screen reader on the keys stay too, and so does `data-match` while a section is open.
+- `[data-tool-row]` holds the shared `.leds` meter with its share in `--w`. `[data-account-plate]` is one plate. `[data-surface-picture]` is one of `icon`, `panel`, `widget`, `plasma`, `waybar` and `tmux`, inside `[data-surface-preview]` with its heading Sample preview and the four sample states.
+- `[data-alert-day]` is a button with `aria-pressed` and a name such as `Dec 19, 2 alerts`.
+- `usage` of the notification preferences gets two optional numbers, `lowPercentLeft` (11 to 50) and `veryLowPercentLeft` (1 to 24). Absent means 20 and 10. The design starts Low at 25%, but OU-ALERT-001 names 80% and 90% used.
+- A dialog for a backup stands inside the Backups and exports section. After a restore the dialog closes and `.restore-result` stays in that section, so [collection-race.spec.ts:367-371](../tests/renderer/collection-race.spec.ts) and the native journeys can go on to another page.
+- An empty history says No alerts are saved yet in a status, because [machine-settings.spec.ts:431](../tests/renderer/machine-settings.spec.ts) allows no such sentence elsewhere.
+- Further pages of plans keep `afterId`, and a first page sends it as null, as [subscriptions.spec.ts:204](../tests/renderer/subscriptions.spec.ts) expects.
+
+### SC-048 reconciliation table for Settings
+
+No frozen line has changed. Each row needs an independent review before the test owner edits it. "Seen" means that the test failed against a trial of the design. "Read" means that I found it in the code only.
+
+| File and line | Current assertion | Reference | Proposed replacement | Evidence |
+|---|---|---|---|---|
+| [workspace-design.spec.ts:253](../tests/renderer/workspace-design.spec.ts) | Order of the sections, with Tray and startup sixth | OU-UI-001, SC-061 point 1, `pages.js:77`, `set2.js:2` | The order of SP-02, with Widgets and tray second | Seen |
+| workspace-design.spec.ts:254 | No visible section after a press on Settings | OU-UI-001, SC-061 point 1, `pages.js:78` | One visible section, `#settings-general`, with its key current | Seen |
+| workspace-design.spec.ts:268-275, 286 | All settings returns to the tiles with the focus on the tile. Right and Left walk the tiles | SC-061, `pages.js:91` | Remove All settings. Keep the walk with Down and Up from General. Escape clears the search | Read, after 253 |
+| workspace-design.spec.ts:284-288 | The typed password of a backup stays after a visit to the tiles | `set2.js:26-46` | Close the dialog, open it again, and expect an empty password (SP-70) | Read, after 253 |
+| workspace-design.spec.ts:300-302 | The tile shows only its name, has a description of activity and one hundred dark squares | SC-061, `pages.js:91` | The visible name, the words 2 of 4 connected, and no squares | Seen |
+| workspace-design.spec.ts:306-311, 313 | One figure for the limits of all accounts, and no read of plans | SC-061, `pages.js:85` | The same values in the plate of each account. `list_subscriptions` may run. The other three prefixes stay forbidden | Read, after 300 |
+| [machine-foundation.spec.ts:45-53](../tests/renderer/machine-foundation.spec.ts) | General has one list, Display scale, and no appearance | SC-061 point 5 | **No conflict.** Keep as it is | Passed |
+| [local-logs.spec.ts:157-180](../tests/renderer/local-logs.spec.ts) | One hundred squares in two bands on the tile and in the section, with a highlight | SC-061, `pages.js:86` | Rows with meters (SP-20). Keep the order of the tools | Seen |
+| local-logs.spec.ts:75, 82, 107-109, 190-193, 232, 269-270 | Save, Save disabled, Unsaved changes | SC-061 point 1 | One press on the switch and the same saved arguments. The late reply cases stay | Seen |
+| [catalog-consent.spec.ts:38, 42-43](../tests/renderer/catalog-consent.spec.ts) and its later Save presses | Codex turns off with Save | SC-061 point 1 | Without Save. Keep `withdrawn: ['codex']` | Seen |
+| [reset-notifications.spec.ts:72-73, 93-94](../tests/renderer/reset-notifications.spec.ts) | Four changes wait and go out as one save | SC-061 point 1 | One save for each change, in order, and the last one holds all four | Seen |
+| reset-notifications.spec.ts:124-137 | A failed save keeps the draft and Save tries again | SC-061 point 1 | The switch turns back, the reason stays, and a new press tries again | Seen |
+| reset-notifications.spec.ts:162-176 | A late reply to Save cannot replace a new draft | SC-061 point 1 | The same two late replies, after two presses on switches | Seen |
+| reset-notifications.spec.ts:57 | The switch is named Notify me at 80%, 90% and 100% quota used | SC-061 point 1, OU-ALERT-001, `pages.js:87` | Alert when a limit runs low, because the levels can move | Read |
+| [alert-history.spec.ts:54-57, 87, 106, 114-115, 136, 147, 176-181, 192](../tests/renderer/alert-history.spec.ts) | The history is closed, and a press on its name loads it | SC-061, `set2.js:10-14` | Open when Alerts opens. Cases that change the reply later press Refresh list | Seen, seven cases |
+| [slice6b-surfaces.spec.ts:943-944](../tests/renderer/slice6b-surfaces.spec.ts) | Presentation is in the tray section | SC-061, `set2.js:23` | Open `general` | Seen |
+| [machine-settings.spec.ts:414-423](../tests/renderer/machine-settings.spec.ts) | Inspect a backup is pressed while Create a backup is open | `set2.js:26-46` | Close the first dialog, then press | Seen |
+| [subscriptions.spec.ts:90](../tests/renderer/subscriptions.spec.ts) | No read of plans before the list is opened | SC-061, `pages.js:85` | No read before Accounts and plans opens (SP-30) | Seen |
+| [backup-inspection.mjs:236, 310, 313](../tests/native/backup-inspection.mjs) | The two backup forms replace each other | `set2.js:26-46` | Close the first dialog before the next one | Read |
+| [capabilities.mjs:78-88](../tests/native/capabilities.mjs) | The table of providers is visible as soon as Settings opens | SC-061 point 1 | Open `connection` first | Read |
+| [agent-activity.mjs:39-45](../tests/native/agent-activity.mjs) | The activity switch asks as soon as Settings opens | SC-061, `set2.js:25` | Open `tools` first. A dialog in a closed section does not show | Read |
+| [local-log-consent.mjs:256](../tests/native/local-log-consent.mjs) | A press on Save after the Codex switch | SC-061 point 1 | Remove the press. The wait for the saved choice stays | Read |
+| [alert-history.mjs:128](../tests/native/alert-history.mjs), [reset-notifications.mjs:177](../tests/native/reset-notifications.mjs) | A press on Alert history opens the list | SC-061, `set2.js:10-14` | Press only when the list is closed | Read |
+| [reset-notifications.mjs:67](../tests/native/reset-notifications.mjs), [operational-alerts.mjs:102](../tests/native/operational-alerts.mjs) | A press on Save and its message | SC-061 point 1 | Wait for the saved preferences through IPC | Read |
+
+Two conflicts need a decision and not only a new line:
+
+- **Website.** The design has ten sections and no Website key. [website.spec.ts:46](../tests/renderer/website.spec.ts), [audit2-ui.spec.ts:414, 432](../tests/renderer/audit2-ui.spec.ts) and SC-033 need a place for its link, browsers and choices. The tests keep the key, ninth. Its Save stays, because it confirms what leaves this computer (OU-SYNC-004).
+- **Levels of the alerts.** The sliders change the preferences only. Rust sends alerts at 80, 90 and 100% used and stores no other number. Making it follow the sliders needs Rust tests of its own. Until then the sliders would promise more than the app does.
+
+One report lies outside this step: OU-SHARE-001 and SC-061 point 2, [share.spec.ts:65-74](../tests/renderer/share.spec.ts), expect the yearly Cool Grid where the design opens Blocks for 30 days. It belongs to the Share Story step.
+
+**Evidence.** Linux x86_64. On the baseline 79 cases run in each browser: 67 red and 12 green, the same ones in both. The existing renderer suite without the new file gives 719 passed and 19 failed in Chromium. Fourteen are CB-02 and four are CB-01, which wait for their repair. The last is [slice10b-screens.spec.ts:154](../tests/renderer/slice10b-screens.spec.ts), a missing 30-day picture in Public profile, and it is not related to this step. TypeScript and the four hygiene checks pass.
+
+A trial of the design in a temporary copy, not in Git, passes 78 of 79 cases in each browser. The last one is CB-01. The existing suite ran against this trial in Chromium, and that run gave the rows marked Seen.
+
+Thirty-one wrong builds were tried in the same copy in Chromium, and each one failed the new cases: the rail width, where the row begins, the height of a key, the first section, the section after a return, days in UTC, cut days, early reads, equal meters, zeros for an absent tool and a missing price, the picture (Used ignored, a real account), an unknown service shown as off, Rank ended without a question, a password that stays, a download without consent, an invented percentage, an unclear refusal, an endless animation, a loop of frames, controls on each other, the way back from Names hidden, a theme button, and seven for saving and the two levels.
+
+Limits for the reviewer:
+
+- **Looks:** the tests do not compare pixels. The pairs of pictures at 1440×900, 1280×800 and 390×844 and the approval of the owner belong to the build step.
+- **Gaps in the app:** the design has Clear history, a separate checking state and a percentage for the download. No command exists for them, so nothing tests them.
+- **Undo after a restore:** the test asks for the button, not for its result. Native `restore-checkpoint` covers the undo.
+- **Below:** the two columns of the design from 1560 px have no test.
+- **Not run:** native journeys, the full suite in WebKit, Firefox, Windows, macOS and real accounts.
+
 ## December 26 · CodexBar review findings path table
 
 Step 1 and Step 3 on `ca2d1b17`. Synthetic data only. Run `bash tests/acceptance.sh codexbar native=codexbar-repairs`. "Renderer" is [codexbar-repairs.spec.ts](../tests/renderer/codexbar-repairs.spec.ts) and "MCP" is the MCP group in [machine-settings.spec.ts](../tests/renderer/machine-settings.spec.ts), both in Chromium and WebKit. "Plasma" is [tst_widget.qml](../tests/plasma/tst_widget.qml), which runs the packaged widget in Qt 6 with a virtual clock. "Native" is [codexbar-repairs.mjs](../tests/native/codexbar-repairs.mjs), on the real app and command. Every row is **red** on the baseline unless it says guard.
