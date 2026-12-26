@@ -20,7 +20,6 @@ const evidence = { requirement: 'NATIVE-ACTIVITY-SUMMARY-HISTORY-001', result: '
 let fixture, driver, sequence = 0;
 const profiles = [];
 const call = async (command, args) => { const response = await driver.invoke(command, args); assert.equal(response.ok, true, `${command}: ${JSON.stringify(response)}`); return response.value; };
-const metrics = value => { const copy = structuredClone(value); if (copy) delete copy.freshness; return copy; };
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready activity history workspace');
@@ -115,7 +114,8 @@ try {
     const initial = await call('load_profile_activity', { profileId: profile.id });
     assert.equal(initial.sourceKind, 'test_fixture'); assert.equal(initial.summary.lifetimeTokens, '9007199254740993');
   }
-  const initial = await call('load_profile_activity', { profileId: profiles[0].id }), otherBefore = metrics(await call('load_profile_activity', { profileId: profiles[1].id }));
+  const initial = await call('load_profile_activity', { profileId: profiles[0].id }), otherBefore = await call('load_profile_activity', { profileId: profiles[1].id });
+  assert.equal(otherBefore.monitoring, 'running');
   const initialQuota = await call('load_profile_quota', { profileId: profiles[0].id });
   await close();
   await writeFile(join(fixture.dirs.control, 'activity-history-fixture.json'), JSON.stringify({ purpose: 'openusage-native-activity-history-v1', profileId: profiles[0].id, initialRunId: initial.collectionRunId }), { mode: 0o600, flag: 'wx' });
@@ -174,7 +174,8 @@ try {
   assert.equal(await driver.execute('return document.querySelector(arguments[0]).textContent;', [`${panel} [data-activity-history-metric="peakDailyTokens"]`]), 'Not available');
   assert.equal(await driver.execute('return document.querySelector(arguments[0]).textContent.includes(arguments[1]);', [panel, previous.bindingId]), true);
   await driver.closeDetail();
-  await showHistory(profiles[1]); assert.deepEqual(await rows(), [otherBefore.collectionRunId]); assert.deepEqual(metrics(await call('load_profile_activity', { profileId: profiles[1].id })), otherBefore);
+  await showHistory(profiles[1]); assert.deepEqual(await rows(), [otherBefore.collectionRunId]);
+  assert.deepEqual(await call('load_profile_activity', { profileId: profiles[1].id }), { ...otherBefore, monitoring: 'stopped', freshness: 'unknown' });
   assert.deepEqual(await liveHashes(), before); assert.deepEqual(await oracle('paging, details and refused cursors preserve all records'), beforeTables);
   await driver.openProfileOptions(profiles[0].id); await driver.archiveProfile(profiles[0].id);
   await waitFor(async () => (await call('list_profiles')).profiles.find(profile => profile.id === profiles[0].id)?.archived, 'archived profile retains activity history');
