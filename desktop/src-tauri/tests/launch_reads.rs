@@ -124,6 +124,7 @@ fn selection(db: &mut Storage, id: &str, n: u64) -> i64 {
         period(Some("2025-01-01"), 1),
         period(Some("2025-01-30"), 30),
         period(Some(DAY), 31),
+        period(Some("2025-02-01"), 32),
         period(None, 77),
     ];
     let mut sessions: Vec<_> = (0..10)
@@ -156,7 +157,7 @@ fn selection(db: &mut Storage, id: &str, n: u64) -> i64 {
         g.dated.iter().map(|p| &p.period).collect::<Vec<_>>(),
         days[1..3].iter().collect::<Vec<_>>()
     );
-    assert_eq!(g.unplaced.as_ref().unwrap().period, days[3]);
+    assert_eq!(g.unplaced.as_ref().unwrap().period, days[4]);
     assert_eq!(
         g.dated_sessions
             .iter()
@@ -213,13 +214,14 @@ fn no_window() {
     private(|root| {
         let mut db = create(root);
         let id = source(&mut db, root, "opencode");
+        let unplaced_day = period(None, 3);
         let sessions = [session(1, Some(END)), session(2, None)];
         save(
             &mut db,
             "opencode",
             &id,
             Some("UTC"),
-            &[period(None, 3)],
+            std::slice::from_ref(&unplaced_day),
             &sessions,
             None,
         );
@@ -227,7 +229,8 @@ fn no_window() {
         assert_eq!(connection(root).execute("UPDATE local_usage_scopes SET period_kind='unplaced',time_zone=NULL WHERE tool='opencode'",[]).unwrap(),1);
         let read = db.local_usage_read(DAY, DAY).unwrap();
         let g = &read.grouped[0];
-        assert!(g.window.is_none() && g.dated_sessions.is_empty());
+        assert!(g.window.is_none() && g.dated.is_empty() && g.dated_sessions.is_empty());
+        assert_eq!(g.unplaced.as_ref().unwrap().period, unplaced_day);
         assert_eq!(
             g.unplaced_sessions
                 .iter()
@@ -242,14 +245,71 @@ fn project_models() {
     private(|root| {
         let mut db = create(root);
         let id = source(&mut db, root, "claude");
-        db.grant_projects("claude", None, &|_| None, NOW).unwrap();
-        let sessions: Vec<_> = (0..48)
+        let pid = "a".repeat(64);
+        let legacy_session = LocalUsageSession {
+            tool: "claude".into(),
+            session_key: "legacy-session-0".into(),
+            project_name: Some("raw-legacy".into()),
+            start_utc: Some(FIRST.into()),
+            end_utc: "2025-01-31T12:00:00.000Z".into(),
+            input_tokens: 10,
+            output_tokens: 0,
+            cache_write_tokens: 0,
+            cache_read_tokens: 0,
+            reasoning_tokens: None,
+            total_tokens: 10,
+            estimated_value_usd_micros: None,
+        };
+        db.save_local_sessions(&LocalSessionScan {
+            log_source_id: &id,
+            scanner_version: "20.0.48",
+            scanned_at_utc: NOW,
+            sessions: std::slice::from_ref(&legacy_session),
+        })
+        .unwrap();
+        db.grant_projects(
+            "claude",
+            Some(SavedNames::Keep),
+            &|raw| {
+                (raw == "raw-legacy").then(|| ProjectName {
+                    id: pid.clone(),
+                    alias: "Private project".into(),
+                })
+            },
+            NOW,
+        )
+        .unwrap();
+        let mut sessions: Vec<_> = (0..48)
             .map(|i| AgentSession {
                 first_activity_utc: Some(FIRST.into()),
                 ..session(i, Some("2025-01-31T12:00:00.000Z"))
             })
             .collect();
-        let pid = "a".repeat(64);
+        sessions.push(AgentSession {
+            session_key: "key-empty-models".into(),
+            project: None,
+            first_activity_utc: Some(FIRST.into()),
+            last_activity_utc: Some("2025-01-31T12:00:00.000Z".into()),
+            total_tokens: 5,
+            details: Default::default(),
+            estimated_value_micros: None,
+            models: Vec::new(),
+        });
+        sessions.push(AgentSession {
+            session_key: "key-missing-model".into(),
+            project: None,
+            first_activity_utc: Some(FIRST.into()),
+            last_activity_utc: Some("2025-01-31T12:00:00.000Z".into()),
+            total_tokens: 7,
+            details: Default::default(),
+            estimated_value_micros: None,
+            models: vec![ModelDetail {
+                model: "missing".into(),
+                total_tokens: None,
+                details: Default::default(),
+                estimated_value_micros: None,
+            }],
+        });
         let projects = ProjectScan {
             grant_id: db.project_consents().unwrap()["claude"].clone(),
             names: vec![ProjectName {
@@ -267,7 +327,7 @@ fn project_models() {
             "claude",
             &id,
             Some("UTC"),
-            &[period(Some(DAY), 1176)],
+            &[period(Some(DAY), 1188)],
             &sessions,
             Some(&projects),
         );
@@ -276,16 +336,27 @@ fn project_models() {
                 .unwrap()
         };
         let (saved, queries) = sql::measure(|| read(&db));
-        assert_eq!(saved.sessions.len(), sessions.len());
-        for (a, b) in saved.sessions.iter().zip(&sessions) {
-            assert_eq!(a.session_key, b.session_key);
-            assert_eq!(
-                a.models,
-                [
-                    ("alpha".into(), Some(b.total_tokens)),
-                    ("beta".into(), Some(0))
-                ]
-            );
+        assert_eq!(saved.sessions.len(), sessions.len() + 1);
+        let saved_legacy = saved
+            .sessions
+            .iter()
+            .find(|s| s.session_key == legacy_session.session_key)
+            .unwrap();
+        assert_eq!(saved_legacy.log_source_id.as_deref(), Some(id.as_str()));
+        assert_eq!(saved_legacy.total_tokens, 10);
+        assert!(saved_legacy.models.is_empty());
+        for b in &sessions {
+            let a = saved
+                .sessions
+                .iter()
+                .find(|s| s.log_source_id.is_none() && s.session_key == b.session_key)
+                .unwrap();
+            let expected: Vec<_> = b
+                .models
+                .iter()
+                .map(|m| (m.model.clone(), m.total_tokens))
+                .collect();
+            assert_eq!(a.models, expected);
         }
         let svc = service(root);
         let view = || {
@@ -302,7 +373,7 @@ fn project_models() {
         assert!(read(&db).sessions.is_empty() && read(&db).projects.is_empty());
         let hidden = view();
         assert_eq!(hidden["projects"], json!([]));
-        assert_eq!(hidden["sessions"].as_array().unwrap().len(), 48);
+        assert_eq!(hidden["sessions"].as_array().unwrap().len(), sessions.len());
         assert!(
             hidden["sessions"]
                 .as_array()
@@ -316,7 +387,10 @@ fn project_models() {
             .filter(|q| q.sql.contains("local_usage_record_models"))
             .count();
         assert!(!queries.is_empty());
-        assert!(count <= 2, "{count} model reads for 48 sessions");
+        assert!(
+            count <= 2,
+            "{count} model reads for 50 grouped + 1 legacy sessions"
+        );
     })
 }
 
@@ -362,6 +436,68 @@ fn day(date: &str) -> Value {
     json!({"since":date,"until":date,"period":"day"})
 }
 
+/// Splits normalized SQL outside single-quoted string literals into tokens so
+/// table-reference checks respect word boundaries and ignore string contents.
+fn sql_tokens(sql: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\'' {
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    i += 1;
+                    if i < bytes.len() && bytes[i] == b'\'' {
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if b.is_ascii_whitespace() || matches!(b, b'(' | b')' | b',' | b';') {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && !matches!(bytes[i], b'(' | b')' | b',' | b';' | b'\'')
+        {
+            i += 1;
+        }
+        let token = sql[start..i].trim_matches(|c| matches!(c, '"' | '`' | '[' | ']'));
+        if !token.is_empty() {
+            tokens.push(token);
+        }
+    }
+    tokens
+}
+
+fn references_table(sql: &str, table: &str) -> bool {
+    sql_tokens(sql)
+        .windows(2)
+        .any(|w| matches!(w[0], "from" | "join") && w[1] == table)
+}
+
+/// Excludes `Storage::saved_log_dates` (`local_usage_read.rs:184`), which is the
+/// separate per-source date-coverage lookup rather than a snapshot read of
+/// `local_usage_days`.
+fn is_saved_log_dates_query(sql: &str) -> bool {
+    let tokens = sql_tokens(sql);
+    tokens.starts_with(&["select", "local_date", "from", "local_usage_days", "where"])
+        && tokens
+            .get(5)
+            .is_some_and(|t| *t == "log_source_id" || t.starts_with("log_source_id="))
+        && tokens.contains(&"union")
+        && references_table(sql, "usage_observations")
+}
+
 #[test]
 fn one_snapshot() {
     private(|root| {
@@ -383,19 +519,77 @@ fn one_snapshot() {
             v["differences"],
             json!([{"date":DAY,"tool":"claude","model":"synthetic-unknown","savedTotalTokens":"51","newTotalTokens":"17","scanAtUtc":NOW}])
         );
-        let counts = ["local_usage_days", "local_usage_differences", "log_sources"].map(|table| {
-            queries
-                .iter()
-                .filter(|q| {
-                    q.sql.contains(&format!("from {table}"))
-                        && !q.sql.starts_with("select local_date from local_usage_days")
-                })
-                .count()
-        });
+        let table_counts = |qs: &[sql::Query]| {
+            [
+                "local_usage_days",
+                "local_usage_differences",
+                "log_sources",
+                "local_usage_scopes",
+            ]
+            .map(|table| {
+                qs.iter()
+                    .filter(|q| {
+                        references_table(&q.sql, table) && !is_saved_log_dates_query(&q.sql)
+                    })
+                    .count()
+            })
+        };
+        let counts = table_counts(&queries);
         assert!(!queries.is_empty());
+
+        // Also cover combined legacy + grouped + scan `usage_observations` rows.
+        let pi_id = source(&mut db, root, "pi");
+        save(
+            &mut db,
+            "pi",
+            &pi_id,
+            Some("UTC"),
+            &[period(Some(DAY), 27)],
+            &[],
+            None,
+        );
+        let codex_id = source(&mut db, root, "codex");
+        db.mark_log_source_scanned_with_observations(
+            &codex_id,
+            "codex",
+            "UTC",
+            NOW,
+            &[RawUsageObservation {
+                tool: "codex".into(),
+                model: "synthetic-obs".into(),
+                local_date: DAY.into(),
+                channel: None,
+                scope: "day".into(),
+                read_scope: None,
+                input: None,
+                reads: Some(0),
+                writes: Some(0),
+                output: Some(5),
+                reasoning: None,
+                total_tokens: 5,
+                input_includes_reads: None,
+                input_includes_writes: None,
+                output_includes_reasoning: None,
+                scanner_estimate: None,
+                anomaly: None,
+            }],
+        )
+        .unwrap();
+        let (combined, combined_queries) = sql::measure(|| report(&svc, day(DAY)));
+        let scope_ids: Vec<_> = combined["scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["id"].as_str())
+            .collect();
+        assert!(scope_ids.contains(&format!("legacy:{id}").as_str()));
+        assert!(scope_ids.contains(&"grouped:pi"));
+        assert!(scope_ids.contains(&format!("legacy:{codex_id}").as_str()));
+        let combined_counts = table_counts(&combined_queries);
+
         assert!(
-            counts.iter().all(|n| *n <= 1),
-            "day, difference, source queries {counts:?}"
+            counts.iter().all(|n| *n <= 1) && combined_counts.iter().all(|n| *n <= 1),
+            "day, difference, source, scope queries legacy={counts:?} combined={combined_counts:?}"
         );
     })
 }
@@ -514,6 +708,9 @@ fn stale_portrait() {
         db.set_time_zone("UTC").unwrap();
         let id = source(&mut db, root, "claude");
         let svc = service(root);
+        // `range: "7d"` covers `[end - 6, end]`, so even if UTC midnight passes
+        // between this read and `load_share_image` / `save_share_image`, `today`
+        // remains inside the 7-day window without flaking.
         let today = report(&svc, json!({"days":7,"period":"day"}))["endDate"]
             .as_str()
             .unwrap()
@@ -548,7 +745,7 @@ mod evidence {
 }
 const PROFILE: &str = "11111111-1111-4111-8111-111111111111";
 const BINDING: &str = "22222222-2222-4222-8222-222222222222";
-fn account(db: &mut Storage) {
+fn account(db: &mut Storage, root: &Path) {
     db.create_profile(PROFILE, "synthetic@example.invalid", PROFILE)
         .unwrap();
     let identity = ProfileIdentityEvidence {
@@ -594,7 +791,7 @@ fn account(db: &mut Storage) {
             completed_at_utc: NOW.into(),
             limits: vec![QuotaLimit {
                 limit_id: "synthetic-window".into(),
-                limit_name: None,
+                limit_name: Some("Synthetic quota".into()),
                 primary: Some(QuotaWindow {
                     used_percent: 95,
                     window_duration_mins: Some(300),
@@ -612,12 +809,27 @@ fn account(db: &mut Storage) {
         None,
     )
     .unwrap();
+    let today = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .date()
+        .to_string();
+    let id = source(db, root, "claude");
+    legacy(db, &id, &today, 41);
 }
 #[test]
 fn point_profiles() {
     private(|root| {
         let mut db = create(root);
-        account(&mut db);
+        account(&mut db, root);
+        let archived_id = "66666666-6666-4666-8666-666666666666";
+        db.create_profile(archived_id, "Archived synthetic", archived_id)
+            .unwrap();
+        db.set_profile_archived(archived_id, true).unwrap();
+        let offline_id = "77777777-7777-4777-8777-777777777777";
+        db.create_profile(offline_id, "Offline synthetic", offline_id)
+            .unwrap();
+        db.record_profile_connection(offline_id, offline_id, ProfileConnectionState::Offline)
+            .unwrap();
         let svc = service(root);
         let read = || {
             svc.access(|ws| {
@@ -638,6 +850,10 @@ fn point_profiles() {
                         to_value(ws.load_profile_quota(PROFILE).unwrap().unwrap()).unwrap()
                     }),
                 ];
+                assert_eq!(
+                    results[0].0["summary"]["lifetimeTokens"],
+                    "9007199254740993"
+                );
                 let pace = &mut results[1].0["limits"][0]["primary"]["pace"];
                 assert!(
                     pace.as_object_mut()
@@ -675,8 +891,16 @@ fn point_profiles() {
 
 #[test]
 fn startup_mode() {
+    // Reversible contract (Rule 14): `surface_commands` lives in the binary crate
+    // (`main.rs`), so this integration test exercises the narrow additive Rust
+    // contract `TrayService::presentation_mode(&self) -> bool` directly rather
+    // than grepping `main.rs`. Step 4/5 build review verifies the IPC wiring in
+    // `surface_commands::load_presentation_mode`, `permissions/surfaces.toml`,
+    // `contracts.ts`, and `presentation.ts` on the built app.
     private(|root| {
         use openusage_desktop::tray::TrayService;
+        use std::sync::mpsc;
+        use std::time::Duration;
         // Rust prefers an inherent method. The fallback exercises today's full
         // surface read until the additive TrayService::presentation_mode exists.
         #[allow(dead_code)]
@@ -691,36 +915,111 @@ fn startup_mode() {
             }
         }
         let mut db = create(root);
-        account(&mut db);
+        account(&mut db, root);
         let svc = service(root);
         let start = || TrayService::start(svc.clone(), root.into(), None, None, false);
+        // Hold `svc.0` on this thread while calling `presentation_mode()` on a helper
+        // thread so a baseline or regression that acquires `svc.0` fails cleanly
+        // instead of deadlocking. Process-wide `sql::LOG` captures DB work on any thread.
+        let read_mode = |tray: &TrayService, label: &str| {
+            let guard = svc.0.lock().unwrap();
+            let (tx, rx) = mpsc::channel();
+            let cloned = tray.clone();
+            let ((result, handle), queries) = sql::measure(|| {
+                let handle = std::thread::spawn(move || {
+                    let _ = tx.send(cloned.presentation_mode());
+                });
+                let result = rx.recv_timeout(Duration::from_secs(1));
+                (result, handle)
+            });
+            drop(guard);
+            handle.join().unwrap();
+            let value = result.ok();
+            let failure = if value.is_none() {
+                Some(format!("{label}: presentation_mode blocked on svc.0 mutex"))
+            } else if !queries.is_empty() {
+                Some(format!(
+                    "{label}: saved mode ran {} database statements",
+                    queries.len()
+                ))
+            } else {
+                None
+            };
+            (value, failure)
+        };
+
+        let mut failures = Vec::new();
         let tray = start();
         tray.set_presentation_mode(true).unwrap();
         let reopened = start();
         let full = to_value(reopened.surfaces_state()).unwrap();
         assert_eq!(full["presentationMode"], true);
-        assert!(!full["summary"]["limits"].as_array().unwrap().is_empty());
+        let limits = full["summary"]["limits"].as_array().unwrap();
+        assert!(!limits.is_empty());
+        assert!(
+            limits.iter().all(|l| l["limitName"].is_null()),
+            "mask() must clear limitName: {limits:?}"
+        );
+        assert_eq!(
+            full["summary"]["tools"],
+            json!([]),
+            "mask() must clear summary.tools"
+        );
         assert!(!full.to_string().contains("synthetic@example.invalid"));
-        let (enabled, queries) = sql::measure(|| reopened.presentation_mode());
-        assert!(enabled);
+        let (enabled, f) = read_mode(&reopened, "presentation_mode=true");
+        if let Some(enabled) = enabled {
+            assert!(enabled);
+        }
+        failures.extend(f);
+
         reopened.set_presentation_mode(false).unwrap();
-        assert!(!start().presentation_mode());
+        let unmasked_tray = start();
+        let unmasked = to_value(unmasked_tray.surfaces_state()).unwrap();
+        assert_eq!(unmasked["presentationMode"], false);
+        assert!(unmasked.to_string().contains("synthetic@example.invalid"));
         assert!(
-            to_value(start().surfaces_state())
+            unmasked["summary"]["limits"]
+                .as_array()
                 .unwrap()
-                .to_string()
-                .contains("synthetic@example.invalid")
+                .iter()
+                .any(|l| l["limitName"] == "Synthetic quota"),
+            "fixture must carry a non-null limitName to exercise mask()"
         );
+        assert!(
+            !unmasked["summary"]["tools"].as_array().unwrap().is_empty(),
+            "fixture must carry local usage tool totals to exercise mask()"
+        );
+        let (disabled, f) = read_mode(&unmasked_tray, "presentation_mode=false");
+        if let Some(disabled) = disabled {
+            assert!(!disabled);
+        }
+        failures.extend(f);
+
         std::fs::write(root.join("surfaces.v1.json"), b"{").unwrap();
-        assert!(start().presentation_mode());
+        let corrupt_tray = start();
+        let corrupt = to_value(corrupt_tray.surfaces_state()).unwrap();
+        assert_eq!(corrupt["presentationMode"], true);
+        assert!(!corrupt.to_string().contains("synthetic@example.invalid"));
         assert!(
-            queries.is_empty(),
-            "saved mode ran {} database statements",
-            queries.len()
+            corrupt["summary"]["limits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|l| l["limitName"].is_null()),
+            "corrupt surfaces.v1.json must mask limitName"
         );
-        assert!(
-            include_str!("../src/main.rs").contains("surface_commands::load_presentation_mode")
+        assert_eq!(
+            corrupt["summary"]["tools"],
+            json!([]),
+            "corrupt surfaces.v1.json must mask summary.tools"
         );
+        let (corrupt_enabled, f) = read_mode(&corrupt_tray, "corrupt surfaces.v1.json");
+        if let Some(corrupt_enabled) = corrupt_enabled {
+            assert!(corrupt_enabled);
+        }
+        failures.extend(f);
+
+        assert!(failures.is_empty(), "{}", failures.join("; "));
     })
 }
 
@@ -728,6 +1027,8 @@ fn startup_mode() {
 fn listener_catchup() {
     private(|root| {
         use openusage_desktop::local_logs::{load_local_logs, on_scanned};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static DELIVERED: AtomicUsize = AtomicUsize::new(0);
         let mut db = create(root);
         let svc = service(root);
         let load = || to_value(load_local_logs(Some(&json!({})), &svc).unwrap()).unwrap();
@@ -735,7 +1036,9 @@ fn listener_catchup() {
         assert_eq!(initial["tools"], json!([]));
         assert_eq!(report(&svc, day(DAY))["tools"], json!([]));
         // A completed write between the initial view and listener registration
-        // cannot rely on delivery of the earlier event.
+        // cannot rely on delivery of the earlier event. `Schedule::after_login()`
+        // keeps the worker asleep for 60s, so live `emit_scanned` delivery is
+        // intentionally not waited on here (avoids flaky async sleeps/scanners).
         std::fs::create_dir_all(root.join(".claude/projects")).unwrap();
         let id = db
             .set_log_source(
@@ -747,7 +1050,10 @@ fn listener_catchup() {
             .unwrap()
             .id;
         legacy(&mut db, &id, DAY, 41);
-        on_scanned(|_| {});
+        on_scanned(|_| {
+            DELIVERED.fetch_add(1, Ordering::Relaxed);
+        });
+        assert_eq!(DELIVERED.load(Ordering::Relaxed), 0);
         let caught = load();
         assert_eq!(caught["tools"][0]["tool"], "claude");
         assert_eq!(caught["tools"][0]["granted"], true);
