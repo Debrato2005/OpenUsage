@@ -30,7 +30,7 @@ unsafe extern "C" {
     ) -> Handle;
 }
 
-#[link(name = "gbm")]
+#[link(name = "libgbm.so.1", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
     fn gbm_create_device(fd: i32) -> Handle;
     fn gbm_bo_create(device: Handle, width: u32, height: u32, format: u32, flags: u32) -> Handle;
