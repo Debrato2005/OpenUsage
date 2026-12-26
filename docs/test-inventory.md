@@ -109,6 +109,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/secret-service.mjs](../tests/native/secret-service.mjs) | — | — | Helper |  | sleep |
 | [tests/native/share-images.mjs](../tests/native/share-images.mjs) | — | 8 | Keep | J14 (AT-82) | clock |
 | [tests/native/slice-fixture.mjs](../tests/native/slice-fixture.mjs) | — | — | Helper | Slice 2 journeys, native clock steps and named deadlines |  |
+| [tests/native/wayland-hybrid.mjs](../tests/native/wayland-hybrid.mjs) | — | Linux | Keep | AT-127, OU-PLAT-011. [Renderer choice and tray recovery](../tests/native/wayland-hybrid.md) |  |
 | [tests/native/single-instance.mjs](../tests/native/single-instance.mjs) | — | 7a | Keep | J15. One process with and without a tray, with a long socket path, with no runtime folder, at the same time, while the window closes, with a Quit at the moment of each hand-over, and after a crash (AT-127). Added in Slice 7a |  |
 | [tests/native/smoke.mjs](../tests/native/smoke.mjs) | — | 7 | Merge | into J1 | clock |
 | [tests/native/subscriptions.mjs](../tests/native/subscriptions.mjs) | — | 4 | Keep | Subscriptions through restart |  |
