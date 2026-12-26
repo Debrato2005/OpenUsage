@@ -4,6 +4,10 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**26 December repair priorities (SC-061).** Restore General as the initial Settings pane with Prototype 4 section navigation. Compare Tools rows, Accounts, Rank, Overview, Days, share cards and all remaining desktop and web states with the reference. Earlier reversible builder deviations need explicit resolution. Keep required functionality and accessibility. Route demonstrated test conflicts through SC-048 before changing any frozen expectation.
+
+**Performance evidence at `460a0ede`.** Investigate cold Days issuing one full usage read per day (30 or 365), Clock reading 6 or 53 weeks, unnecessary day reads on Tools, redundant storage queries and canvas redraws after an unchanged picture. Cover exact data, invalidation and transition behavior before optimizing. These counts alone do not explain the entire reported stall.
+
 **Launch blockers reported 26 December on `460a0ede`.** The owner saw 10–20 s startup and screen changes, slow motion and broad SC-061 mismatches including Days and share cards in the Linux native demo (7 synthetic accounts, 30 days, 16,628,600 tokens). The launcher selected Days / Bars. Check untouched startup separately. Preserve the CodexBar work in flight. No release sign-off on prior green tests.
 
 - Helium timing (`0ac00be6`), Astra High diagnosis (`bbea016e`) and Astra Medium rendered parity review (`95278514`) are independent read-only investigations. Chain check collects their evidence and immediately routes the repairs through tests, independent review, freeze, build and recheck. Astra optimizes nonvisual performance, Opus 5.6 owns UI changes and UI tests, Astra Medium reviews UI. Keep test and build authors independent and serialize overlapping changes.
