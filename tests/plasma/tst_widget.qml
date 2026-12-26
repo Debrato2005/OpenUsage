@@ -47,7 +47,8 @@ TestCase {
         Clock.start(start);
         Kirigami.Units.longDuration = 200;
         Executables.start(command => {
-            if (!/^openusage status\b.*--json\b/.test(command)) fail(`The widget ran ${command}`);
+            // Spaces alone make a new source of the same command. The real command refuses any other word that it does not know.
+            if (command.trim().split(/ +/).join(" ") !== "openusage status --json") fail(`The widget ran ${command}`);
             return { code: 0, stdout: JSON.stringify(answer) };
         });
     }
@@ -122,13 +123,13 @@ TestCase {
 
         // The deadline itself counts as passed, as it does in Rust. No reading came, so the number stays.
         Clock.advance(10 * minute - 100);
-        const passed = `${row.account}Reset time passed · Read ${row.age} ago`;
+        const passed = `${row.account}Reset due · Read ${row.age} ago`;
         compare(lines(), [passed]);
         const face = suite.face();
         verify(face.words.includes(row.left), face.words.join("|"));
         for (const text of [...face.words, face.tip, face.name]) {
-            verify(!/On pace|Fast burn|Idle|even \d|projected|Resets in|Stale|unknown|No reading record/.test(text), text);
-            verify(text.split("Reset time passed").length <= 2, text);
+            verify(!/On pace|Fast burn|Idle|even \d|projected|Resets in|passed|Stale|unknown|No reading record/.test(text), text);
+            verify(text.split("Reset due").length <= 2, text);
         }
         compare(face.small, [`${row.left}?`]);
         compare(Executables.runs.length, 1, "Time alone starts no read");
@@ -151,22 +152,32 @@ TestCase {
         answer = status([account(1, [limit(at, pace("on_pace", 6000, 9100))])]);
         open({ refreshSeconds: 900 });
         Clock.advance(14 * minute);
-        compare(lines(), ["Reset time passed · Read 15m ago"]);
+        compare(lines(), ["Reset due · Read 15m ago"]);
         answer = status([account(1, [limit(at + 301 * minute, pace("on_pace", 200, 9000), { usedPercent: 2, remainingPercent: 98, resetState: "confirmed" })], { quota: { observedAtUtc: utc(start + 14 * minute) } })]);
         Clock.advance(minute);
         compare(lines(), ["On pace · even 98% · 90% projected · Resets in 4h 55m · Read 1m ago"]);
         compare(words(shown.compactItem), ["98%"]);
     }
 
-    /** Each window has its own reset. */
+    /** The provider can move a reset that nobody confirmed. Rust then says `due` with a later time, or with none. */
+    function test_unconfirmed_earlier_reset_data() { return [{ tag: "later time", at: start + 60 * minute }, { tag: "no time", at: null }]; }
+    function test_unconfirmed_earlier_reset(row) {
+        answer = status([account(1, [limit(row.at, noPace, { resetState: "due" })])]);
+        open();
+        compare(lines(), ["Reset due · Read 1m ago"]);
+        compare(words(shown.compactItem), ["63%?"]);
+        verify(shown.toolTipSubText.includes("Reset due"), shown.toolTipSubText);
+    }
+
+    /** Each window has its own reset. The reading is not yet 10 minutes old, so its pace may still show (OU-INS-003). */
     function test_only_the_passed_window_is_marked() {
         answer = status([account(1, [
-            limit(start + 10 * minute, pace("on_pace", 6000, 9100)),
+            limit(start + 5 * minute, pace("on_pace", 6000, 9100)),
             limit(start + 2 * 1440 * minute, pace("fast_burn", 7000, 12600), { role: "secondary", durationMins: 10080, usedPercent: 80, remainingPercent: 20 }),
             limit(null, noPace, { limitId: "other", durationMins: null })])]);
         open({ refreshSeconds: 900 });
-        Clock.advance(11 * minute);
-        compare(lines(), ["Reset time passed · Read 12m ago", "Fast burn · even 30% · 126% projected · Resets in 1d 23h · Read 12m ago", "Reset time Not available · Read 12m ago"]);
+        Clock.advance(6 * minute);
+        compare(lines(), ["Reset due · Read 7m ago", "Fast burn · even 30% · 126% projected · Resets in 1d 23h · Read 7m ago", "Reset time Not available · Read 7m ago"]);
     }
 
     // ---- CB-04 ----
@@ -236,6 +247,26 @@ TestCase {
         cycling();
         row.pause();
         // Eight turns of three pages do not end on the first page.
+        for (let turn = 0; turn < (row.turns ?? 8); turn++) { Clock.advance(cycle); if (!row.end) compare(page(), 1); }
+        if (row.end) row.end();
+        compare(page(), 1);
+    }
+
+    /** The answer takes time. A person who comes, or a widget that hides, in that time stops the turn that waits for it. */
+    function test_pause_during_the_question_data() { return test_other_pauses_stay_data(); }
+    function test_pause_during_the_question(row) {
+        answer = roster();
+        cycling({ refreshSeconds: 900 });
+        const before = Executables.runs.length;
+        for (let waited = 0; Executables.runs.length === before; waited += 5) {
+            verify(waited <= 2 * cycle, "a question comes before the page turns");
+            compare(page(), 1, "no turn before the question");
+            Clock.advance(5);
+        }
+        compare(page(), 1, "no turn before the answer");
+        row.pause();
+        Clock.advance(Executables.took);
+        if (!row.end) compare(page(), 1, "the answer turns no page");
         for (let turn = 0; turn < (row.turns ?? 8); turn++) { Clock.advance(cycle); if (!row.end) compare(page(), 1); }
         if (row.end) row.end();
         compare(page(), 1);

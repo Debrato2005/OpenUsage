@@ -152,6 +152,13 @@ test.describe('Local access for other programs over MCP (OU-PORT-002, AT-148)', 
     await expect(shared).toHaveCount(Object.keys(fields).length);
     for (const [index, name] of Object.values(fields).entries()) await expect(shared.nth(index)).toHaveAccessibleName(name);
     await expect(choice(mcp(page), 'Limits')).toHaveCount(0);
+    // The words that a person sees say the same, and belong to that box.
+    const seen = (name: string) => mcp(page).getByText(name, { exact: true }).filter({ visible: true });
+    await expect(seen('Limits')).toHaveCount(0);
+    for (const name of Object.values(fields)) {
+      await seen(name).click();
+      await expect(choice(mcp(page), name), name).toBeChecked();
+    }
   });
 
   test('every field, alone, grants its own key and nothing else', async ({ page }) => {

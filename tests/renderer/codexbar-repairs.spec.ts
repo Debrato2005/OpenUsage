@@ -15,10 +15,10 @@ test.use({ actionTimeout: 5_000 });
 
 const [work, personal] = accountIds;
 const side = '77777777-7777-4777-8777-777777777777', agent = '88888888-8888-4888-8888-888888888888', old = '99999999-9999-4999-8999-999999999999';
-const shared = 'Team.Shared@Example.invalid';
+const shared = 'Team.Shared@Example.invalid', former = 'former@example.invalid';
 const names: Account[] = [{ id: work, label: 'Work' }, { id: personal, label: 'Personal' }, { id: side, label: 'Side work' }, { id: agent, label: 'Agent', provider: 'claude' }];
 const emails: Account[] = [{ ...names[0]!, returnedEmail: 'alex.p@example.invalid' }, { ...names[1]!, returnedEmail: shared }, { ...names[2]!, returnedEmail: shared }, names[3]!,
-  { id: old, label: 'Retired', returnedEmail: 'former@example.invalid', archived: true }];
+  { id: old, label: 'Retired', returnedEmail: former, archived: true }];
 
 /** `presentationMode` is null while the app cannot read the mode. Names then show until it can (SC-070 item 3). */
 async function open(page: Page, accounts: Account[], { presentationMode = false, width = 1280 }: { presentationMode?: boolean | null; width?: number } = {}) {
@@ -47,6 +47,11 @@ async function open(page: Page, accounts: Account[], { presentationMode = false,
 }
 const view = (page: Page) => page.locator('[data-workspace-view="accounts"]');
 const find = (page: Page) => view(page).getByRole('searchbox', { name: 'Find account', exact: true });
+const archived = (page: Page) => view(page).getByRole('searchbox', { name: 'Find archived account', exact: true });
+const openArchive = async (page: Page) => {
+  if (!await archived(page).isVisible()) await page.locator('.archived-profiles > summary').click();
+  await expect(archived(page)).toBeVisible();
+};
 const none = (page: Page) => view(page).getByText('No matching accounts', { exact: true }).filter({ visible: true });
 const rows = (page: Page) => view(page).locator('[data-account-row]').filter({ visible: true }).evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.accountRow!));
 const shows = (page: Page, ids: string[]) => expect.poll(async () => (await rows(page)).sort()).toEqual([...ids].sort());
@@ -179,8 +184,8 @@ test.describe('CB-02 search by returned email (OU-UI-005, OU-FLEET-001, OU-PROJ-
 
   test('the archive finds its accounts by returned email too', async ({ page }) => {
     await open(page, emails);
-    await page.locator('.archived-profiles > summary').click();
-    const field = view(page).getByRole('searchbox', { name: 'Find archived account', exact: true });
+    await openArchive(page);
+    const field = archived(page);
     await field.fill(' FORMER@ ');
     await expect(page.locator(`[data-account-row="${old}"]`)).toBeVisible();
     await field.fill('alex.p@');
@@ -215,20 +220,41 @@ test.describe('CB-02 search by returned email (OU-UI-005, OU-FLEET-001, OU-PROJ-
       }
       await find(page).fill('');
       await shows(page, [work, personal, side, agent]);
-      for (const email of ['alex.p@example.invalid', shared]) expect(await holds(page, email), email).toBe(false);
+      for (const email of ['alex.p@example.invalid', shared, former]) expect(await holds(page, email), email).toBe(false);
+      await openArchive(page);
+      const row = page.locator(`[data-account-row="${old}"]`);
+      for (const [words, found] of [['former@', false], ['@', false], ['retired', true]] as const) {
+        await archived(page).fill(words);
+        await expect(row, words).toBeVisible({ visible: found });
+      }
+      await archived(page).fill('');
+      await row.click();
+      expect(await holds(page, former), 'the details of the archived account').toBe(false);
+      await page.locator('.archived-profiles > summary').click();
     }
   });
 
-  test('presentation mode that starts later takes the typed email away', async ({ page }) => {
+  for (const list of ['active', 'archived'] as const) test(`presentation mode that starts later takes the typed email away, ${list} accounts`, async ({ page }) => {
+    const email = list === 'active' ? 'alex.p@example.invalid' : former, field = list === 'active' ? find(page) : archived(page);
+    const match = page.locator(`[data-account-row="${list === 'active' ? work : old}"]`);
     await open(page, emails, { presentationMode: null });
-    await find(page).fill('alex.p@example.invalid');
-    await shows(page, [work]);
+    if (list === 'archived') await openArchive(page);
+    await field.fill(email);
+    await expect(match).toBeVisible();
     await page.evaluate(() => { (window as unknown as Fixture).search.presentationMode = true; });
     await navigate(page, 'overview');
     await expect(page.locator('[data-names-hidden]')).toHaveCount(1);
     await navigate(page, 'accounts');
-    await expect.poll(() => holds(page, 'alex.p@example.invalid')).toBe(false);
-    await expect(find(page)).toHaveValue('');
-    await shows(page, [work, personal, side, agent]);
+    if (list === 'archived') await openArchive(page);
+    await expect.poll(() => holds(page, email)).toBe(false);
+    await expect(field).toHaveValue('');
+    await expect(match).toBeVisible();
+    // A list that monitoring sends later has the emails again.
+    await page.evaluate(() => (window as unknown as Fixture).search.emit!());
+    await field.fill(email);
+    await expect(match).toBeHidden();
+    await field.fill('');
+    await expect(match).toBeVisible();
+    expect(await holds(page, email)).toBe(false);
   });
 });
