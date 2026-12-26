@@ -158,7 +158,7 @@ try {
   }
   const initial = await call('load_profile_activity', { profileId: profiles[0].id }); await close();
   await writeFile(join(fixture.dirs.control, 'activity-history-fixture.json'), JSON.stringify({ purpose: 'openusage-native-activity-history-v1', profileId: profiles[0].id, initialRunId: initial.collectionRunId }), { mode: 0o600, flag: 'wx' });
-  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } })); assert.equal(evidence.seed.syntheticAcceptedSnapshotsAdded, 21);
+  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin', OPENUSAGE_NATIVE_FIXTURE_ROOT: dirname(fixture.root) } })); assert.equal(evidence.seed.syntheticAcceptedSnapshotsAdded, 21);
   await open(); await archive(profiles[0]);
   const before = await liveHashes(), source = await oracle('archived profiles and all saved application fields'), sessionsBefore = await sessions();
   assert.equal(source.activity_summaries.filter(row => row.profile_id === profiles[0].id).length, 22); assert.equal(source.profiles.find(row => row.id === profiles[0].id).archived, '1');

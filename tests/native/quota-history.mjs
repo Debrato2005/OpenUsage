@@ -137,7 +137,7 @@ try {
   }
   const otherBefore = await call('load_profile_quota', { profileId: profiles[1].id });
   await close();
-  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
+  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin', OPENUSAGE_NATIVE_FIXTURE_ROOT: dirname(fixture.root) } }));
   await open(); const before = await liveHashes();
   const firstPage = await call('load_profile_quota_history', { profileId: profiles[0].id, beforeRunId: null });
   assert.equal(firstPage.entries.length, 20); assert.ok(firstPage.nextBeforeRunId);

@@ -68,13 +68,15 @@ fn main() {
         "Supply the private fixture root and selected profile UUID."
     );
     let root = PathBuf::from(&args[1]);
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .unwrap();
+    let temporary = env::var_os("OPENUSAGE_NATIVE_FIXTURE_ROOT").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.recovery/tmp"),
+        Into::into,
+    );
+    let temporary = temporary.canonicalize().unwrap();
     assert!(
         root.is_absolute()
-            && root.parent() == Some(repository.join(".recovery/tmp").as_path())
+            && root.canonicalize().unwrap() == root
+            && root.parent() == Some(temporary.as_path())
             && root
                 .file_name()
                 .unwrap()
