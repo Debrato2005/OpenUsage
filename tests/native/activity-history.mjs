@@ -119,7 +119,7 @@ try {
   const initialQuota = await call('load_profile_quota', { profileId: profiles[0].id });
   await close();
   await writeFile(join(fixture.dirs.control, 'activity-history-fixture.json'), JSON.stringify({ purpose: 'openusage-native-activity-history-v1', profileId: profiles[0].id, initialRunId: initial.collectionRunId }), { mode: 0o600, flag: 'wx' });
-  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
+  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin', OPENUSAGE_NATIVE_FIXTURE_ROOT: dirname(fixture.root) } }));
   assert.equal(evidence.seed.syntheticAcceptedSnapshotsAdded, 21); assert.equal(evidence.seed.sourceKind, 'test_fixture');
   await open();
   const before = await liveHashes(), beforeTables = await oracle('before history browsing');
