@@ -176,8 +176,7 @@ for (const [name, ids] of [['distinct', ['alpha', 'beta']], ['provisional', [nul
   });
 }
 
-// OQ-1. Equal timestamps and email, distinct counts. Neither an unknown ID, a missing
-// ID nor a verified ID at another provider can borrow the matching OpenAI profile.
+// SC-071 and OQ-1. Even a matching creator ID cannot verify who incurred a turn.
 await journey('log-attribution', async d => {
   await setup(d, [account(1, 'alpha'), account(2, null), account(3, 'other-id', 'other')]);
   await scanned(d);
@@ -187,8 +186,8 @@ await journey('log-attribution', async d => {
   assert.deepEqual(view.tools.map(t => [t.tool, t.totalTokens]), [['codex', '19000']]);
   const { logAllocations } = await step(d, 'settle');
   assert.ok(Array.isArray(logAllocations), 'OQ-1 saved profile and Unattributed totals missing');
-  assert.deepEqual(logAllocations.map(a => [a.tool, a.profileId, a.totalTokens]).sort(),
-    [['codex', id(1), '4600'], ['codex', null, '14400']].sort());
+  assert.deepEqual(logAllocations.map(a => [a.tool, a.profileId, a.totalTokens]),
+    [['codex', null, '19000']]);
 }, prepare(async f => {
   for (const [i, key] of ['alpha', undefined, 'unknown', 'other-id'].entries()) {
     const rows = records();
