@@ -118,7 +118,6 @@ impl Devices<'_> {
         ok
     }
 
-    #[cfg(feature = "native-test")]
     fn simulated(&self) -> bool {
         let text = match fs::read_to_string(self.root.join("dmabuf-probe")) {
             Ok(text) => text,
@@ -137,8 +136,9 @@ impl Devices<'_> {
 }
 
 pub fn probe() -> bool {
-    #[cfg(feature = "native-test")]
-    if let Some(root) = std::env::var_os("OPENUSAGE_NATIVE_GPU_ROOT") {
+    if cfg!(feature = "native-test")
+        && let Some(root) = std::env::var_os("OPENUSAGE_NATIVE_GPU_ROOT")
+    {
         let root = Path::new(&root);
         return root.is_absolute()
             && Devices {
