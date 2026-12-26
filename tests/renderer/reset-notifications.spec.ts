@@ -183,28 +183,39 @@ test('closing notification preferences discards a late load before reopening', a
 
 test('a save reply from a previous Settings visit cannot replace a new choice or clear its busy state', async ({ page }) => {
   await open(page, { deferSave: true });
+  // Rust stores a save and answers with what it now holds. Returns how many saves were out just before this reply.
+  const reply = (index: number) => page.evaluate(index => {
+    const state = (window as unknown as FixtureWindow).resetNotificationFixture, sent = state.saves.length;
+    state.value = (state.calls.filter(call => call.command === 'save_notification_preferences')[index]!.args as { preferences: NotificationPreferences }).preferences;
+    state.saves[index]!.resolve(state.value);
+    return sent;
+  }, index);
   await toggle(page).click(); await enabled(page).click();
   await expect.poll(async () => (await saves(page)).length).toBe(1);
   await expect(enabled(page), 'the choice shows while its save runs').toBeChecked();
   await expect(saving(page)).not.toHaveCount(0);
   await navigate(page, 'overview'); await navigate(page, 'settings', 'notifications');
-  await expect(enabled(page)).not.toBeChecked();
   await usageEnabled(page).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).resetNotificationFixture.saves.length)).toBe(2);
-  await page.evaluate(value => { (window as unknown as FixtureWindow).resetNotificationFixture.saves[0]!.resolve({ ...value, reset: { ...value.reset, enabled: true }, usage: { ...value.usage, enabled: true }, authentication: { ...value.authentication, enabled: true }, collectionFailure: { ...value.collectionFailure, enabled: true } }); }, defaults);
+  await expect(usageEnabled(page), 'the new choice shows while it waits').toBeChecked();
   await expect(saving(page)).not.toHaveCount(0);
   await expect(savedStatus(page)).toHaveCount(0);
-  await expect(enabled(page)).not.toBeChecked();
-  await expect(usageEnabled(page)).toBeChecked();
+  // A save carries every preference, so the second one waits for the first and keeps its choice.
+  expect(await reply(0), 'one save at a time').toBe(1);
+  await expect.poll(async () => (await saves(page)).length).toBe(2);
+  await expect(enabled(page), 'the first choice is saved').toBeChecked();
+  await expect(usageEnabled(page), 'the first reply does not hold the new choice').toBeChecked();
   await expect(authenticationEnabled(page)).not.toBeChecked();
   await expect(collectionFailureEnabled(page)).not.toBeChecked();
-  await page.evaluate(value => { (window as unknown as FixtureWindow).resetNotificationFixture.saves[1]!.resolve({ ...value, usage: { ...value.usage, enabled: true } }); }, defaults);
+  await expect(saving(page)).not.toHaveCount(0);
+  await expect(savedStatus(page)).toHaveCount(0);
+  await reply(1);
   await expect(savedStatus(page)).toBeVisible();
   await expect(saving(page)).toHaveCount(0);
-  await expect(usageEnabled(page)).toBeChecked();
-  await expect(usageEnabled(page)).toBeEnabled();
-  await expect(enabled(page)).not.toBeChecked();
-  expect((await saves(page)).map(value => [value.reset.enabled, value.usage.enabled])).toEqual([[true, false], [false, true]]);
+  for (const rule of [enabled(page), usageEnabled(page)]) { await expect(rule).toBeChecked(); await expect(rule).toBeEnabled(); }
+  await expect(authenticationEnabled(page)).not.toBeChecked();
+  await expect(collectionFailureEnabled(page)).not.toBeChecked();
+  const kept = { ...defaults, reset: { ...defaults.reset, enabled: true } };
+  expect(await saves(page)).toEqual([kept, { ...kept, usage: { ...defaults.usage, enabled: true } }]);
 });
 
 test('notification settings remain readable and keyboard accessible at 360 pixels with enlarged text', async ({ page }) => {
