@@ -168,16 +168,32 @@ export class NativeDriver {
     assert.match(profileId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
     await this.navigate('accounts');
     const visiblePanel = `[data-profile-id="${profileId}"]`;
-    if (!await this.execute('const node=document.querySelector(arguments[0]);return Boolean(node&&!node.hidden&&node.getClientRects().length);', [visiblePanel])) {
-      if (await this.execute('return Boolean(document.querySelector("[data-profile-id]:not([hidden]) [data-inspector-close]")?.getClientRects().length);')) {
-        await this.click('[data-profile-id]:not([hidden]) [data-inspector-close]');
-      }
-      if (!await this.execute('const row=document.querySelector(arguments[0]);return Boolean(row&&row.getClientRects().length);', [`[data-account-row="${profileId}"]`])) {
-        if (await this.execute('const details=document.querySelector(".archived-profiles");return Boolean(details&&!details.open);')) await this.click('.archived-profiles > summary');
-      }
-      await this.click(`[data-account-row="${profileId}"]`);
+    // The default inspector follows the quota sort until a row is explicitly selected.
+    const row = `[data-account-row="${profileId}"]`;
+    // A resize keeps the inspector open only while focus is inside it. Keep the reference
+    // in the page so WebDriver cannot reject a detached element before the isConnected check.
+    await this.execute(`
+      const panel = document.querySelector(arguments[0]);
+      window.__profileReadingsFocus = panel?.contains(document.activeElement) ? document.activeElement : null;
+    `, [visiblePanel]);
+    if (await this.execute('return Boolean(document.querySelector("[data-profile-id]:not([hidden]) [data-inspector-close]")?.getClientRects().length);')) {
+      await this.click('[data-profile-id]:not([hidden]) [data-inspector-close]');
+      await waitFor(() => this.execute('return Boolean(document.querySelector(".accounts-inspector[inert]") && document.querySelector(".accounts-main:not([inert])"));'), 'account list available after closing inspector');
     }
-    await waitFor(async () => this.execute('const node=document.querySelector(arguments[0]);return Boolean(node&&!node.hidden&&node.getClientRects().length);', [visiblePanel]), 'visible profile readings');
+    await waitFor(() => this.execute('return Boolean(document.querySelector(arguments[0]));', [row]), 'requested account row');
+    if (await this.execute('return Boolean(document.querySelector(arguments[0]).closest(".archived-profiles:not([open])"));', [row])) {
+      await this.click('.archived-profiles > summary');
+    }
+    await this.click(row);
+    await waitFor(async () => this.execute('const node=document.querySelector(arguments[0]);return Boolean(node&&!node.hidden&&node.getClientRects().length&&document.querySelector(arguments[1])?.getAttribute("aria-pressed")==="true");', [visiblePanel, row]), 'visible profile readings');
+    await this.execute(`
+      const element = window.__profileReadingsFocus;
+      delete window.__profileReadingsFocus;
+      if (element?.isConnected && document.querySelector(arguments[0])?.contains(element)) {
+        element.focus();
+        if (document.activeElement !== element) throw new Error("Profile readings focus was not restored");
+      }
+    `, [visiblePanel]);
   }
 
   // Settings shows one pane at a time, and its list opens them.

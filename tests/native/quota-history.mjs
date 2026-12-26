@@ -44,7 +44,18 @@ async function showHistory(profile) {
   if (!await driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [selector])) await driver.click(selector);
   await waitFor(() => driver.execute('return document.querySelectorAll(arguments[0]+" [data-quota-history-run]").length>0;', [`[data-quota-history="${profile.id}"]`]), 'visible saved quota history');
 }
-async function rows() { return driver.execute('return [...document.querySelectorAll("[data-quota-history-run]")].map(node=>node.getAttribute("data-quota-history-run"));'); }
+const rows = profile => driver.execute(`
+  const rows = [...document.querySelectorAll("[data-quota-history-run]")];
+  return rows.filter(node => {
+    const inspector = node.closest("[data-profile-id]");
+    const visible = node.getClientRects().length > 0;
+    if (inspector?.hidden && !visible) return false;
+    if (!visible || !inspector || inspector.hidden || inspector.dataset.profileId !== arguments[0]) {
+      throw new Error("Quota history outside the visible selected profile");
+    }
+    return true;
+  }).map(node => node.dataset.quotaHistoryRun);
+`, [profile.id]);
 async function clickButton(text) {
   const element = await driver.execute('return [...document.querySelectorAll("[data-quota-history] button")].find(node=>node.textContent.trim()===arguments[0]);', [text]);
   assert.ok(element); await driver.request('POST', `/session/${driver.session}/element/${element['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
@@ -149,8 +160,8 @@ try {
     assert.equal(entry.sourceKind, 'test_fixture');
   }
   assert.equal((await driver.invoke('load_profile_quota_history', { profileId: profiles[1].id, beforeRunId: firstPage.nextBeforeRunId })).ok, false);
-  await showHistory(profiles[0]); assert.deepEqual(await rows(), firstPage.entries.map(row => row.collectionRunId));
-  await clickButton('Older readings'); await waitFor(async () => (await rows()).length === 2, 'native older-page rendering'); assert.deepEqual(await rows(), nextPage.entries.map(row => row.collectionRunId));
+  await showHistory(profiles[0]); assert.deepEqual(await rows(profiles[0]), firstPage.entries.map(row => row.collectionRunId));
+  await clickButton('Older readings'); await waitFor(async () => (await rows(profiles[0])).length === 2, 'native older-page rendering'); assert.deepEqual(await rows(profiles[0]), nextPage.entries.map(row => row.collectionRunId));
   const zero = nextPage.entries.find(row => row.limits[0]?.primary?.usedPercent === 0); assert.ok(zero);
   await driver.click(`[data-quota-history-run="${zero.collectionRunId}"] > button`);
   // The snapshot opens in the detail panel.
@@ -164,7 +175,7 @@ try {
   await driver.screenshot(join(output, 'quota-history-native.png')); evidence.screenshots.push('quota-history-native.png');
   evidence.screenshots.push(...await captureHistoryThemes(driver, output, 'quota-history-audit'));
   await driver.closeDetail();
-  await clickButton('Newer readings'); await waitFor(async () => (await rows()).length === 20, 'native newer-page rendering');
+  await clickButton('Newer readings'); await waitFor(async () => (await rows(profiles[0])).length === 20, 'native newer-page rendering');
   const selection = { profileId: profiles[0].id, format: 'csv', includeIdentifiers: false, confirmed: true };
   const filesBeforeRefusal = await exportNames();
   for (const args of [{ ...selection, confirmed: false }, { ...selection, extra: 'refuse' }, { ...selection, profileId: '../outside' }, { ...selection, format: 'xml' }]) {
@@ -182,7 +193,7 @@ try {
   assert.equal(redactedText.includes(fixture.root), false);
   for (const row of [...firstPage.entries, ...nextPage.entries]) { assert.equal(redactedText.includes(row.collectionRunId), false); assert.equal(redactedText.includes(row.bindingId), false); }
 
-  await showHistory(profiles[1]); const otherHistory = await call('load_profile_quota_history', { profileId: profiles[1].id, beforeRunId: null }); assert.equal(otherHistory.entries.length, 1); assert.deepEqual(await rows(), [otherBefore.collectionRunId]);
+  await showHistory(profiles[1]); const otherHistory = await call('load_profile_quota_history', { profileId: profiles[1].id, beforeRunId: null }); assert.equal(otherHistory.entries.length, 1); assert.deepEqual(await rows(profiles[1]), [otherBefore.collectionRunId]);
   const otherReceipt = await call('export_quota_history', { profileId: profiles[1].id, format: 'json', includeIdentifiers: true, confirmed: true });
   const otherExport = await readExport(otherReceipt.fileName, 'json'); assertHistory(otherExport, 1, true, profiles[1]);
   assert.equal(new Set(otherExport.map(record => record.collection_run_id)).has(otherBefore.collectionRunId), true);
@@ -191,7 +202,7 @@ try {
   await driver.openProfileOptions(profiles[0].id); await driver.archiveProfile(profiles[0].id);
   await waitFor(async () => (await call('list_profiles')).profiles.find(profile => profile.id === profiles[0].id)?.archived, 'archived profile retains history');
   await close(); await open();
-  await showHistory(profiles[0]); assert.deepEqual(await rows(), firstPage.entries.map(row => row.collectionRunId));
+  await showHistory(profiles[0]); assert.deepEqual(await rows(profiles[0]), firstPage.entries.map(row => row.collectionRunId));
   const afterRestart = await call('load_profile_quota_history', { profileId: profiles[0].id, beforeRunId: null }); assert.deepEqual(afterRestart, firstPage);
   const archivedBefore = await liveHashes();
   const identified = await guiExport(profiles[0], 'json', true); assertHistory(identified, 22, true, profiles[0]);

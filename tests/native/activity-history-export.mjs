@@ -19,7 +19,6 @@ const evidence = { requirement: 'NATIVE-ACTIVITY-HISTORY-EXPORT-001', result: 'f
 let fixture, driver, sequence = 0;
 const profiles = [];
 const call = async (command, args) => { const response = await driver.invoke(command, args); assert.equal(response.ok, true, `${command}: ${JSON.stringify(response)}`); return response.value; };
-const metrics = value => { const copy = structuredClone(value); if (copy) delete copy.freshness; return copy; };
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready activity history workspace');
@@ -194,7 +193,8 @@ try {
     const initial = await call('load_profile_activity', { profileId: profile.id });
     assert.equal(initial.sourceKind, 'test_fixture'); assert.equal(initial.summary.lifetimeTokens, '9007199254740993');
   }
-  const initial = await call('load_profile_activity', { profileId: profiles[0].id }), otherBefore = metrics(await call('load_profile_activity', { profileId: profiles[1].id }));
+  const initial = await call('load_profile_activity', { profileId: profiles[0].id }), otherBefore = await call('load_profile_activity', { profileId: profiles[1].id });
+  assert.equal(otherBefore.monitoring, 'running');
   const initialQuota = await call('load_profile_quota', { profileId: profiles[0].id });
   await close();
   await writeFile(join(fixture.dirs.control, 'activity-history-fixture.json'), JSON.stringify({ purpose: 'openusage-native-activity-history-v1', profileId: profiles[0].id, initialRunId: initial.collectionRunId }), { mode: 0o600, flag: 'wx' });
@@ -234,7 +234,7 @@ try {
   assert.equal(identified.filter(row => row.record_kind === 'activity_daily_history').length, expectedDefault.retainedDayCount * 2);
   const other = await exported(profiles[1], true); assertExpected(other, expectedRecords(tables, profiles[1], true));
   assert.equal(JSON.stringify(other).includes(profiles[0].id), false);
-  assert.deepEqual(metrics(await call('load_profile_activity', { profileId: profiles[1].id })), otherBefore);
+  assert.deepEqual(await call('load_profile_activity', { profileId: profiles[1].id }), { ...otherBefore, monitoring: 'stopped', freshness: 'unknown' });
   // These two calls check the shared native file writer routes without repeating
   // the existing current-reading and quota-history export qualification.
   const latest = await exported(profiles[1], true, 'export_saved_readings');
