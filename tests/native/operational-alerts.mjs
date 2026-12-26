@@ -1,3 +1,4 @@
+import { savedMeasurements } from './saved-quota.mjs';
 import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
 import { loginVerifierDigest } from './login-verifier.mjs';
@@ -27,8 +28,24 @@ const home = profile => join(workspace, 'profiles', profile.id);
 const history = () => call('load_alert_history');
 const serviceKinds = new Set(['authentication_required', 'collection_failure']);
 const operational = value => value.events.filter(event => serviceKinds.has(event.kind));
-const cached = async profile => ({ quota: await call('load_profile_quota', { profileId: profile.id }), activity: await call('load_profile_activity', { profileId: profile.id }) });
-function metrics(value) { const copy = structuredClone(value); for (const row of Object.values(copy)) if (row) delete row.freshness; return copy; }
+async function cached(profile) {
+  const startedAt = Date.now();
+  const quota = await call('load_profile_quota', { profileId: profile.id });
+  return { quota: quota && savedMeasurements(quota, startedAt), activity: await call('load_profile_activity', { profileId: profile.id }) };
+}
+async function metrics(value) {
+  const { quota, activity } = structuredClone(value);
+  const status = await call('load_monitoring');
+  assert.equal(quota.monitoring, status.profiles.find(row => row.profileId === quota.profileId).state);
+  assert.equal(activity.monitoring, status.state);
+  assert.deepEqual(activity.dailyUsageBuckets, []);
+  for (const row of [quota, activity]) {
+    assert.ok(['fresh', 'stale', 'unknown'].includes(row.freshness));
+    delete row.freshness;
+    delete row.monitoring;
+  }
+  return { quota, activity };
+}
 async function mode(profile, selected) { const path = join(home(profile), 'synthetic-collection-config.json'); await writeFile(`${path}.next`, JSON.stringify({ mode: selected }) + '\n', { mode: 0o600 }); await rename(`${path}.next`, path); }
 async function observations(profile) { try { return (await readFile(join(home(profile), 'synthetic-collection-observations.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }
 async function submissions() { try { return (await readFile(join(fixture.dirs.control, 'notification-submissions.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }
@@ -172,7 +189,7 @@ try {
   await driver.click(`[data-login-start="${control.id}"]`);
   await waitFor(async () => Boolean((await cached(control)).quota && (await cached(control)).activity), 'GUI accepted quota and activity');
   for (const profile of [signedOut, unknown, failing]) await read(profile, 'success');
-  const snapshots = new Map(); for (const profile of [control, signedOut, unknown, failing]) { const value = await cached(profile); assert.equal(value.quota.sourceKind, 'test_fixture'); assert.equal(value.activity.sourceKind, 'test_fixture'); assert.equal(value.quota.limits[0].primary.usedPercent, 25); assert.equal(value.activity.summary.lifetimeTokens, '9007199254740993'); snapshots.set(profile.id, metrics(value)); }
+  const snapshots = new Map(); for (const profile of [control, signedOut, unknown, failing]) { const value = await cached(profile); assert.equal(value.quota.sourceKind, 'test_fixture'); assert.equal(value.activity.sourceKind, 'test_fixture'); assert.equal(value.quota.limits[0].primary.usedPercent, 25); assert.equal(value.activity.summary.lifetimeTokens, '9007199254740993'); snapshots.set(profile.id, await metrics(value)); }
   await read(initial, 'signed_out', 'provider_authentication_required');
   await read(unknown, 'unknown', 'provider_account_identity_unavailable');
   assert.deepEqual(operational(await history()), [], 'Initial signed-out and missing identity cannot assert an expired authorized session.');
@@ -185,7 +202,7 @@ try {
   assert.equal(events.filter(event => event.kind === 'authentication_required' && event.profileId === signedOut.id).length, 1);
   assert.equal(events.filter(event => event.kind === 'collection_failure' && event.profileId === failing.id).length, 1);
   for (const event of events) { assert.equal(event.sourceKind, 'test_fixture'); assert.equal(event.deliveryState, 'queued'); assert.deepEqual(Object.keys(event).sort(), ['deliveryState', 'evidenceAtUtc', 'id', 'kind', 'profileId', 'profileLabel', 'sourceKind']); }
-  for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(metrics(await cached(profile)), snapshots.get(profile.id), 'Operational failures must preserve every cached measurement.');
+  for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(await metrics(await cached(profile)), snapshots.get(profile.id), 'Operational failures must preserve every cached measurement.');
   assert.equal((await call('list_profiles')).profiles.find(profile => profile.id === signedOut.id).connectionState, 'authentication_required');
   const waitDispatchPass = async () => {
     const start = await call('notification_dispatch_passes');
@@ -211,12 +228,12 @@ try {
   await driver.click(`[data-alert-history-event="${authEvent.id}"] .alert-history-event button`);
   await waitFor(() => driver.execute('const p=document.querySelector(`[data-workspace-view=accounts] [data-profile-id="${arguments[0]}"]`);return Boolean(p&&!p.hidden&&p.querySelector("h2 .profile-label")?.textContent===arguments[1]);', [signedOut.id, signedOut.label]), 'exact account recovery controls');
   await close(); await open(); assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('genuine-restart'), submittedRecords); assert.equal((await submissions()).length, 2);
-  for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(metrics(await cached(profile)), snapshots.get(profile.id));
+  for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(await metrics(await cached(profile)), snapshots.get(profile.id));
   const preview = await call('prepare_restore_preview', { fileName: archive.fileName, password: backupPassword }); await call('apply_restore', { previewId: preview.previewId, confirmed: true });
   assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('restore-or-undo'), submittedRecords); await waitDispatchPass(); assert.equal((await submissions()).length, 2);
   const undo = await call('prepare_checkpoint_restore_preview', { checkpointId: preview.checkpoint.id }); await call('apply_restore', { previewId: undo.previewId, confirmed: true });
   assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('restore-or-undo'), submittedRecords); await waitDispatchPass(); assert.equal((await submissions()).length, 2);
-  for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(metrics(await cached(profile)), snapshots.get(profile.id));
+  for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(await metrics(await cached(profile)), snapshots.get(profile.id));
   assert.equal(await hash(archivePath), archiveHash); assert.equal(await hash(protectedKey), keyHash);
   evidence.steps.push({ defaultOptOutAndExplicitGuiConsent: true, initialSignedOutRefused: true, missingIdentityRefused: true, firstTwoTransientFailuresDidNotAlert: true, exactlyOneThirdFailureAndOnePreviouslyAuthorizedSignedOutAlert: true, realQuietQueueAndTwoDesktopAcknowledgements: true, unchangedOtherProfileAndSavedMetrics: true, exactAccountHistoryRecovery: true, genuineRestartRetainedHistory: true, pendingArchiveRestoreAndUndoDidNotReplay: true, archiveAndProtectedKeyUnchanged: true });
   await close(); assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL); assert.equal(await hash(application), evidence.application.sha256); assert.equal(await hash(providerSource), providerDigest); evidence.result = 'passed';

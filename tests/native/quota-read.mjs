@@ -1,3 +1,4 @@
+import { savedMeasurements } from './saved-quota.mjs';
 import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
 import assert from 'node:assert/strict';
@@ -118,16 +119,17 @@ async function quotaRetention() {
   evidence.observations = rows;
 }
 async function loadQuota(profile = first) {
+  const startedAt = Date.now();
   const response = await driver.invoke('load_profile_quota', { profileId: profile.id });
   assert.equal(response.ok, true);
   if (response.value === null) return null;
   const value = response.value;
-  assert.deepEqual(Object.keys(value).sort(), ['accepted', 'availableResetCredits', 'bindingId', 'collectionRunId', 'coverage', 'freshness', 'identityConfidence', 'limits', 'monitoring', 'observedAtUtc', 'profileId', 'providerVersion', 'resetCreditDetails', 'scope', 'sourceKind', 'verifiedIdentityKey']);
+  assert.deepEqual(Object.keys(value).sort(), ['accepted', 'audit', 'availableResetCredits', 'bindingId', 'collectionRunId', 'coverage', 'freshness', 'identityConfidence', 'limits', 'monitoring', 'observedAtUtc', 'profileId', 'providerVersion', 'resetCreditDetails', 'scope', 'sourceKind', 'verifiedIdentityKey']);
   assert.equal(value.profileId, profile.id); assert.equal(value.accepted, true); assert.equal(value.identityConfidence, 'provisional'); assert.equal(value.verifiedIdentityKey, null); assert.equal(value.sourceKind, 'test_fixture'); assert.equal(value.providerVersion, '0.163.0'); assert.equal(value.monitoring, 'stopped'); assert.equal(value.coverage, 'unknown'); assert.equal(value.scope, 'account_quota_with_unknown_application_scope');
   for (const name of ['bindingId', 'collectionRunId']) assert.match(value[name], /^[0-9a-f-]{36}$/);
   assert.ok(['fresh', 'stale', 'unknown'].includes(value.freshness)); assert.ok(Number.isFinite(Date.parse(value.observedAtUtc)));
-  for (const limit of value.limits) for (const window of [limit.primary, limit.secondary].filter(Boolean)) { assert.deepEqual(Object.keys(window).sort(), ['derivedRemainingPercent', 'label', 'resetState', 'resetsAtUnix', 'usedPercent', 'windowDurationMins']); assert.ok(['expected', 'due', 'unconfirmed', 'confirmed'].includes(window.resetState)); }
-  return value;
+  for (const limit of value.limits) for (const window of [limit.primary, limit.secondary].filter(Boolean)) { assert.deepEqual(Object.keys(window).sort(), ['derivedRemainingPercent', 'label', 'pace', 'resetState', 'resetsAtUnix', 'usedPercent', 'windowDurationMins']); assert.ok(['expected', 'due', 'unconfirmed', 'confirmed'].includes(window.resetState)); }
+  return savedMeasurements(value, startedAt);
 }
 const withoutFreshness = ({ freshness, ...value }) => value;
 async function quotaOracle(label, mode = 'database', input) {

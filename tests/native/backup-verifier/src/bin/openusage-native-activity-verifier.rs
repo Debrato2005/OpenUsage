@@ -209,6 +209,12 @@ fn state(connection: &Connection, include_profile_state: bool, all_tables: bool)
             ("usage_account_amounts", "kind"),
         ]);
     }
+    if schema_version(connection) >= 30 {
+        selected.extend([
+            ("sharing_receipts", "service"),
+            ("private_sync_parts", "part_index"),
+        ]);
+    }
     if include_profile_state {
         selected.extend([("profiles", "id"), ("settings", "id"), ("accounts", "id")]);
     }
@@ -255,7 +261,9 @@ fn state(connection: &Connection, include_profile_state: bool, all_tables: bool)
                             .into(),
                     ),
                     ValueRef::Real(value) if all_tables => json!(value),
-                    ValueRef::Blob(value) if all_tables => {
+                    ValueRef::Blob(value)
+                        if all_tables || (table == "private_sync_parts" && name == "packet") =>
+                    {
                         Value::String(value.iter().map(|byte| format!("{byte:02x}")).collect())
                     }
                     _ => panic!("Unexpected activity field encoding."),
