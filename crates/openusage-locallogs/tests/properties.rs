@@ -569,16 +569,57 @@ fn date_and_hour_parsers_cover_calendar_boundaries_and_reject_impossible_dates()
 
 #[test]
 fn tiered_fallback_is_estimated_and_has_a_distinct_tool_revision() {
-    use openusage_locallogs::pricing::tool_table_revision;
+    use openusage_locallogs::pricing::{OverrideRate, tool_table_revision};
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let base_rate = OverrideRate {
+        input_micros_per_m: 1_500_000,
+        output_micros_per_m: 7_500_000,
+        cache_read_micros_per_m: 75_000,
+        estimated: false,
+        source: "Google Cloud Vertex AI / AI Studio list pricing",
+        verified_date: "2026-12-19",
+    };
+    let expected_rate_table = [
+        ("gemini-4-hydrogen", base_rate),
+        ("gemini-4-helium", base_rate),
+        (
+            "gemini-4-hydrogen-tiered-high",
+            OverrideRate {
+                estimated: true,
+                ..base_rate
+            },
+        ),
+    ];
+    let table_hash = |rows: &[(&str, OverrideRate)]| {
+        let mut hash = DefaultHasher::new();
+        rows.hash(&mut hash);
+        hash.finish()
+    };
+
     let estimate = |model| estimate_micros("antigravity", model, 1_000_000, 0, 0, 0).unwrap();
     let base = estimate("gemini-4-hydrogen");
     let fallback = estimate("gemini-4-hydrogen-tiered-high");
+    assert!(
+        !override_rate("antigravity", "gemini-4-hydrogen")
+            .unwrap()
+            .estimated
+    );
+    assert!(
+        override_rate("antigravity", "gemini-4-hydrogen-tiered-high")
+            .unwrap()
+            .estimated
+    );
     assert!(!base.estimated);
     assert!(fallback.estimated);
     assert_eq!(fallback.micros, base.micros);
     assert_eq!(fallback.micros, 1_500_000);
-    assert_ne!(
-        tool_table_revision("antigravity"),
-        tool_table_revision("codex")
-    );
+
+    let antigravity_rev = tool_table_revision("antigravity");
+    let codex_rev = tool_table_revision("codex");
+    assert_eq!(antigravity_rev, table_hash(&expected_rate_table));
+    assert_eq!(codex_rev, table_hash(&[]));
+    assert_ne!(antigravity_rev, 0);
+    assert_ne!(antigravity_rev, 1);
+    assert_ne!(antigravity_rev, codex_rev);
 }
