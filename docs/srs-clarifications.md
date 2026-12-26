@@ -33,6 +33,8 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 
 ## SC-071. Account and project token breakdowns
 
+**Owner decision, 26 December 2026.** Build explicitly labelled device estimates by recorded session account, including opted-in projects. OU-LOG-015 and §21 permit local grouping. OU-ID-013 and OQ-1 still forbid using those clues as verified identity or assigning them to connected profiles without proof. Always distinguish estimates and incomplete coverage. No changes to provider sign-in, switching or quota collection. See [account and project breakdowns](identity-contract.md#account-and-project-breakdowns).
+
 Owner priority, 26 December. Monitor multiple connected accounts without switching accounts, routing requests or pooling allowances. Show each account’s reported limits separately from its measured token usage. For an opted-in project, show contributing accounts and their tokens for the selected period, with the reverse project breakdown per account. Count distinct verified accounts and disclose incomplete coverage. Keep unmatched usage visible without guessing. OQ-1, OU-ID-001–013, OU-PROJ-001–004 and SC-048 still apply. Provider terms and live identity evidence are required before enabling a verified claim. See the [identity contract](identity-contract.md#account-and-project-breakdowns).
 
 ## SC-070. Refresh proof, unpriced models and a failed presentation read
