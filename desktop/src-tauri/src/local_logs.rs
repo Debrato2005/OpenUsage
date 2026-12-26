@@ -2057,11 +2057,15 @@ pub fn scan_local_logs(
 ) -> Result<LocalLogsView, CommandError> {
     let _: LoadArgs = arguments(&request)?;
     let worker = Arc::clone(&service.4);
+    let scan = worker.status();
     let detected = detect_user_home();
-    service.access(move |w| {
+    let mut result = service.access(move |w| {
         w.register_new_log_tools(&detected)?;
-        view(w, &detected, worker.scan_now())
-    })
+        view(w, &detected, scan)
+    })?;
+    // Wake the scan worker only after releasing `svc.0` so its detection never observes the lock.
+    result.scan = worker.scan_now();
+    Ok(result)
 }
 
 /// Saves the chosen tools, then starts a scan (OU-LOG-001, OU-LOG-002).
@@ -2109,8 +2113,9 @@ pub fn save_local_log_consent(
 ) -> Result<LocalLogsView, CommandError> {
     let args: ConsentArgs = arguments(&request)?;
     let worker = Arc::clone(&service.4);
+    let scan = worker.status();
     let detected = detect_user_home();
-    service.access(move |w| {
+    let mut result = service.access(move |w| {
         if let Some(token) = args.replacement {
             let [tool] = args.tools.as_slice() else {
                 return Err(CommandError::InvalidArguments);
@@ -2126,8 +2131,11 @@ pub fn save_local_log_consent(
         } else {
             consent(w, &detected, &args.tools, &args.withdrawn)?;
         }
-        view(w, &detected, worker.queue())
-    })
+        view(w, &detected, scan)
+    })?;
+    // Wake the scan worker only after releasing `svc.0` so its detection never observes the lock.
+    result.scan = worker.queue();
+    Ok(result)
 }
 
 #[cfg(all(test, unix))]
