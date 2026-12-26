@@ -10,6 +10,11 @@
 .accounts-workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) clamp(20rem, 27vw, 25.625rem); min-width: 0; min-height: 0; overflow: auto; }
 .accounts-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .accounts-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; padding-bottom: 1rem; overflow: auto; scrollbar-width: thin; }
+.accounts-find { display: flex; align-items: center; gap: .75rem; padding: .625rem 1rem .125rem; }
+.accounts-find input { flex: 0 1 17rem; min-width: 0; height: 2rem; padding: 0 .625rem; font-size: .8125rem; }
+.accounts-find input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.accounts-find span { color: var(--muted); font-size: .8125rem; white-space: nowrap; }
+.accounts-none { margin: 1rem 1.25rem; color: var(--muted); font-size: .8125rem; }
 .accounts-banners { padding: 0 1rem; display: grid; gap: .5rem; }
 .accounts-banners > :is(.profile-capacity:not(.sr-only), .profile-status, .operation-error, .profile-actions) { margin: .5rem 0 0; }
 .accounts-banners > :is(.profile-capacity:not(.sr-only), .profile-status, .operation-error, .profile-actions):last-child { margin-bottom: .25rem; }

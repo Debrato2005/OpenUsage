@@ -1,5 +1,5 @@
 import { isProfileView, isSavedProfileQuota } from './contracts';
-import { present, subscribePresentation } from './presentation';
+import { present, presentation, subscribePresentation } from './presentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountActionRequest } from './account-actions';
 import {
@@ -70,6 +70,12 @@ type Failure = {
 type FocusTarget = 'create' | 'rename' | 'error'
   | { id: string; action: 'options' | 'rename' | 'restore' | 'row' };
 
+/** Each account matches by itself, so an email never joins two of them (OU-UI-005). */
+function matches({ label, returnedEmail }: ProfileRecord, query: string): boolean {
+  const words = query.trim().toLocaleLowerCase();
+  return [label, returnedEmail].some(text => text?.toLocaleLowerCase().includes(words));
+}
+
 function invalidLabel(value: string): boolean {
   if (new TextEncoder().encode(value).length > 1024 || /\p{Cc}/u.test(value)) return true;
   const length = Array.from(value.trim()).length;
@@ -126,6 +132,7 @@ export function ProfileManager({
   const [newProvider, setNewProvider] = useState<ProfileProvider>('codex');
   const [newAuthMode, setNewAuthMode] = useState<ProfileAuthMode>('device_code');
   const [createOpen, setCreateOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const [archiveQuery, setArchiveQuery] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [reconnectProfiles, setReconnectProfiles] = useState<Record<string, boolean>>({});
@@ -241,6 +248,7 @@ export function ProfileManager({
   // The names change with presentation mode. A sign-in that runs here goes on.
   useEffect(() => subscribePresentation(() => {
     setEditing(null);
+    if (presentation()) { setQuery(''); setArchiveQuery(''); }
     setView(view => view && present('list_profiles', view));
     void invoke('list_profiles').then(value => {
       if (!mounted.current) return;
@@ -259,8 +267,10 @@ export function ProfileManager({
   const quotasById = Object.fromEntries(Object.entries(quotaSnapshots).map(([id, snap]) => [id, snap.value]));
   const activeProfiles = view ? sortAccounts(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
   const providerGroups = view ? groupAccountsByProvider(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
+  const matchingGroups = providerGroups.map(group => ({ ...group, profiles: group.profiles.filter(profile => matches(profile, query)) })).filter(group => group.profiles.length > 0);
+  const matching = matchingGroups.reduce((count, group) => count + group.profiles.length, 0);
   const archivedProfiles = view ? view.profiles.filter(profile => profile.archived) : [];
-  const matchingArchived = archivedProfiles.filter(profile => profile.label.toLocaleLowerCase().includes(archiveQuery.trim().toLocaleLowerCase()));
+  const matchingArchived = archivedProfiles.filter(profile => matches(profile, archiveQuery));
   const selectedProfile = view?.profiles.find(profile => profile.id === selectedProfileId) ?? activeProfiles[0] ?? archivedProfiles[0] ?? null;
   const selectedId = selectedProfile?.id ?? null;
 
@@ -390,6 +400,7 @@ export function ProfileManager({
     void change(() => invoke('create_profile', { label: label.trim(), provider: selectedProvider, authMode, ...(apiKey && { apiKey }) }), { target: 'create', id: null }, next => {
       const added = next.profiles.filter(profile => !previousIds.has(profile.id));
       setLabel('');
+      setQuery('');
       setNewProvider('codex');
       setNewAuthMode('device_code');
       setCreateOpen(false);
@@ -531,6 +542,7 @@ export function ProfileManager({
   function restoreProfile(profile: ProfileRecord) {
     void change(() => invoke('set_profile_archived', { id: profile.id, archived: false }), { target: 'row', id: profile.id }, next => {
       setStatus(`Profile restored. ${next.activeProfiles} active.`);
+      setQuery('');
       setManaged(null);
       reportSelection.current?.(profile.id);
       setNarrowInspectorOpen(true);
@@ -722,9 +734,14 @@ export function ProfileManager({
     />}
     <div className="accounts-workspace" hidden={pageView === 'activity'} inert={pageView === 'activity'}>
       <div className="accounts-main" inert={narrowLayout && narrowInspectorOpen} aria-hidden={narrowLayout && narrowInspectorOpen || undefined}>
+        {activeProfiles.length > 0 && <div className="accounts-find">
+          <input type="search" aria-label="Find account" placeholder="Find account" autoComplete="off" spellCheck={false} value={query} onChange={event => setQuery(event.target.value)} />
+          <span role="status">{query.trim() && `${matching} of ${activeProfiles.length}`}</span>
+        </div>}
         <div className="accounts-scroll">
-          {activeProfiles.length > 0 && <AccountsTableHead />}
-          {view && providerGroups.map(group => <section key={group.provider} data-accounts-provider-group={group.provider} aria-label={`${group.provider} accounts`}>
+          {matching > 0 && <AccountsTableHead />}
+          {activeProfiles.length > 0 && matching === 0 && <p className="accounts-none">No matching accounts</p>}
+          {matchingGroups.map(group => <section key={group.provider} data-accounts-provider-group={group.provider} aria-label={`${group.provider} accounts`}>
             {providerGroups.length > 1 && <div className="accounts-provider-head"><ProviderBadge provider={group.provider} /><span>{group.profiles.length}</span></div>}
             <ul className="accounts-rows" aria-label={`${group.provider} accounts`}>
               {group.profiles.map((profile, index) => <AccountRow

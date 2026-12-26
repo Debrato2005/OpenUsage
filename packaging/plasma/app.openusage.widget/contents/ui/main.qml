@@ -11,6 +11,8 @@ PlasmoidItem {
 
     // This reads saved data only. The widget starts no reading and holds no account.
     readonly property string readCommand: "openusage status --json"
+    // The engine answers a command text that is already connected from its cache, so a fresh read needs another text.
+    readonly property string freshReadCommand: "openusage status  --json"
     readonly property string openCommand: "openusage app"
     readonly property var settings: Plasmoid.configuration
 
@@ -60,7 +62,6 @@ PlasmoidItem {
     function resetText(limit) {
         if (limit.reset === null) return i18n("Reset time Not available");
         const minutes = Math.floor((limit.reset - now) / 60000);
-        if (minutes < 0) return i18n("Reset time passed");
         const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60);
         return days > 0 ? i18n("Resets in %1d %2h", days, hours) : i18n("Resets in %1h %2m", hours, minutes % 60);
     }
@@ -97,14 +98,25 @@ PlasmoidItem {
         return [].concat(...status.profiles.map(profile => {
             const base = { profile: profile.id, label: profile.label, provider: profile.provider, account: states[profile.connectionState] ?? "" };
             const quota = profile.quota;
-            if (!quota.windows.length) return [Object.assign({ key: `${profile.id}//`, minutes: null, left: null, mark: "", reset: null, observed: null, pace: null }, base)];
+            if (!quota.windows.length) return [Object.assign({ key: `${profile.id}//`, minutes: null, left: null, due: false, mark: "", reset: null, observed: null, pace: null }, base)];
             const aged = quota.state === "stale" ? i18n("Stale") : quota.state === "unknown" ? i18n("Freshness unknown") : quota.audit && !quota.status ? i18n("No reading record") : "";
             return quota.windows.map(window => Object.assign({
                 key: `${profile.id}/${window.limitId}/${window.role}`, minutes: window.durationMins, left: window.remainingPercent,
-                mark: window.resetState === "due" ? i18n("Reset time passed") : aged, reset: time(window.resetsAtUtc), observed: time(quota.observedAtUtc),
+                due: window.resetState === "due", mark: aged, reset: time(window.resetsAtUtc), observed: time(quota.observedAtUtc),
                 pace: window.pace.state === "not_available" ? null : window.pace
             }, base));
         }));
+    }
+    function resetPassed(limit) {
+        return limit.due || limit.reset !== null && limit.reset <= now;
+    }
+    // A pace belongs to the window that ended, and only a new reading confirms the next one.
+    function markResets(rows) {
+        return rows.map(l => resetPassed(l) ? Object.assign({}, l, { due: true, mark: i18n("Reset due"), pace: null }) : l);
+    }
+    function tick() {
+        now = Date.now();
+        if (limits.some(l => !l.due && resetPassed(l))) limits = markResets(limits);
     }
     function take(code, output) {
         now = Date.now();
@@ -122,8 +134,18 @@ PlasmoidItem {
             text = code === 127 ? i18n("The openusage command was not found.") : i18n("The saved readings could not be read.");
         }
         globalPresentationMode = globalPresentation;
-        limits = next;
+        limits = markResets(next);
         problem = text || (next.length ? "" : i18n("No accounts yet"));
+    }
+    // Only a successful status can say that no sign-in runs. An older command has no field.
+    function noSignIn(code, output) {
+        try {
+            const reply = JSON.parse(output);
+            return code === 0 && reply.schemaVersion === 2 && !reply.error && Array.isArray(reply.profiles)
+                && (reply.signInActive === undefined || reply.signInActive === false);
+        } catch (error) {
+            return false;
+        }
     }
     function turn(step) {
         used = Date.now();
@@ -148,7 +170,7 @@ PlasmoidItem {
         interval: 30000
         repeat: true
         running: true
-        onTriggered: root.now = Date.now()
+        onTriggered: root.tick()
     }
 
     Plasmoid.icon: "utilities-system-monitor"
@@ -222,11 +244,26 @@ PlasmoidItem {
             onPointChanged: root.used = Date.now()
         }
         // The next page comes by itself while nobody uses the widget. Plasma sets the durations to zero for reduced motion.
+        // A closed popup hides its window and not this item.
+        readonly property bool cycling: root.settings.cycleEnabled && root.pages > 1 && full.visible && full.Window.visibility !== Window.Hidden
+            && !full.activeFocus && Kirigami.Units.longDuration > 1
+        function free() {
+            return full.cycling && Date.now() - root.used >= 60000;
+        }
         Timer {
             interval: Math.max(5, root.settings.cycleSeconds) * 1000
             repeat: true
-            running: root.settings.cycleEnabled && root.pages > 1 && full.visible && !full.activeFocus && Kirigami.Units.longDuration > 1
-            onTriggered: if (Date.now() - root.used >= 60000) root.page = (root.current + 1) % root.pages
+            running: full.cycling
+            onTriggered: if (full.free()) signInCheck.connectSource(root.freshReadCommand)
+        }
+        // A sign-in can start and end between two regular reads, so each page turn asks first.
+        P5Support.DataSource {
+            id: signInCheck
+            engine: "executable"
+            onNewData: (source, data) => {
+                disconnectSource(source);
+                if (full.free() && root.noSignIn(data["exit code"], data["stdout"])) root.page = (root.current + 1) % root.pages;
+            }
         }
 
         ColumnLayout {

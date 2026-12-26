@@ -20,7 +20,7 @@ const names = new Map<string, number>(), folders = new Map<string, number>();
 const numbered = (seen: Map<string, number>, word: string, name: string) => { if (!seen.has(name)) seen.set(name, seen.size + 1); return `${word} ${seen.get(name)}`; };
 const project = (name: string) => name === 'Unknown project' ? name : numbered(names, 'Project', name);
 const account = (id: string, label: string) => privateLabel(label) ? accountAlias(id) : label;
-const profiles = (view: ProfileView): ProfileView => ({ ...view, profiles: view.profiles.map(p => ({ ...p, label: account(p.id, p.label) })) });
+const profiles = (view: ProfileView): ProfileView => ({ ...view, profiles: view.profiles.map(({ returnedEmail: _, ...p }) => ({ ...p, label: account(p.id, p.label) })) });
 const row = (r: ProjectsReport['projects'][number]) => r.id === null ? r : { ...r, alias: project(r.alias) };
 const linked = <T extends { alias: string }>(list: T[]) => list.map(p => ({ ...p, alias: project(p.alias) }));
 const summary = <T extends TrayState | SurfacesState>(state: T): T => state.summary ? { ...state, summary: { ...state.summary, limits: state.summary.limits.map(l => ({ ...l, profileLabel: account(l.profileId, l.profileLabel), limitName: null })) } } : state;

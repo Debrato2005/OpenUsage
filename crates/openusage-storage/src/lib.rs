@@ -58,6 +58,7 @@ mod profiles;
 pub use profile_removal::{
     ProfileHistoryChoice, ProfileRemovalError, ProfileRemovalOutcome, ProfileRemovalRequest,
 };
+pub mod sign_in;
 mod subscriptions;
 pub use profiles::{
     ProfileAuthMode, ProfileConnectionState, ProfileEnvironment, ProfileError, ProfileProvider,

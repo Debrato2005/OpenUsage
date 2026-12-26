@@ -7,7 +7,7 @@
 
 use super::{ProviderCoordinator, ProviderState, new_id, require_open, require_profile_available};
 use crate::workspace::CommandError;
-use openusage_storage::{ProfileProvider, QuotaLimit, QuotaWindow};
+use openusage_storage::{ProfileProvider, QuotaLimit, QuotaWindow, sign_in::SignInMark};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::{
@@ -185,6 +185,7 @@ pub(super) struct CliLoginEntry {
     attempt_id: String,
     control: Arc<CliLoginControl>,
     phase: CliLoginPhase,
+    _mark: Option<SignInMark>,
 }
 
 impl CliLoginEntry {
@@ -695,11 +696,13 @@ impl ProviderCoordinator {
         }
         let attempt_id = new_id()?;
         let control = CliLoginControl::new();
+        let mark = state.sign_in_mark()?;
         state.cli_login = Some(CliLoginEntry {
             profile_id: profile_id.into(),
             attempt_id: attempt_id.clone(),
             control: Arc::clone(&control),
             phase: CliLoginPhase::Starting,
+            _mark: mark,
         });
         Ok(CliLoginLease {
             coordinator: Arc::downgrade(&self.0),

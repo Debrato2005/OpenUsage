@@ -250,6 +250,7 @@ export interface ProfileRecord {
   provider?: ProfileProvider;
   authMode?: ProfileAuthMode;
   possibleDuplicate?: boolean;
+  returnedEmail?: string;
 }
 
 export interface ProfileView {
@@ -2266,7 +2267,7 @@ export function isProfileView(value: unknown): value is ProfileView {
   for (const value of v.profiles) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
     const p = value as Record<string, unknown>;
-    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived', 'provider', 'authMode', 'possibleDuplicate'].includes(key)) || typeof p.id !== 'string'
+    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived', 'provider', 'authMode', 'possibleDuplicate', 'returnedEmail'].includes(key)) || typeof p.id !== 'string'
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p.id)
       || ids.has(p.id) || typeof p.label !== 'string' || p.label.length > 400
       || Array.from(p.label).length < 1 || Array.from(p.label).length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(p.label)
@@ -2276,7 +2277,8 @@ export function isProfileView(value: unknown): value is ProfileView {
       || typeof p.archived !== 'boolean'
       || (p.provider !== undefined && (typeof p.provider !== 'string' || !isProfileProvider(p.provider)))
       || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only', 'api_key'].includes(p.authMode)))
-      || (p.possibleDuplicate !== undefined && typeof p.possibleDuplicate !== 'boolean')) return false;
+      || (p.possibleDuplicate !== undefined && typeof p.possibleDuplicate !== 'boolean')
+      || (p.returnedEmail !== undefined && (typeof p.returnedEmail !== 'string' || !p.returnedEmail || p.returnedEmail.length > 254 || /\p{Cc}/u.test(p.returnedEmail)))) return false;
     ids.add(p.id);
   }
   return v.profiles.filter(p => !(p as ProfileRecord).archived).length === v.activeProfiles;

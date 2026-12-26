@@ -196,6 +196,7 @@ pub enum CommandError {
     ProviderAccountIdentityUnavailable,
     ProviderIncompatibleQuotaScope,
     ProviderLoginPortBusy,
+    ProviderLoginUnavailable,
     MonitoringNotEligible,
     ProviderDisabled,
     ToolCommandMissing,
@@ -222,6 +223,8 @@ pub struct ProfileRecord {
     pub auth_mode: &'static str,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub possible_duplicate: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returned_email: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -336,6 +339,7 @@ impl Workspace {
             _ => CommandError::StorageUnavailable,
         })?;
         provider::remove_interrupted_downloads(&directory);
+        provider.mark_sign_ins_in(&directory);
         Ok(Self {
             directory,
             _lock: lock,
@@ -701,6 +705,9 @@ impl Workspace {
         let duplicates = storage
             .duplicate_profile_ids()
             .map_err(|_| CommandError::StorageUnavailable)?;
+        let mut emails = storage
+            .returned_emails()
+            .map_err(|_| CommandError::StorageUnavailable)?;
         let active_profiles = profiles.iter().filter(|profile| !profile.archived).count();
         Ok(ProfileView {
             active_profiles: active_profiles as u32,
@@ -708,6 +715,7 @@ impl Workspace {
                 .into_iter()
                 .map(|profile| {
                     let possible_duplicate = duplicates.contains(&profile.id);
+                    let returned_email = emails.remove(&profile.id);
                     ProfileRecord {
                         id: profile.id,
                         label: profile.label,
@@ -720,6 +728,7 @@ impl Workspace {
                         provider: profile.provider.as_str(),
                         auth_mode: profile.auth_mode.as_str(),
                         possible_duplicate,
+                        returned_email,
                     }
                 })
                 .collect(),

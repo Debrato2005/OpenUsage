@@ -13,6 +13,7 @@ use openusage_codex::{
         ApprovedExecutable, CheckHandle, ManagedProfileHome, ProfileId, Supervisor, SupervisorError,
     },
 };
+use openusage_storage::sign_in::SignInMark;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -231,6 +232,7 @@ struct ProviderState {
     approved: Option<Approved>,
     supervisor: Arc<Supervisor>,
     checks: std::collections::HashMap<String, String>,
+    sign_in_directory: Option<PathBuf>,
     logins: std::collections::HashMap<String, login::Entry>,
     cli_login: Option<multi::CliLoginEntry>,
     quotas: std::collections::HashMap<String, quota::Entry>,
@@ -255,6 +257,15 @@ impl ProviderState {
     fn has_active_login(&self) -> bool {
         !self.logins.is_empty() || self.cli_login.is_some()
     }
+    /// Each sign-in keeps this mark in its entry, so it ends on every path that ends the sign-in.
+    /// A sign-in that other programs cannot see never starts. Only a coordinator without a workspace has no mark.
+    fn sign_in_mark(&self) -> Result<Option<SignInMark>, CommandError> {
+        self.sign_in_directory
+            .as_deref()
+            .map(SignInMark::hold)
+            .transpose()
+            .map_err(|_| CommandError::ProviderLoginUnavailable)
+    }
     /// OU-PROC-002 limits reads to two. A sign-in is not a read and has its own slot.
     fn read_count(&self) -> usize {
         self.quotas.len()
@@ -277,6 +288,7 @@ impl Default for ProviderState {
             candidate: None,
             approved: None,
             checks: std::collections::HashMap::new(),
+            sign_in_directory: None,
             logins: std::collections::HashMap::new(),
             cli_login: None,
             quotas: std::collections::HashMap::new(),
@@ -831,6 +843,12 @@ impl ProviderCoordinator {
         };
         codex_result?;
         cli_result
+    }
+
+    /// Other programs learn here that a sign-in runs.
+    pub(crate) fn mark_sign_ins_in(&self, directory: &Path) {
+        let mut state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        state.sign_in_directory = Some(directory.into());
     }
 
     pub(crate) fn sign_in_active(&self) -> bool {
