@@ -6,7 +6,12 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 ## Priority order
 
-**Saturday 26 December afternoon IST is the working target for automated readiness.** Start qualification and the independent CodexBar review as soon as the integrated build passes. Keep the device checks, one-hour seven-account trial and explicit publication approval as launch gates.
+**Launch blockers reported 26 December on `460a0ede`.** The owner saw 10–20 s startup and screen changes, slow motion and broad SC-061 mismatches including Days and share cards in the Linux native demo (7 synthetic accounts, 30 days, 16,628,600 tokens). The launcher selected Days / Bars. Check untouched startup separately. Preserve the CodexBar work in flight. No release sign-off on prior green tests.
+
+- Helium timing (`0ac00be6`), Astra High diagnosis (`bbea016e`) and Astra Medium rendered parity review (`95278514`) are independent read-only investigations. Chain check collects their evidence and immediately routes the repairs through tests, independent review, freeze, build and recheck. Astra optimizes nonvisual performance, Opus 5.6 owns UI changes and UI tests, Astra Medium reviews UI. Keep test and build authors independent and serialize overlapping changes.
+- Reproduce first, then repeat the same native and web journeys. Report cold and warm startup, navigation, frame stalls, normal and reduced motion, weaker hardware or clearly labelled throttling. Verify OU-NFR-001 (30 cold processes, cached unlocked dashboard p95 ≤1.5 s), OU-NFR-002 (100 display changes p95 ≤200 ms) and scale coverage. Preserve all detail and interactions. Compare every screen and exported card to Prototype 4 at matched states and sizes, document differences and owner review before sign-off.
+
+**Readiness is on hold pending measured responsiveness and Prototype 4 parity.** Requalify the integrated result after repairs. Keep the device checks, one-hour seven-account trial and explicit publication approval as launch gates.
 
 Audit Wave 2 (Non-UI `80e8c6d0` and UI `ed049476`) are both merged, verified on combined `main`, and pushed. Next automated gate is Slice 9 release qualification and the fresh independent CodexBar review (`Astra 6.3 medium`, read-only).
 
