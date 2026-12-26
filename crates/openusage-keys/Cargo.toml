@@ -8,21 +8,21 @@ publish = false
 
 # The database key in the OS credential store, shared by the desktop app and the CLI (SRS Section 12.2).
 [dependencies]
-keyring-core = "=1.0.1"
-zeroize = "=1.9.1"
+keyring-core = "=1.1.0"
+zeroize = "=1.9.2"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.5", features = ["fs", "process"] }
+rustix = { version = "=1.1.7", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "=5.2.0", default-features = false, features = ["rt-tokio-crypto-rust"] }
-tokio = { version = "=1.53.3", features = ["rt-multi-thread", "time"] }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-apple-native-keyring-store = { version = "=1.0.2", features = ["keychain"] }
+apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Storage_FileSystem"] }
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 
 [features]
