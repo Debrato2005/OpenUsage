@@ -6,6 +6,8 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 ## Priority order
 
+**SC-061 low-end qualification.** Optimize for a 4 GB laptop with an older low-end CPU and no dedicated GPU. Compare full-motion Prototype 4 against release desktop and laptop web on integrated graphics and separately with software rendering. Measure memory and CPU under OU-NFR-017/018. Verify mobile web independently. Distinguish simulations from actual hardware before claiming support.
+
 **26 December repair priorities (SC-061).** Restore General as the initial Settings pane with Prototype 4 section navigation. Compare Tools rows, Accounts, Rank, Overview, Days, share cards and all remaining desktop and web states with the reference. Earlier reversible builder deviations need explicit resolution. Keep required functionality and accessibility. Route demonstrated test conflicts through SC-048 before changing any frozen expectation.
 
 **Performance evidence at `460a0ede`.** Investigate cold Days issuing one full usage read per day (30 or 365), Clock reading 6 or 53 weeks, unnecessary day reads on Tools, redundant storage queries and canvas redraws after an unchanged picture. Cover exact data, invalidation and transition behavior before optimizing. These counts alone do not explain the entire reported stall.
