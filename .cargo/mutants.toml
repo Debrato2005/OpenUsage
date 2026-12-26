@@ -37,8 +37,8 @@ exclude_globs = [
 
 # Regexes match `cargo-mutants --list` output lines, skipping formatting and error-mapper glue.
 exclude_re = [
-    "Debug>::fmt",
-    "Display>::fmt",
+    "Debug( for [^>]+)?>::fmt",
+    "Display( for [^>]+)?>::fmt",
     "::message ->",
     "replace (write_err|read_err|shape|inconsistent) ->",
 ]

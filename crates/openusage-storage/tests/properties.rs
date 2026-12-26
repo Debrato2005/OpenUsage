@@ -1705,3 +1705,227 @@ fn at149_quota_stays_with_its_account_and_rejects_forged_reset_history() {
         uuid_for(14)
     );
 }
+
+#[test]
+fn quota_reset_derive_isolates_assessments_across_limits_and_roles() {
+    use openusage_storage::{QuotaWindowRole, validate_backup_snapshot};
+
+    const DEADLINE: i64 = 1_750_000_000;
+    let dir = private_dir();
+    let mut db = Storage::create(&dir.path().join("multi-limit.db"), &KEY).unwrap();
+    let profile_id = 300;
+    let home_id = 301;
+    let binding_id = 302;
+    db.create_profile(
+        &uuid_for(profile_id),
+        "Synthetic Multi-Limit",
+        &uuid_for(home_id),
+    )
+    .unwrap();
+
+    let build_reading = |run_id: u32, observed_unix: i64, a_primary: QuotaWindow| {
+        let observed = utc_at(observed_unix);
+        let run = uuid_for(run_id);
+        let profile = uuid_for(profile_id);
+        let binding = uuid_for(binding_id);
+        QuotaReading {
+            run_id: run.clone(),
+            binding: ProfileBinding {
+                profile_id: profile.clone(),
+                home_reference: uuid_for(home_id),
+                binding_id: binding.clone(),
+            },
+            identity_evidence: ProfileIdentityEvidence {
+                email: EMAIL.into(),
+                plan: Some("synthetic-plan".into()),
+            },
+            provider_version: "0.163.0".into(),
+            source_kind: ActivitySourceKind::TestFixture,
+            started_at_utc: observed.clone(),
+            observed_at_utc: observed.clone(),
+            completed_at_utc: observed.clone(),
+            limits: vec![
+                QuotaLimit {
+                    limit_id: "limit-a".into(),
+                    limit_name: Some("Synthetic Limit A".into()),
+                    primary: Some(a_primary),
+                    secondary: Some(QuotaWindow {
+                        used_percent: 80,
+                        window_duration_mins: Some(10_080),
+                        resets_at_unix: Some(DEADLINE + 500),
+                    }),
+                    reached_type: None,
+                    monthly_credit_limit: None,
+                    spend_control_reached: None,
+                },
+                QuotaLimit {
+                    limit_id: "limit-b".into(),
+                    limit_name: Some("Synthetic Limit B".into()),
+                    primary: Some(QuotaWindow {
+                        used_percent: 80,
+                        window_duration_mins: Some(300),
+                        resets_at_unix: Some(DEADLINE + 1_000),
+                    }),
+                    secondary: None,
+                    reached_type: None,
+                    monthly_credit_limit: None,
+                    spend_control_reached: None,
+                },
+            ],
+            available_reset_credits: None,
+            reset_credit_details: None,
+            evidence: Some(ReadingEvidenceInput {
+                context: ReadingEvidenceContext {
+                    method: EvidenceMethod::Quota,
+                    run_id: run,
+                    profile_id: profile,
+                    binding_id: binding,
+                    provider_version: "0.163.0".into(),
+                    source_kind: ActivitySourceKind::TestFixture,
+                    observed_at_utc: observed,
+                },
+                adapter_revision: 1,
+                response: ResponseEvidenceInput {
+                    projection_version: 1,
+                    redacted_response_hash: "a".repeat(64),
+                    format_fingerprint: "b".repeat(64),
+                    unused_fields: vec![],
+                },
+            }),
+        }
+    };
+
+    let r1 = build_reading(
+        310,
+        DEADLINE - 10,
+        QuotaWindow {
+            used_percent: 80,
+            window_duration_mins: Some(300),
+            resets_at_unix: Some(DEADLINE - 5),
+        },
+    );
+    let r2 = build_reading(
+        311,
+        DEADLINE,
+        QuotaWindow {
+            used_percent: 20,
+            window_duration_mins: Some(300),
+            resets_at_unix: Some(DEADLINE + 18_000),
+        },
+    );
+    let r3 = build_reading(
+        312,
+        DEADLINE + 10,
+        QuotaWindow {
+            used_percent: 20,
+            window_duration_mins: Some(300),
+            resets_at_unix: Some(DEADLINE + 18_000),
+        },
+    );
+
+    db.accept_quota(r1.clone(), Some(binding_input(&r1, None)))
+        .unwrap();
+    db.accept_quota(r2, None).unwrap();
+    db.accept_quota(r3, None).unwrap();
+
+    let saved = db.current_quota(&uuid_for(profile_id)).unwrap().unwrap();
+    let find = |limit_id: &str, role: QuotaWindowRole| {
+        saved
+            .reset_assessments
+            .iter()
+            .find(|a| a.limit_id == limit_id && a.window_role == role)
+            .unwrap()
+    };
+
+    let a_primary = find("limit-a", QuotaWindowRole::Primary);
+    assert_eq!(a_primary.state, QuotaResetState::Confirmed);
+    assert_eq!(
+        a_primary.generation_run_id.as_deref(),
+        Some(uuid_for(311).as_str())
+    );
+    assert_eq!(a_primary.pending_reset_at_unix, Some(DEADLINE + 18_000));
+
+    // Same limit_id with different window_role must not inherit limit-a Primary's confirmation.
+    let a_secondary = find("limit-a", QuotaWindowRole::Secondary);
+    assert_eq!(a_secondary.state, QuotaResetState::NotConfirmed);
+    assert_eq!(a_secondary.generation_run_id, None);
+    assert_eq!(a_secondary.pending_reset_at_unix, Some(DEADLINE + 500));
+
+    // Different limit_id with same window_role must not inherit limit-a Primary's confirmation.
+    let b_primary = find("limit-b", QuotaWindowRole::Primary);
+    assert_eq!(b_primary.state, QuotaResetState::NotConfirmed);
+    assert_eq!(b_primary.generation_run_id, None);
+    assert_eq!(b_primary.pending_reset_at_unix, Some(DEADLINE + 1_000));
+
+    let snapshot = db.backup_snapshot().unwrap();
+    validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version).unwrap();
+}
+
+#[test]
+fn quota_reset_validate_rejects_non_tail_current_reading() {
+    use openusage_storage::{BackupValidationError, validate_backup_snapshot};
+
+    let dir = private_dir();
+    let mut db = Storage::create(&dir.path().join("chain.db"), &KEY).unwrap();
+    let profile_id = 400;
+    let home_id = 401;
+    let binding_id = 402;
+    let deadline = 1_750_000_000;
+    db.create_profile(&uuid_for(profile_id), "Synthetic Chain", &uuid_for(home_id))
+        .unwrap();
+    for (idx, run_id) in [410u32, 411u32].into_iter().enumerate() {
+        let reading = make_quota_reading(
+            run_id,
+            profile_id,
+            home_id,
+            binding_id,
+            "0.163.0",
+            ActivitySourceKind::TestFixture,
+            deadline + idx as i64,
+            "codex",
+            false,
+            QuotaWindow {
+                used_percent: 40 + idx as u8 * 10,
+                window_duration_mins: Some(300),
+                resets_at_unix: Some(deadline + 3_600),
+            },
+        );
+        db.accept_quota(
+            reading.clone(),
+            (idx == 0).then(|| binding_input(&reading, None)),
+        )
+        .unwrap();
+    }
+
+    let snapshot = db.backup_snapshot().unwrap();
+    validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version).unwrap();
+
+    let copy = dir.path().join("non-tail.db");
+    std::fs::write(&copy, &snapshot.bytes).unwrap();
+    let conn = rusqlite::Connection::open(&copy).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+    assert_eq!(
+        conn.execute(
+            "UPDATE current_quota_readings SET collection_run_id=?1, updated_at_utc=?2 WHERE profile_id=?3",
+            rusqlite::params![uuid_for(410), utc_at(deadline), uuid_for(profile_id)],
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        conn.execute(
+            "UPDATE current_quota SET collection_run_id=?1, used_percent=40, updated_at_utc=?2 WHERE profile_id=?3",
+            rusqlite::params![uuid_for(410), utc_at(deadline), uuid_for(profile_id)],
+        )
+        .unwrap(),
+        1
+    );
+    let mut fk = conn.prepare("PRAGMA foreign_key_check").unwrap();
+    assert!(fk.query([]).unwrap().next().unwrap().is_none());
+    drop(fk);
+    drop(conn);
+    assert_eq!(
+        validate_backup_snapshot(&std::fs::read(copy).unwrap(), snapshot.schema_version),
+        Err(BackupValidationError::InvalidDatabase)
+    );
+}
