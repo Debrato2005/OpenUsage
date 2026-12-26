@@ -52,8 +52,8 @@ export function surfaceLimits(summary: SurfaceSummary, surface: Surface): Surfac
 export const privateLabel = (label: string) => /[@/\\]/.test(label) || /^\s*(?:sk-|Bearer )/.test(label);
 export const accountAlias = (profileId: string) => `Account ${profileId.slice(0, 8)}`;
 export const signInNeeded = (limit: { connectionState?: string }) => limit.connectionState === 'authentication_required' || limit.connectionState === 'unauthorized';
-/** The colour of a meter always follows what is left. */
-export function level(limit: { mark: TrayMark | null; remainingPercent: number | null }) {
+/** The colour of a meter follows what is left. A marked reading and an account that must sign in have no live colour. */
+export function level(limit: { mark: TrayMark | null; remainingPercent: number | null; connectionState?: string }) {
   const left = limit.remainingPercent;
-  return limit.mark || left === null ? 'marked' : left >= 50 ? 'plenty' : left >= 20 ? 'low' : 'critical';
+  return limit.mark || left === null || signInNeeded(limit) ? 'marked' : left >= 50 ? 'plenty' : left >= 20 ? 'low' : 'critical';
 }

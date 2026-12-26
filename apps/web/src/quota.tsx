@@ -25,23 +25,24 @@ function usePace() {
 }
 
 const percent = (points: number) => Math.round(points / 100);
+const isDue = (window: QuotaWindow, now: number) => window.pendingReset !== null && Date.parse(window.pendingReset) <= now;
 
 function Quota({ window, zone, stale, now, shown }: {
   window: QuotaWindow; zone: string; stale: boolean; now: number; shown: Record<PacePart, boolean>;
 }) {
   const left = 100 - window.used;
-  const expired = window.reset !== null && Date.parse(window.reset) <= now;
-  const pace = stale || window.pace === null || window.pace.state === 'not_available' ? null : window.pace;
+  const due = isDue(window, now);
+  const pace = stale || due || window.pace === null || window.pace.state === 'not_available' ? null : window.pace;
   const even = shown.even && pace?.even != null ? 100 - percent(pace.even) : null;
   const words = [
-    !stale && shown.state && <b key="state" data-pace={pace?.state}>{pace && pace.state !== 'not_available' ? paceNames[pace.state] : 'Pace Not available'}</b>,
+    !stale && !due && shown.state && <b key="state" data-pace={pace?.state}>{pace && pace.state !== 'not_available' ? paceNames[pace.state] : 'Pace Not available'}</b>,
     even !== null && <span key="even">even {even}%</span>,
     shown.projection && pace?.projected != null && <span key="projection">{percent(pace.projected)}% projected</span>,
   ].filter(Boolean);
-  return <div className="quota-reading" data-low={left <= 10 || undefined} data-stale={stale || undefined}>
-    <div><b>{windowName(window.minutes)}</b><small>{window.reset === null ? 'Reset unavailable'
-      : `${expired ? 'Scheduled reset' : 'Resets'} ${dateTime(window.reset, zone)}`}</small></div>
-    <div className="quota-value"><strong>{left}%</strong><small>{stale ? 'Stale' : 'left'}</small></div>
+  return <div className="quota-reading" data-low={left <= 10 || undefined} data-old={stale || due || undefined}>
+    <div><b>{windowName(window.minutes)}</b><small>{due ? `Due ${dateTime(window.pendingReset, zone)}`
+      : window.reset === null ? 'Reset unavailable' : `Resets ${dateTime(window.reset, zone)}`}</small></div>
+    <div className="quota-value"><strong>{left}%</strong><small data-mark={due || undefined}>{due ? 'Reset due' : 'left'}</small></div>
     <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
       <rect width="100" height="4" />
       <rect className="progress" width={left} height="4" />
@@ -77,9 +78,9 @@ export function Accounts({ snapshot, now, offline }: { snapshot: Snapshot; now: 
           return <section className="plate rack account" key={profile.id} data-tint={providerTints[profile.provider]}>
             <header><i className="lamp" data-off={profile.state !== 'connected' || undefined} aria-hidden="true" />
               <h2>{profile.alias ?? `${provider} ${index + 1}`}</h2>
-              <span>{profile.alias !== null && `${provider} · `}{profile.state.replaceAll('_', ' ')}</span></header>
-            {quota?.windows.map((window, index) => <Quota key={index} window={window} zone={snapshot.zone} shown={shown} now={now}
-              stale={stale || (window.reset !== null && Date.parse(window.reset) <= now)} />)}
+              <span>{profile.alias !== null && `${provider} · `}{profile.state.replaceAll('_', ' ')}</span>
+              {stale && !!quota?.windows.length && <strong>Stale</strong>}</header>
+            {quota?.windows.map((window, index) => <Quota key={index} window={window} zone={snapshot.zone} shown={shown} now={now} stale={stale} />)}
             {!quota?.windows.length && <p className="muted">Quota unavailable</p>}
             {quota && <details><summary>Reading details</summary><dl className="details-list">
               <div><dt>Source</dt><dd>{quota.method}</dd></div>

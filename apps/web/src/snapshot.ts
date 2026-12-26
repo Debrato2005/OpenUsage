@@ -72,7 +72,9 @@ function windowReading(value: unknown) {
   if (!int(row.usedPercent, 100)) invalid();
   return {
     used: row.usedPercent, minutes: optional(row.windowDurationMins, amount),
-    reset: optional(row.resetsAtUtc, instant), resetState: optional(row.resetState, text),
+    reset: optional(row.resetsAtUtc, instant),
+    // A reset that no reading has confirmed yet. It stays while the provider already names a later one.
+    pendingReset: optional(row.pendingResetAtUtc ?? row.resetsAtUtc, instant), resetState: optional(row.resetState, text),
     pace: optional(row.pace ?? null, pace),
   };
 }

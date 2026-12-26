@@ -5,8 +5,8 @@ import { allTools, localLogToolNames, localLogToolTints, type LocalLogTool } fro
 import { apportion } from '../report/groups';
 import { compactCount } from '../usage-format';
 import { TipRow, TipTitle } from '../viz';
-import { calendar, milestones, recordName, type Day } from './calendar';
-import { addDays, at, span, weekdayOf } from './facts';
+import { calendar, daysBetween, milestones, recordName, type Day } from './calendar';
+import { addDays, at, iso, span, weekdayOf } from './facts';
 import type { Place, Target } from './field';
 import { pixels } from './glyphs';
 import { Hub, biggest, dayName, exact, leader, monthName, ratio } from './kit';
@@ -49,7 +49,7 @@ type Entry = { group: string; name: string; /** What the keys spell. */ big: str
 /** One record in large keys, over the calendar that shows its days. */
 function board(s: Scope, first: string, last: string, cells: Map<string, Map<LocalLogTool, bigint>>, entry: Entry, more: Pick<Layout, 'side' | 'extra' | 'summary' | 'rows'>): Layout {
   const { w, h } = s, ph = phone(w), l = ph || !more.side ? 0 : 246, W = w - l, n = span(first, last), lead = weekdayOf(first), cols = Math.ceil((n + lead) / 7), bands = ph && cols > 30 ? 3 : 1, across = Math.ceil(cols / bands), p = px(Math.min((W - (ph ? 22 : 44)) / across, ph ? 14 : 20, h * .42 / 7 / bands)), head = ph ? 16 : 20, calendarHigh = bands * (7 * p + head) + (bands - 1) * 4, own = new Map<LocalLogTool, bigint>();
-  for (let d = entry.from; d <= entry.to; d = addDays(d, 1)) for (const [tool, v] of cells.get(d) ?? []) own.set(tool, (own.get(tool) ?? 0n) + v);
+  for (const d of daysBetween(entry.from, entry.to)) for (const [tool, v] of cells.get(d) ?? []) own.set(tool, (own.get(tool) ?? 0n) + v);
   const { out, columns } = pixels(entry.big, letters), on = out.filter(q => q.on).sort((a, b) => a.x - b.x || a.y - b.y), room = h - calendarHigh - (ph ? 50 : 88); let best = { pitch: 1, across: columns + 4 };
   for (let c = Math.max(ph ? 22 : 26, columns + 4); c < Math.max(columns + 22, ph ? 23 : 27); c++) { const pitch = px(Math.min((W - (ph ? 16 : 36)) / c, room / 9)); if (pitch > best.pitch) best = { pitch, across: c }; }
   const { pitch } = best, size = side(pitch), x0 = l + (W - best.across * pitch) / 2, free = h - calendarHigh - 9 * pitch, y0 = ph ? 30 : Math.max(40, (free - 14) / 2 + 10), ox = Math.floor((best.across - columns) / 2), targets: Target[] = [], bed: Place[] = [], labels: Label[] = [{ id: 'record', x: l + W / 2, y: y0 - (ph ? 22 : 27), ax: .5, look: 'title', node: <><b>{entry.name}</b> <small>{entry.note}</small></> }], hits: Hit[] = [];
@@ -75,7 +75,7 @@ export function yearRecords(s: Scope): Layout {
   if (!year?.available || !cells.size) return none(w, h, noUsage);
   const first = year.startDate, last = year.endDate, totals = new Map([...cells].map(([d, c]) => [d, sum(c.values())])), dates = [...totals.keys()].sort(), list: Entry[] = bests(totals, first, last).map(b => ({ group: 'Bests', name: b.name, big: b.name === 'Longest streak' ? `${b.days} ${b.days === 1 ? 'DAY' : 'DAYS'}` : compactCount(b.tokens), from: b.from, to: b.to, note: range(b.from, b.to) }));
   const months = new Map<string, bigint>(); for (const [d, v] of totals) months.set(d.slice(0, 7), (months.get(d.slice(0, 7)) ?? 0n) + v);
-  const [month, v] = [...months].reduce((a, b) => b[1] > a[1] ? b : a), from = `${month}-01` < first ? first : `${month}-01`, end = addDays(`${month}-28`, 4).slice(0, 8), to = addDays(`${end}01`, -1) > last ? last : addDays(`${end}01`, -1);
+  const [month, v] = [...months].reduce((a, b) => b[1] > a[1] ? b : a), from = `${month}-01` < first ? first : `${month}-01`, end = iso(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)), to = end > last ? last : end;
   list.push({ group: 'Bests', name: 'Busiest month', big: compactCount(v), from, to, note: longMonth(from) });
   const add = (name: string, date: string | undefined) => { if (date) list.push({ group: 'Firsts', name, big: upper(date), from: date, to: date, note: monthDay(date) }); };
   // The saved year may start in the middle of older usage. A first day at its start proves nothing.

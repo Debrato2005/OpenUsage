@@ -2,14 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, type LocalSession, type LocalToolTotals, type LocalUsageView } from '../contracts';
 import type { LocalLogTool } from '../local-tools';
 import { useProjectsRevision } from '../projects/store';
+import { at, iso, shiftDay as addDays, span } from './calendar';
+
+export { addDays, at, iso, span };
 
 // The facts: one exact Rust read for each saved day of the range, and one for each week of hours.
 // A chart filters these facts. No chart estimates a split that the logs do not give.
 const DAY = 86_400_000;
-export const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
-export const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
-export const addDays = (date: string, days: number) => iso(at(date) + days * DAY);
-export const span = (from: string, to: string) => Math.round((at(to) - at(from)) / DAY) + 1;
 export const weekdayOf = (date: string) => (new Date(at(date)).getUTCDay() + 6) % 7;
 export const toolOf = (key: string) => key.split(':')[1] as LocalLogTool;
 const named = (key: string) => key.split(':').slice(2).join(':');
@@ -55,8 +54,8 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
     const days = [...own.keys()].filter(d => d >= range.startDate && d <= range.endDate).sort().reverse().map(date => ({ date, key: `${range.scope}:${date}:${zone}:${names}:${own.get(date)}` }));
     // Weeks start on fixed days, so two ranges share the same reads.
     const weeks: { since: string; until: string; key: string }[] = [], last = year?.available && year.endDate > range.endDate ? year.endDate : range.endDate;
-    for (let since = iso(Math.floor(at(range.startDate) / DAY / 7) * 7 * DAY); since <= range.endDate; since = addDays(since, 7)) {
-      const until = addDays(since, 6) > last ? last : addDays(since, 6), dates = [...all.keys()].filter(d => d >= since && d <= until).sort();
+    for (let time = Math.floor(at(range.startDate) / DAY / 7) * 7 * DAY; time <= at(range.endDate); time += 7 * DAY) {
+      const since = iso(time), until = iso(Math.min(time + 6 * DAY, at(last))), dates = [...all.keys()].filter(d => d >= since && d <= until).sort();
       if (dates.length) weeks.push({ since, until, key: `${range.scope}:${since}:${until}:${zone}:${dates.map(d => all.get(d)).join('|')}` });
     }
     return { days, weeks: weeks.reverse() };
@@ -111,13 +110,14 @@ export function narrow(view: LocalUsageView, facts: Facts, key: string | null): 
   let run = 0, longest = 0; dates.forEach((date, i) => { run = i && addDays(dates[i - 1]!, 1) === date ? run + 1 : 1; longest = Math.max(longest, run); });
   const busy = own.reduce((best, v, i) => v > own[best]! ? i : best, 0);
   const tools: LocalToolTotals[] = total > 0n ? [{ tool, inputTokens: null, outputTokens: null, cacheWriteTokens: null, cacheReadTokens: null, reasoningTokens: null, totalTokens: String(total), estimatedValueUsdMicros: value === null ? null : String(value), estimateComplete: whole, logsGone: false }] : [];
-  return { ...view, tools, differences: [], hours: [], hourTools: [], sessions: [...sessions].reverse(), models: kind === 'model' && total > 0n ? [{ tool, model: named(key), totalTokens: String(total), estimatedValueUsdMicros: value === null ? null : String(value) }] : [],
+  return { ...view, tools, differences: [], hours: [], hourTools: [], sessions: [...sessions].reverse(), models: kind === 'model' && total > 0n ? [{ tool, model: named(key), totalTokens: String(total), estimatedValueUsdMicros: value === null || !whole ? null : String(value) }] : [],
     projects: kind === 'project' && total > 0n ? [{ tool, project: named(key), sessions: counted, totalTokens: String(total) }] : [],
     buckets: days.flatMap((d, i) => own[i]! > 0n ? [{ startDate: d.date, tool, totalTokens: String(own[i]) }] : []), activeDays: dates.length, longestStreakDays: longest, busiestDay: total > 0n ? { date: days[busy]!.date, totalTokens: String(own[busy]) } : null };
 }
 
 /** The facts up to one day. */
 export const upTo = (facts: Facts, date: string): Facts => ({ ...facts, days: new Map([...facts.days].filter(([d]) => d <= date)), hours: facts.hours.filter(h => h.date <= date) });
+/** A model has a value only when each of its days has one, as in Rust. A tool may show the part that has a price, with the mark Incomplete. */
 const whole = (values: (bigint | null)[]) => values.some(v => v === null) ? null : values.reduce<bigint>((s, v) => s + v!, 0n), known = (values: (bigint | null)[]) => values.some(v => v !== null) ? values.reduce<bigint>((s, v) => s + (v ?? 0n), 0n) : null, text = (v: bigint | null) => v === null ? null : String(v);
 /** The same period with the usage of its first days only, from the exact day facts. A replay shows one of these for each step. */
 export function until(view: LocalUsageView, facts: Facts, date: string): LocalUsageView {
@@ -132,7 +132,7 @@ export function until(view: LocalUsageView, facts: Facts, date: string): LocalUs
   const active = [...perDay].filter(([, v]) => v > 0n).sort((a, b) => a[0] < b[0] ? -1 : 1); let run = 0, longest = 0; active.forEach(([d], i) => { run = i && addDays(active[i - 1]![0], 1) === d ? run + 1 : 1; longest = Math.max(longest, run); });
   const busiest = active.reduce<[string, bigint] | null>((top, d) => !top || d[1] > top[1] ? d : top, null);
   return { ...view, tools, buckets, differences: [], activeDays: active.length, longestStreakDays: longest, busiestDay: busiest && { date: busiest[0], totalTokens: String(busiest[1]) },
-    models: group(days.flatMap(d => d.models)).map(([key, list]) => ({ tool: list[0]!.tool, model: named(key), totalTokens: String(size(list)), estimatedValueUsdMicros: text(known(list.map(m => m.value))) })),
+    models: group(days.flatMap(d => d.models)).map(([key, list]) => ({ tool: list[0]!.tool, model: named(key), totalTokens: String(size(list)), estimatedValueUsdMicros: text(whole(list.map(m => m.value))) })),
     projects: group(days.flatMap(d => d.projects)).map(([key, list]) => ({ tool: list[0]!.tool, project: named(key), sessions: list.reduce((n, p) => n + p.sessions, 0), totalTokens: String(size(list)) })),
     sessions: [...new Map(days.flatMap(d => d.sessions).filter(x => shown.has(x.tool)).map(x => [`${x.tool}:${x.key}`, x])).values()].reverse() };
 }

@@ -1,9 +1,10 @@
+import { daysBetween } from './calendar';
 import { addDays, at, span } from './facts';
 
 /** The best days of a year, from the total of each day. */
 export type Best = { name: string; from: string; to: string; tokens: bigint; days: number };
 /** Sum of the calendar days from `from` to `to`. */
-const over = (totals: Map<string, bigint>, from: string, to: string) => { let out = 0n; for (let date = from; date <= to; date = addDays(date, 1)) out += totals.get(date) ?? 0n; return out; };
+const over = (totals: Map<string, bigint>, from: string, to: string) => daysBetween(from, to).reduce((sum, date) => sum + (totals.get(date) ?? 0n), 0n);
 export function bests(totals: Map<string, bigint>, first: string, last: string): Best[] {
   const dates = [...totals.keys()].filter(d => d >= first && d <= last && totals.get(d)! > 0n).sort();
   if (!dates.length) return [];
@@ -13,7 +14,7 @@ export function bests(totals: Map<string, bigint>, first: string, last: string):
   const out: Best[] = [{ name: 'Busiest day', from: busiest, to: busiest, tokens: totals.get(busiest)!, days: 1 }, { name: 'Longest streak', ...long, tokens: over(totals, long.from, long.to) }];
   if (span(first, last) >= 7) {
     let sum = over(totals, first, addDays(first, 6)), best = { to: addDays(first, 6), tokens: sum };
-    for (let to = addDays(first, 7); to <= last; to = addDays(to, 1)) { sum += (totals.get(to) ?? 0n) - (totals.get(addDays(to, -7)) ?? 0n); if (sum > best.tokens) best = { to, tokens: sum }; }
+    for (const to of daysBetween(addDays(first, 7), last)) { sum += (totals.get(to) ?? 0n) - (totals.get(addDays(to, -7)) ?? 0n); if (sum > best.tokens) best = { to, tokens: sum }; }
     out.push({ name: 'Busiest seven days', from: addDays(best.to, -6), to: best.to, tokens: best.tokens, days: 7 });
   }
   return out;

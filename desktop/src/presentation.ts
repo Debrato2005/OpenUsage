@@ -43,11 +43,11 @@ const masks = {
   load_surfaces: summary, save_surface_preferences: summary, remove_surface_instance: summary, reset_surface_preferences: summary, set_presentation_mode: summary,
 };
 
+const masked = (command: string): command is keyof typeof masks => Object.hasOwn(masks, command);
 /** The reply as the page may show it. The check of its shape comes first. */
 export function present<T>(command: string, reply: T): T {
   if (command === 'load_surfaces' || command === 'set_presentation_mode') { known = true; setMode((reply as SurfacesState).presentationMode); }
-  const mask = (masks as Record<string, ((value: never) => unknown) | undefined>)[command];
-  return mode && mask ? mask(reply as never) as T : reply;
+  return mode && masked(command) ? (masks[command] as (value: never) => unknown)(reply as never) as T : reply;
 }
 function answer(state: unknown) {
   if (known) return;
@@ -59,7 +59,7 @@ function answer(state: unknown) {
 /** A reply with names waits for the mode, so no name shows before it is known. One question serves them all.
  * The first question repeats once, so one failed read shows no name. If the app still gives no answer, names show until it does. */
 export function modeFor(command: string, ask: () => Promise<unknown>): Promise<void> | null {
-  if (known || !(command in masks) || command === 'load_surfaces' || command === 'set_presentation_mode') return null;
+  if (known || !masked(command) || command === 'load_surfaces' || command === 'set_presentation_mode') return null;
   return asked ??= ask().then(answer).catch(error => { if (mode !== null) throw error; return ask().then(answer); })
     .catch(() => { if (mode === null) setMode(false); }).finally(() => { asked = null; });
 }

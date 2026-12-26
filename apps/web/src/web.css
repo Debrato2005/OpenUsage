@@ -144,6 +144,7 @@ details.plate { padding-block: .25rem; }
 .account header h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .account header span { margin-left: auto; color: var(--muted); font-size: .75rem; }
 .account header span::first-letter { text-transform: capitalize; }
+.account header strong { color: var(--warning); font-size: .75rem; font-weight: 500; }
 .quota-reading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem .875rem; }
 .quota-reading b { font-weight: 600; }
 .quota-reading > div:first-child small { display: block; }
@@ -155,8 +156,8 @@ details.plate { padding-block: .25rem; }
 .quota-reading .even { fill: none; stroke: var(--led-mark); stroke-width: 3; }
 .quota-reading[data-low] .progress { fill: var(--lit-low); }
 .quota-reading[data-low] strong { color: var(--error); }
-.quota-reading[data-stale] .progress { opacity: .45; }
-.quota-reading[data-stale] .quota-value small { color: var(--warning); }
+.quota-reading[data-old] .progress { opacity: .45; }
+.quota-value small[data-mark] { color: var(--warning); }
 .pace { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .125rem .875rem; color: var(--muted); font-size: .8125rem; }
 .pace b { color: var(--text); font-weight: 500; }
 .pace [data-pace='fast_burn'] { color: var(--warning); }
