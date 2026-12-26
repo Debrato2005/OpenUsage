@@ -33,7 +33,7 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 - Find code, callers and references with `rg`, then read the line ranges you need.
 - Use one Cargo command at a time on the shared target, with deadlines and no automatic retries. Make at most one heavy-lock request per thread (chain commands inside it) and leave none queued when the turn ends.
 - Commit finished work locally without asking: on `main`, or on the build branch in a worktree. Stage exact paths, because other agents may edit this tree. Preserve secret checks, and never discard changes you didn't make.
-- Fix the cause at the point every affected path shares, not only the path the last review named. After three failed attempts across threads and branches, report and log the defect, change the approach and continue the repair under Rule 8.
+- Fix the cause at the point every affected path shares, not only the path the last review named. After three failed attempts across threads and branches, report directly to the owner once and pause retries on that defect under Rule 8. Keep unrelated work moving.
 - [docs/artifact-retention.md](docs/artifact-retention.md) and `scripts/storage.py` govern cleanup. Protect source, history, active work, credentials, databases, backups and unique evidence. Remove a worktree only when it is clean and integrated and its unique work is preserved.
 
 ## Publishing

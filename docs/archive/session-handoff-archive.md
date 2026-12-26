@@ -84,7 +84,7 @@ flock -o -w 3600 -E 75 $R/.tools/heavy.lock env CARGO_BUILD_JOBS=4 timeout SECON
 4. If a test looks wrong, do not change it. Report the SRS ID and a reproducer, and go to the next case. Build any test interface that the frozen tests define.
 5. Rust owns secrets, provider sessions, processes, storage and exact arithmetic. Use synthetic data in private temporary homes only.
 
-For recurring defects follow Rule 8 on local main and continue with a revised approach. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and the [planned checks](#heavy-checks) pass. Commit each part locally with exact paths, product files only. The review thread updates docs/implementation-status.md and this file when it accepts the build. A build thread does not push.
+For recurring defects follow the Rule 8 checkpoint on local main. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and the [planned checks](#heavy-checks) pass. Commit each part locally with exact paths, product files only. The review thread updates docs/implementation-status.md and this file when it accepts the build. A build thread does not push.
 
 ## Context
 
@@ -127,7 +127,7 @@ T0 is done except the items under "Left from T0". [Baseline 3.5](../SRS.md) and 
 
 **Done for the test system.** Zero test changes by implementers. Zero retries. Zero uncontrolled wall clock in journeys. The full fault set detected. Affected checks under 30 seconds and the core deterministic suite under 2 minutes on a warm build. Measure these before the targets freeze. Resource soaks and live provider checks run outside the 2-minute suite.
 
-**Loop for implementers.** Frozen test, reproduce the failure, change product code, run the affected checks, then independent verification and `tests/check-frozen.sh BASE_SHA`. For recurring defects follow Rule 8 on local main and continue with a revised approach.
+**Loop for implementers.** Frozen test, reproduce the failure, change product code, run the affected checks, then independent verification and `tests/check-frozen.sh BASE_SHA`. For recurring defects follow the Rule 8 checkpoint on local main.
 
 **Ruled out.** TLA+. Inline tests as acceptance. Unit tests outside arithmetic, parsers and state machines. Real accounts, credential homes or other tools' logs. Network in CI. Sleeps. Weakened assertions.
 
