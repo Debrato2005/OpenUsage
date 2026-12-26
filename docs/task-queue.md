@@ -210,6 +210,17 @@ Deduplicated, live-verified triage of `codex-defect-repros-20261225.md` (`626a27
   - **4D (14 perf refactors):** `perf-10x-hunt-20261225.md` `#1`–`#14` (e.g. `useFacts` N+1, D1 `user_period_totals`, `validate_sources`, Claude single-pass, `useCapacity`, `local_periods.rs` `OR→UNION ALL`).
   - **3 engineering blueprints (outside bug count):** `fuzz` WS2 (`cargo-fuzz`/`proptest`), `fuzz` WS4 (16 timeout/outage items), `srs-invariants-arch-audit` WS3/WS4 (type-encoded invariants + `tests/arch/check-boundaries.py`).
 
+### Slice 9 CodexBar-user SRS review (`mcp:launch:a149186d`, `66c9ccde`, `Astra 6.3 medium`, read-only)
+
+4 confirmed findings (`FINDINGS_LOGGED`), queued as `Repair · CodexBar Review Findings` (UI/Plasma tests & build on `Opus 5.6 high`, read-only review on `Astra 6.3 medium` per Rule 14):
+
+| # | Severity | SRS | Finding (`file:line`) & note |
+|---|---|---|---|
+| `CB-01` | P1 | `OU-PORT-002` | `desktop/src/settings/mcp.tsx:10`, `crates/openusage-cli/src/mcp.rs:223-246`: granting **Limits** (`quota_windows`) also returns `balances` (`kind`, `amount`, `unit`, and `observedAtUtc` if `observation_times` is enabled) without disclosing balances in the consent label. Both `crates/openusage-cli/tests/slice6c_export_mcp.rs:2068-2070,2191,2205-2225` (expects `balances` payload) and `tests/renderer/machine-settings.spec.ts:136,153` (clicks `'Limits'`) are frozen; reconcile consent wording with the frozen payload via `SC-048` test update. |
+| `CB-02` | P2 | `OU-UI-005` | `desktop/src/profiles.tsx:129,260-263,756-757`, `desktop/src/contracts.ts:244`: Accounts only searches `archivedProfiles` by `profile.label`. Add active-account search by profile label or returned email (Compare stays alias-only per `OU-FLEET-001`; never bind by email or expose it in presentation mode). |
+| `CB-03` | P2 | `OU-FLEET-003` | `packaging/plasma/app.openusage.widget/contents/ui/main.qml:72-87,102`: after crossing a reset deadline, Plasma simultaneously prints `On pace · even 100% · 91% projected · Reset time passed` (reproduced synthetically via Node). Suppress contradictory pace text when `limit.mark` indicates reset due/passed. |
+| `CB-04` | P2 | `OU-FLEET-003`, `OU-PORT-006` | `packaging/plasma/app.openusage.widget/contents/ui/main.qml:228`: page cycling advances while unfocused during sign-in because the Plasma widget receives no sign-in state (reproduced synthetically). Verify `openusage status --json` schema v2 / sign-in signal and pause cycling during sign-in. |
+
 ## Open owner decisions
 
 For the launch target, the owner's part is due before the work that needs it:
