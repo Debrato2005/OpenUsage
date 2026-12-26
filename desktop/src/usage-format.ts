@@ -27,8 +27,8 @@ export function exactDollars(micros: string | bigint) {
 }
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-/** The names of a saved day such as 2026-12-20. */
-export const monthName = (date: string) => months[Number(date.slice(5, 7)) - 1]!;
-export const monthDay = (date: string) => `${monthName(date)} ${Number(date.slice(8, 10))}`;
+/** The names of a saved day such as 2026-12-20. They count from the end, because a year after 9999 has more digits. */
+export const monthName = (date: string) => months[Number(date.slice(-5, -3)) - 1]!;
+export const monthDay = (date: string) => `${monthName(date)} ${Number(date.slice(-2))}`;
 export const monthYear = (date: string) => `${monthName(date)} ${date.slice(0, 4)}`;
 export const dayName = (date: string) => `${weekdays[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${monthDay(date)}, ${date.slice(0, 4)}`;

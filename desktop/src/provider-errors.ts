@@ -64,6 +64,6 @@ export function providerFailure(error: unknown): string {
     provider_unavailable: 'The connection service is unavailable. Restart OpenUsage before you try again.',
     provider_shutting_down: 'OpenUsage is closing. Reopen the application before you start another check.',
   };
-  return typeof error === 'string' && messages[error]
-    ? messages[error] : 'OpenUsage could not complete this request. Review the executable and try again.';
+  return typeof error === 'string' && Object.hasOwn(messages, error)
+    ? messages[error]! : 'OpenUsage could not complete this request. Review the executable and try again.';
 }

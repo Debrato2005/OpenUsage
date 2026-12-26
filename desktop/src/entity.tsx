@@ -17,6 +17,8 @@ const na = 'Not available';
 type Link = { key: string; name: string; note: string; tool: LocalLogTool | null };
 /** A name and its short value. The details show the full value when there is one. */
 type Fact = [name: string, value: ReactNode, full?: string];
+/** Rust counts the rate from all input, and sends its reason when there is none. */
+const cacheRead = ({ inputCacheHitPercent: rate = null, cacheHitReason: reason = null }: LocalUsageView['tools'][number]): Fact => rate !== null ? ['Cache read', `${rate}%`] : reason ? ['Cache read', na, `${na}. ${reason}`] : ['Cache read', na];
 const estimate = (name: string, micros: string | bigint | null): Fact => micros === null ? [name, na] : [name, dollars(micros), exactDollars(micros)];
 /** One thing in the ontology: what it is, where it sits, what it measures and what it touches. */
 export type Entity = { key: string; kind: string; name: string; tool: LocalLogTool | null; path: Link[]; value: string; unit: string; share: [bigint, bigint] | null; facts: Fact[]; related: { name: string; links: Link[] }[]; spark: { date: string; tokens: bigint | null }[]; left: number | null };
@@ -47,7 +49,7 @@ export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
       const tokens = BigInt(t.totalTokens), own = <T extends { tool: LocalLogTool }>(rows: T[]) => rows.filter(r => r.tool === t.tool), spark = days(view, t.tool);
       const models = bySize(own(view.models)), projects = bySize(own(view.projects)), sessions = own(view.sessions);
       list.push({ key: `tool:${t.tool}`, kind: 'Tool', name: localLogToolNames[t.tool], tool: t.tool, path: [used], value: t.totalTokens, unit: 'tokens', share: [tokens, total], spark, left: null,
-        facts: [estimate('Estimated value', t.estimatedValueUsdMicros), ['Days', `${spark.filter(d => d.tokens !== null && d.tokens > 0n).length} of ${spark.length}`], ['Cache read', t.cacheReadTokens === null ? na : percentText(BigInt(t.cacheReadTokens), tokens)]],
+        facts: [estimate('Estimated value', t.estimatedValueUsdMicros), ['Days', `${spark.filter(d => d.tokens !== null && d.tokens > 0n).length} of ${spark.length}`], cacheRead(t)],
         related: [{ name: 'Models', links: models.map(modelLink) }, { name: 'Projects', links: projects.map(projectLink) }, { name: 'Sessions', links: sessions.map(sessionLink) }, { name: 'Accounts', links: profiles.filter(p => !p.archived && accountTool(p) === t.tool).map(account) }] });
       for (const m of models) {
         const amount = m.totalTokens === null ? null : BigInt(m.totalTokens), micros = m.estimatedValueUsdMicros === null ? null : BigInt(m.estimatedValueUsdMicros);

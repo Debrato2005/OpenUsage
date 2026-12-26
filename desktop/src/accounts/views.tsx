@@ -68,7 +68,7 @@ function AccountCoverage({ profile, profiles, active, revision }: Pick<Props, 'p
       const to = Date.now(), from = to - 14 * day, own = firstPlan(await plans(profile.id));
       const others = own ? (await Promise.all(profiles.filter(p => p.id !== profile.id).map(async other => ({ other, plan: firstPlan(await plans(other.id)) })))).flatMap(({ other, plan }) => plan ? [{ other, plan }] : []) : [];
       if (!own || !others.length) return null;
-      const block = (time: number) => Math.min(slots - 1, Math.floor((time - from) / (14 * day) * slots)), rooms: Room[] = [];
+      const block = (time: number) => Math.max(0, Math.min(slots - 1, Math.floor((time - from) / (14 * day) * slots))), rooms: Room[] = [];
       const add = (cells: (boolean | null)[], time: number, room: boolean) => { const at = block(time); cells[at] = cells[at] === false ? false : room; };
       const mine: Room = { profile, cells: Array<boolean | null>(slots).fill(null) };
       for (const { other, plan } of others) {
@@ -92,7 +92,7 @@ function AccountCoverage({ profile, profiles, active, revision }: Pick<Props, 'p
   }, [found]);
   if (found === undefined) return state('Loading…');
   if (!found) return <Line name="Coverage of two saved plans"><b>{na}</b></Line>;
-  const known = Array.from({ length: slots }, (_, q) => found.rooms.map(room => room.cells[q]!)).filter(row => row.some(cell => cell !== null)), open = known.map(row => row.filter(Boolean).length), all = found.rooms.length;
+  const known = Array.from({ length: slots }, (_, q) => found.rooms.map(room => room.cells[q]!)).filter(row => row.every(cell => cell !== null)), open = known.map(row => row.filter(Boolean).length), all = found.rooms.length;
   const when = (at: number) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: zone ?? 'UTC' }).format(at);
   return <>
     <KeyBoard label={null} make={make} className="coverage-board"><div className="coverage-names">{found.rooms.map(room => <span key={room.profile.id}><bdi>{room.profile.label}</bdi></span>)}</div></KeyBoard>

@@ -4,8 +4,8 @@ import type { Place } from './field';
 export type Board = { w: number; h: number; phone: boolean };
 export const phoneWidth = 620;
 const ratio = () => Math.min(3, window.devicePixelRatio || 1);
-/** Rounds a pitch down to whole device pixels, so no row of keys blurs. */
-export const px = (pitch: number) => Math.floor(pitch * ratio()) / ratio();
+/** Rounds a pitch down to whole device pixels, so no row of keys blurs. A very small room still gives one pixel: a pitch of zero would put endless keys in a row. */
+export const px = (pitch: number) => Math.max(1, Math.floor(pitch * ratio())) / ratio();
 /** The side of a key in a pitch. */
 export const side = (pitch: number) => Math.max(1, Math.round((pitch - Math.max(1, Math.min(8, pitch * .155))) * ratio()) / ratio());
 /** Five clear steps of brightness, so near values do not look like different ones. */

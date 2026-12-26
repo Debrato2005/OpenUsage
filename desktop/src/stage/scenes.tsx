@@ -4,7 +4,7 @@ import { Mark, type Detail } from '../detail-panel';
 import { monthDay } from '../local-usage';
 import { allTools, localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { TipRow, TipTitle, percentText, relates } from '../viz';
-import { addDays, type Facts } from './facts';
+import { addDays, at, type Facts } from './facts';
 import type { Area, Picture, Target } from './field';
 import { pixels } from './glyphs';
 import { blank, px, rack, side } from './keys';
@@ -116,4 +116,4 @@ export function Legend({ all, view, amounts, tool, u, onTool }: { /** Every tool
 export const marked = (s: Scope, out: Layout): Layout => s.measure === 'value' && s.missing ? { ...out, caption: <>{out.caption}<Mark>Incomplete</Mark></> } : out;
 /** True when a key belongs to the entity in focus, or when the data cannot tell them apart. */
 export const lit = (focus: string | null) => focus === null ? null : (t: { key?: string | null; tool?: string | null; group?: string }) => !t.key || t.key === 'day' || (t.group && focus.startsWith('project:') ? t.group === focus : relates(focus, t.key, t.tool));
-export const lastDay = (from: string, step: number, end: string) => { const last = addDays(from, step - 1); return last > end ? end : last; };
+export const lastDay = (from: string, step: number, end: string) => { const last = addDays(from, step - 1); return at(last) > at(end) ? end : last; };

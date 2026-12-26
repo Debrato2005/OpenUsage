@@ -34,4 +34,5 @@
   .league-table li { height: 6.75rem; } .league-table li > button { grid-template-columns: 2.125rem minmax(0, 1fr) auto; align-content: center; gap: .375rem .5rem; }
   .league-table li > button > :nth-child(6) { display: none; } .league-table .league-mosaic { grid-column: 1 / -1; order: 1; } .league-table .rank-barcell { grid-column: 1 / -1; order: 2; }
 }
+@media (min-width: 560px) and (max-width: 999px) and (min-height: 700px) { .league-stage[data-leagues='joined'] { grid-template-rows: minmax(calc(27rem + 44px), 1fr) max-content; } }
 @media (min-width: 1000px) and (min-height: 700px) { .league-stage[data-leagues='joined'] { grid-template-columns: minmax(0, 1fr) clamp(20rem, 27vw, 25.625rem); grid-template-rows: minmax(0, 1fr); align-content: stretch; } }

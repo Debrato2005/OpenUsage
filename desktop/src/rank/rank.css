@@ -47,10 +47,10 @@ li[data-top] .rank-place { color: var(--text-strong); font-size: 1.125rem; }
   .rank-head { display: block; min-height: 0; height: 0; overflow: hidden; } .rank-head > :nth-child(3) { display: block; } .rank-head > :not(:nth-child(3)) { display: none; }
   .rank-stage ol { --row: 4.125rem; }
   .rank-stage li > button { grid-template-columns: 2.125rem minmax(0, 1fr) auto; align-content: center; gap: .25rem .5rem; }
-  .rank-stage li > button > :nth-child(5) { display: none; }
+  .rank-stage li > button > .rank-metric-col:not([data-primary]) { display: none; }
   .rank-stage li > button > .rank-barcell { grid-column: 1 / -1; order: 1; }
 }
-@container board (max-width: 18rem) { .rank-stage ol { --row: 6.5rem; } .rank-stage li > button { grid-template-columns: minmax(0, 1fr); align-content: start; overflow: hidden; } .rank-place { text-align: start; } .rank-stage li > button > :nth-child(4) { text-align: start; } }
+@container board (max-width: 18rem) { .rank-stage ol { --row: 7.25rem; } .rank-stage li > button { grid-template-columns: minmax(0, 1fr); align-content: start; overflow: hidden; } .rank-place { text-align: start; } .rank-stage li > button > .rank-metric-col { text-align: start; } }
 
 /* The Field: a column of keys for each range, one key for each group of people */
 .rank-field .frame-well { padding: 1.125rem 1.25rem 1rem; overflow: auto; }
@@ -128,6 +128,8 @@ li[data-top] .rank-place { color: var(--text-strong); font-size: 1.125rem; }
   .rank-find { flex: 1 1 100%; height: 2.5rem; } .rank-find input { width: 100%; }
 }
 @media (max-width: 560px) { .rank-stage, .league-main { padding: 18px 14px; } .rank-bar { padding: .5rem .75rem; } .rank-side { padding-inline: .875rem; } }
+/* The deck has the height of the window here, so the board keeps its own height and the deck scrolls to the racks. */
+@media (min-width: 560px) and (max-width: 999px) and (min-height: 700px) { main > [data-workspace-view] > .deck.rank { grid-template-rows: max-content minmax(calc(27rem + 44px), 1fr) max-content; overflow: hidden auto; scrollbar-width: thin; } }
 @media (min-width: 1000px) and (min-height: 700px) {
   main > [data-workspace-view] > .deck.rank { grid-template-columns: minmax(0, 1fr) clamp(20rem, 27vw, 25.625rem); grid-template-areas: 'bar bar' 'stage side'; grid-template-rows: auto minmax(0, 1fr); }
   .rank-side { box-shadow: var(--rack-edge); }

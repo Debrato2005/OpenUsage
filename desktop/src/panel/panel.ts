@@ -1,5 +1,6 @@
 // The compact surfaces: the tray panel and each floating widget. No framework, so the web view stays small while it is open.
 import { localLogToolNames, providerNames, type LocalLogTool } from '../local-tools';
+import { replyOrder } from '../reply-order';
 import { isSurfacesState, surfaceLimits, type Surface, type SurfaceLimit, type SurfacesState } from '../surface-contract';
 import { element, limitRow } from './row';
 import './panel.css';
@@ -14,6 +15,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 /** After the last use of the surface, its pages wait this long before they move again. */
 const REST = 60_000;
 
+const replies = replyOrder();
 let state: SurfacesState | null = null;
 let page = 0;
 let touched = -Infinity;
@@ -44,15 +46,12 @@ function key(name: string, label: string, path: string, by: -1 | 1) {
 function render() {
   if (!state) return;
   const now = Date.now(), { summary, presentationMode } = state, surface = state.surfaces.find(s => s.id === id);
-  const focused = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement.dataset.action : undefined;
   const monitoring = summary ? { running: 'Monitoring active', paused: 'Monitoring paused', stopped: 'Monitoring stopped' }[summary.monitoring] : 'Workspace locked';
   const limits = summary && surface ? surfaceLimits(summary, surface) : [];
   const size = surface?.pageSize ?? 1, pages = Math.max(1, Math.ceil(limits.length / size));
   page = (page % pages + pages) % pages;
 
-  const content: Node[] = [element('header', { className: 'panel-header' },
-    element('h1', { id: 'panel-heading' }, 'OpenUsage'),
-    element('span', { className: 'panel-status', data: { monitoring: summary?.monitoring ?? 'locked' } }, monitoring))];
+  const content: Node[] = [];
   const empty = (words: string) => content.push(element('p', { className: 'panel-empty' }, words));
   if (!surface) empty('This widget was removed.');
   else if (!summary) empty('Open the dashboard to unlock your workspace.');
@@ -72,14 +71,19 @@ function render() {
         element('span', {}, localLogToolNames[tool.tool as LocalLogTool] ?? tool.tool),
         element('strong', {}, tokens.format(BigInt(tool.tokens))))))));
   }
+  show(element('span', { className: 'panel-status', data: { monitoring: summary?.monitoring ?? 'locked' } }, monitoring), content);
+  turnPages(surface && surface.cycleEnabled && pages > 1 ? surface.cycleSeconds : null);
+}
+
+/** Open dashboard is always there, also when there is no reading. */
+function show(status: Node | null, content: Node[]) {
+  const focused = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement.dataset.action : undefined;
   const dashboard = element('button', { type: 'button', className: 'panel-button primary', data: { action: 'dashboard' } }, 'Open dashboard');
   dashboard.addEventListener('click', () => { void core?.invoke('tray_action', { action: 'dashboard' }); });
-  content.push(element('footer', { className: 'panel-actions' }, dashboard));
-
-  root.replaceChildren(...content);
+  root.replaceChildren(element('header', { className: 'panel-header' }, element('h1', { id: 'panel-heading' }, 'OpenUsage'), ...status ? [status] : []),
+    ...content, element('footer', { className: 'panel-actions' }, dashboard));
   root.setAttribute('aria-busy', 'false');
   if (focused) root.querySelector<HTMLElement>(`[data-action="${focused}"]`)?.focus({ preventScroll: true });
-  turnPages(surface && surface.cycleEnabled && pages > 1 ? surface.cycleSeconds : null);
 }
 
 /** The next page comes by itself while nobody uses the surface (OU-FLEET-003). */
@@ -96,19 +100,23 @@ function turnPages(seconds: number | null) {
 
 async function load() {
   if (!core) { root.replaceChildren(element('p', { className: 'panel-empty' }, 'Open the installed OpenUsage desktop application.')); return; }
-  try {
-    const next = await core.invoke<unknown>('load_surfaces', {});
-    if (!isSurfacesState(next)) throw new Error('invalid');
-    state = next;
-    render();
-  } catch {
-    root.replaceChildren(element('p', { className: 'panel-empty', role: 'alert' }, 'OpenUsage could not read the saved readings.'));
-  }
+  const counts = replies.ask();
+  const next = await core.invoke<unknown>('load_surfaces', {}).then(reply => isSurfacesState(reply) ? reply : null, () => null);
+  if (!counts()) return;
+  // Without a state no page turns, so an old reading never comes back over the message.
+  state = next;
+  if (state) { render(); return; }
+  turnPages(null);
+  show(null, [element('p', { className: 'panel-empty', role: 'alert' }, 'OpenUsage could not read the saved readings.')]);
 }
 
 for (const used of ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(used, () => { touched = Date.now(); }, { passive: true });
-// Rust sends this after a change of the settings.
-window.addEventListener('openusage:surfaces', () => { void load(); });
+// Rust sends this after a change of the settings, without saying which. Presentation mode can be on now, so names and amounts hide until the next reading tells.
+window.addEventListener('openusage:surfaces', () => {
+  replies.changed();
+  if (state) { state = { ...state, presentationMode: true }; render(); }
+  void load();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void load(); });
 void load();
 // Countdowns move while the surface is open. Closing it destroys this page and its timers.

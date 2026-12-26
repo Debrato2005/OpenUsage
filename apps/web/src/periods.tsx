@@ -20,7 +20,7 @@ interface Calculator {
 let module: WebAssembly.Module | undefined;
 
 function compare(rows: Inputs, unit: Unit, first: string, second: string, length: number) {
-  if (!first || !second || shiftDay(first, length) > second || typeof WebAssembly === 'undefined') return null;
+  if (!first || !second || first > shiftDay(second, -length) || typeof WebAssembly === 'undefined') return null;
   module ??= new WebAssembly.Module(Uint8Array.from(atob(binary), c => c.charCodeAt(0)));
   const calc = new WebAssembly.Instance(module).exports as unknown as Calculator;
   const byDay = new Map<string, string[] | null>();
@@ -78,7 +78,7 @@ export function Periods({ rows, from, to, zone, sources }: { rows: Inputs; from:
   const [unit, measure] = useState<Unit>('tokens');
   const second = b || shiftDay(to, 1 - length);
   const first = a || shiftDay(second, -length);
-  const valid = first >= from && shiftDay(second, length - 1) <= to && shiftDay(first, length) <= second;
+  const valid = first >= from && second <= shiftDay(to, 1 - length) && first <= shiftDay(second, -length);
   let result = null;
   try {
     if (valid) result = compare(rows, unit, first, second, length);

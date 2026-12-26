@@ -4,14 +4,16 @@ export type Bucket = { startDate: string; tool: LocalLogTool; totalTokens: strin
 export type Day = { date: string; total: bigint | null; tools: Map<LocalLogTool, bigint>; retained: boolean };
 const dayMs = 86_400_000;
 // ISO civil labels are already in the source zone. Never advance a local instant by 24 hours.
-export function shiftDay(date: string, offset: number) {
-  return new Date(Date.parse(date + 'T00:00:00Z') + offset * dayMs).toISOString().slice(0, 10);
-}
+export const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
+/** The day after 9999-12-31 is +010000-01-01. As text it comes before every other day, so compare days that can pass that end with `at`. */
+export const iso = (time: number) => new Date(time).toISOString().split('T')[0]!;
+export const shiftDay = (date: string, offset: number) => iso(at(date) + offset * dayMs);
+/** The number of days from the first to the last, with both. */
+export const span = (from: string, to: string) => Math.round((at(to) - at(from)) / dayMs) + 1;
+/** Every day from the first to the last. It counts them, so it also ends when the last is the last day that has a date. */
+export const daysBetween = (from: string, to: string, most = Infinity) => Array.from({ length: Math.min(most, Math.max(0, span(from, to))) }, (_, i) => shiftDay(from, i));
 export function calendar(from: string, to: string, buckets: Bucket[]): Day[] {
-  const dates = new Map<string, Day>();
-  for (let date = from; date && date <= to && dates.size < 366; date = shiftDay(date, 1)) {
-    dates.set(date, { date, total: null, tools: new Map(), retained: false });
-  }
+  const dates = new Map<string, Day>(daysBetween(from, to, 366).map(date => [date, { date, total: null, tools: new Map(), retained: false }]));
   for (const row of buckets) {
     const day = dates.get(row.startDate);
     if (!day) continue;

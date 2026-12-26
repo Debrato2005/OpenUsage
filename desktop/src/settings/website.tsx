@@ -4,6 +4,7 @@ import { Checkbox } from '../components/ui/checkbox';
 import { Question } from '../components/question';
 import { invoke, privateSyncIssues, type PrivateSyncIssue, type PrivateSyncSharing, type PrivateSyncView } from '../contracts';
 import { Lcd, Line, Plate } from '../machine/parts';
+import { replyOrder } from '../reply-order';
 import type { TileState } from './board';
 import './website.css';
 
@@ -95,13 +96,17 @@ export function websiteTile(view: PrivateSyncView | null): TileState {
 
 export function WebsiteSettings({ active, onView }: { active: boolean; onView: (view: PrivateSyncView) => void }) {
   const [view, setView] = useState<PrivateSyncView | null>(null);
+  /** What the last action could not do. */
   const [error, setError] = useState<string | null>(null);
+  /** What the last timed check could not do. It has no part in an open question. */
+  const [checkError, setCheckError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [qr, setQr] = useState<{ url: string; expiresAtMs: number } | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const unlink = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
+  const replies = useRef(replyOrder()).current;
 
   function clearLink() {
     setQr(null);
@@ -122,12 +127,15 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
   async function run(action: () => Promise<PrivateSyncView | void>) {
     setWorking(true);
     setError(null);
+    setCheckError(null);
     try {
       const next = await action();
       if (next) apply(next);
     } catch (cause) {
       if (alive.current) setError(failure(cause));
     } finally {
+      // A check that started before the end of the action does not know its result.
+      replies.changed();
       if (alive.current) setWorking(false);
     }
   }
@@ -139,10 +147,17 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
   useEffect(() => {
     if (!active) return;
     let current = true;
-    const load = () => invoke('load_private_sync').then(next => { if (current) apply(next); }, cause => { if (current) setError(failure(cause)); });
+    const load = () => {
+      const counts = replies.ask();
+      return invoke('load_private_sync').then(next => { if (current && counts()) { setCheckError(null); apply(next); } }, cause => { if (current && counts()) setCheckError(failure(cause)); });
+    };
     void load();
     const linked = view?.state === 'linked' || view?.state === 'paused';
-    if (linked) void invoke('load_private_sync_browsers').then(next => { if (current) apply(next); }, () => {});
+    // Nothing else asks the website for the browsers. Rust keeps the list, so a check after a late reply brings it.
+    if (linked) {
+      const counts = replies.ask();
+      void invoke('load_private_sync_browsers').then(next => { if (!current) return; if (counts()) apply(next); else void load(); }, () => {});
+    }
     const timer = window.setInterval(load, view?.state === 'linking' ? 2_000 : 15_000);
     return () => { current = false; window.clearInterval(timer); };
   }, [active, view?.state]);
@@ -163,7 +178,7 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
     });
   }
 
-  if (!view) return <section className="website-panel plate rack" aria-label="Website"><p role={error ? 'alert' : 'status'}>{error ?? 'Loading…'}</p></section>;
+  if (!view) return <section className="website-panel plate rack" aria-label="Website"><p role={checkError ? 'alert' : 'status'}>{checkError ?? 'Loading…'}</p></section>;
   if (!view.configured) return <section className="website-panel plate rack" aria-label="Website"><p>{messages.unconfigured}</p></section>;
 
   return <section className="website-panel" aria-label="Website" aria-busy={working}>
@@ -181,8 +196,8 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
         {view.authorizing ? <p className="website-code"><Lcd><output aria-label="GitHub code">{view.authorizing.userCode}</output></Lcd></p> : <p role="status">Starting sign-in…</p>}
       </div>
       <div className="website-actions">
-        {view.authorizing && <Button variant="outline" className="secondary-button" onClick={() => run(async () => { await invoke('open_private_sync_login_page'); })}>Open GitHub</Button>}
-        <Button variant="ghost" onClick={() => run(() => invoke('cancel_private_sync_link'))}>Cancel</Button>
+        {view.authorizing && <Button variant="outline" className="secondary-button" disabled={working} onClick={() => run(async () => { await invoke('open_private_sync_login_page'); })}>Open GitHub</Button>}
+        <Button variant="ghost" disabled={working} onClick={() => run(() => invoke('cancel_private_sync_link'))}>Cancel</Button>
       </div>
     </div>}
 
@@ -223,6 +238,6 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
       </Plate>
     </>}
 
-    {!confirmUnlink && (error || view.issue) && <p className="operation-error" role="alert">{error ?? messages[view.issue!]}</p>}
+    {!confirmUnlink && (error || checkError || view.issue) && <p className="operation-error" role="alert">{error ?? checkError ?? messages[view.issue!]}</p>}
   </section>;
 }
