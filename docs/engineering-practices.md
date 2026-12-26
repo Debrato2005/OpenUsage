@@ -37,6 +37,8 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 ### Routing
 
+**Temporary owner routing until 26 December 2026, 12:59:14 IST.** This takes precedence over routine routing, parallelism and fallback rules until expiry. Let existing runs finish. For new steps and resumes use one Astra worker at a time across OpenUsage, including reviews and read-only tasks. Check live runs before dispatch. If Astra is occupied, hand off to Chain check to queue, never start another. Use short briefs, targeted reads, concise outputs and incremental rechecks. Prefer `antigravity` Helium xhigh for eligible non-UI work, timing and independent review of Astra work, then antigravity_2 Helium. No Neon or antigravity_3. Reserve Claude Opus 5.6 for required UI work, with Astra 6.3 Medium alone reviewing UI. Use Astra sparingly for necessary cross-vendor reviews of Helium work. Keep all independence, frozen-test, quota and verification gates. If limited, defer without retry loops or account changes. Keep hourly coordinator bindings unchanged. At expiry automatically follow normal Rules 12–14.
+
 14. **Which model does what** (owner, 26 December 2026). Read this rule on local `main` before every launch or continuation. Keep active steps on their current model unless it fails or reaches a limit.
 
     **Astra first.** Use `codex` · `gpt-6.3-astra` medium for non-UI tests and builds, independent reviews and qualification. Give reviews priority when the pool is free. Outside UI reviews, use high for complex or high-risk work and low for routine tasks. Claude Opus 5.6 owns UI builds and can review other vendors’ work. Keep hourly coordination on Helium. The owner handles account changes.
