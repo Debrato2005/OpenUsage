@@ -72,14 +72,14 @@ fn parents(db: &Connection) {
     ).unwrap();
 }
 
-fn populate(root: &Path, v10: bool) -> Connection {
-    if !v10 {
+fn populate(root: &Path, legacy: Option<u32>) -> Connection {
+    if legacy.is_none() {
         drop(create(root));
     }
     let db = connection(root);
-    if v10 {
+    if let Some(version_limit) = legacy {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/openusage-storage/src");
-        for version in 1..=10 {
+        for version in 1..=version_limit {
             let file = if version == 1 {
                 "schema.sql".into()
             } else {
@@ -88,12 +88,40 @@ fn populate(root: &Path, v10: bool) -> Connection {
             db.execute_batch(&std::fs::read_to_string(dir.join(file)).unwrap())
                 .unwrap();
         }
-        db.pragma_update(None, "user_version", 10).unwrap();
+        db.pragma_update(None, "user_version", version_limit)
+            .unwrap();
+    }
+    if legacy == Some(32) {
+        // A shipped v32 database cannot acquire indexes from edits to historical migrations.
+        let drops: String = db
+            .query_row(
+                "SELECT coalesce(group_concat(printf('DROP INDEX \"%w\";',name),''),'')
+             FROM sqlite_schema WHERE type='index' AND tbl_name='local_usage_differences'
+             AND sql IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        db.execute_batch(&drops).unwrap();
     }
     db.execute_batch("BEGIN; PRAGMA defer_foreign_keys=ON")
         .unwrap();
     seed(root, &db);
     parents(&db);
+    if legacy != Some(10) {
+        assert_eq!(db.execute(
+            "DELETE FROM local_usage_days WHERE log_source_id=?1 AND local_date=?2 AND model='beta'",
+            [A, DAY],
+        ).unwrap(), 1);
+        db.execute(
+            "INSERT INTO usage_observations(id,source_kind,tool,model,local_date,scope,
+                total_tokens,anomaly,recorded_at_utc)
+             VALUES('scan:'||?1||':50000000-0000-4000-8000-000000000001','scan','claude',
+                'beta',?2,'day','10000','missing_input',?3)",
+            [A, DAY, NOW],
+        )
+        .unwrap();
+    }
     db.execute_batch("COMMIT").unwrap();
     db
 }
@@ -132,7 +160,7 @@ fn steps(db: &Storage, outside: usize) -> i64 {
 #[test]
 fn fixed_range_work() {
     private(|root| {
-        let conn = populate(root, false);
+        let conn = populate(root, None);
         let db = open(root);
         let base = steps(&db, 0);
         add_outside(&conn, 0, 500);
@@ -148,105 +176,128 @@ fn fixed_range_work() {
 
 #[test]
 fn migration_reopen_and_restore() {
-    private(|root| {
-        let conn = populate(root, true);
-        add_outside(&conn, 0, 5000);
-        drop(conn);
-        let db = open(root);
-        let upgraded = steps(&db, 5000);
-        let all = db.local_usage_differences(BEFORE, AFTER).unwrap();
-        let outside =
-            (0..5000).map(|i| row(A, if i % 2 == 0 { BEFORE } else { AFTER }, "alpha", NOW, i));
-        let mut full = expected();
-        full.extend(outside);
-        full.sort_by(|a, b| a.local_date.cmp(&b.local_date));
-        assert_eq!(all, full);
-        drop(db);
-        let mut db = open(root);
-        let reopened = steps(&db, 5000);
-        assert_eq!(db.local_usage_differences(BEFORE, AFTER).unwrap(), all);
-        let snapshot = db.backup_snapshot().unwrap();
-        drop(db);
-        let target = tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in(root)
-            .unwrap();
-        let mut db = create(target.path());
-        let revision = db.restore_state().unwrap().revision;
-        db.replace_records_from_backup(&snapshot.bytes, snapshot.schema_version, &revision, &[])
-            .unwrap();
-        let restored = steps(&db, 5000);
-        assert_eq!(db.local_usage_differences(BEFORE, AFTER).unwrap(), all);
-        let conn = connection(target.path());
-        assert_eq!(
-            conn.execute(
-                "DELETE FROM local_usage_differences WHERE local_date NOT BETWEEN ?1 AND ?2",
-                [START, DAY]
-            )
-            .unwrap(),
-            5000
-        );
-        let base = steps(&db, 0);
-        assert!(
-            [upgraded, reopened, restored]
-                .iter()
-                .all(|&n| n <= base + 1000),
-            "VM steps empty history/upgrade/reopen/restore: {base}/{upgraded}/{reopened}/{restored}"
-        );
-    })
+    private(|root| upgrade(root, 10))
+}
+
+#[test]
+fn shipped_v32_reopen_and_restore() {
+    private(|root| upgrade(root, 32))
+}
+
+fn upgrade(root: &Path, version: u32) {
+    let conn = populate(root, Some(version));
+    add_outside(&conn, 0, 5000);
+    drop(conn);
+    let db = open(root);
+    let upgraded = steps(&db, 5000);
+    let all = db.local_usage_differences(BEFORE, AFTER).unwrap();
+    let outside =
+        (0..5000).map(|i| row(A, if i % 2 == 0 { BEFORE } else { AFTER }, "alpha", NOW, i));
+    let mut full = expected();
+    full.extend(outside);
+    full.sort_by(|a, b| a.local_date.cmp(&b.local_date));
+    assert_eq!(all, full);
+    drop(db);
+    let mut db = open(root);
+    let reopened = steps(&db, 5000);
+    assert_eq!(db.local_usage_differences(BEFORE, AFTER).unwrap(), all);
+    let snapshot = db.backup_snapshot().unwrap();
+    drop(db);
+    let target = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(root)
+        .unwrap();
+    let mut db = create(target.path());
+    let revision = db.restore_state().unwrap().revision;
+    db.replace_records_from_backup(&snapshot.bytes, snapshot.schema_version, &revision, &[])
+        .unwrap();
+    let restored = steps(&db, 5000);
+    assert_eq!(db.local_usage_differences(BEFORE, AFTER).unwrap(), all);
+    let conn = connection(target.path());
+    assert_eq!(
+        conn.execute(
+            "DELETE FROM local_usage_differences WHERE local_date NOT BETWEEN ?1 AND ?2",
+            [START, DAY]
+        )
+        .unwrap(),
+        5000
+    );
+    let base = steps(&db, 0);
+    assert!(
+        [upgraded, reopened, restored]
+            .iter()
+            .all(|&n| n <= base + 1000),
+        "VM steps empty history/upgrade/reopen/restore: {base}/{upgraded}/{reopened}/{restored}"
+    );
 }
 
 #[test]
 fn boundaries_order_and_callers() {
     private(|root| {
-        let conn = populate(root, false);
+        let conn = populate(root, None);
         add_outside(&conn, 0, 2);
-        let db = open(root);
-        let rows = expected();
-        assert_eq!(db.local_usage_differences(START, DAY).unwrap(), rows);
-        assert_eq!(db.local_usage_differences(DAY, DAY).unwrap(), rows[1..]);
-        assert!(
-            db.local_usage_differences("2025-02-02", "2025-02-03")
-                .unwrap()
-                .is_empty()
-        );
-        let read = db.local_usage_read(START, DAY).unwrap();
-        assert_eq!(read.legacy.len(), 2);
-        for id in [A, B] {
-            let source = read.legacy.iter().find(|s| s.source.id == id).unwrap();
-            assert_eq!(
-                source.differences,
-                rows.iter()
-                    .filter(|r| r.log_source_id == id)
-                    .cloned()
-                    .collect::<Vec<_>>()
-            );
-        }
-        let view = report(&service(root), day(DAY));
-        let actual = view["differences"].as_array().unwrap();
-        assert_eq!(actual.len(), 5);
-        for d in &rows[1..] {
-            let tool = if d.log_source_id == A {
-                "claude"
-            } else {
-                "codex"
-            };
-            assert!(actual.contains(&json!({
-                "date": DAY,
-                "tool": tool,
-                "model": d.model,
-                "savedTotalTokens": "10000",
-                "newTotalTokens": d.new_total_tokens.to_string(),
-                "scanAtUtc": d.scan_at_utc
-            })));
-        }
+        let mut db = open(root);
+        let svc = service(root);
+        check_callers(&db, &svc);
+        let source = db
+            .set_log_source(
+                "claude",
+                root.join("claude").to_str().unwrap(),
+                LogConsent::Withdrawn,
+                NOW,
+            )
+            .unwrap();
+        assert_eq!(source.id, A);
+        assert_eq!(source.consent, LogConsent::Withdrawn);
+        check_callers(&db, &svc);
     })
+}
+
+fn check_callers(db: &Storage, svc: &WorkspaceService) {
+    let rows = expected();
+    assert_eq!(db.local_usage_differences(START, DAY).unwrap(), rows);
+    assert_eq!(db.local_usage_differences(DAY, DAY).unwrap(), rows[1..]);
+    assert!(
+        db.local_usage_differences("2025-02-02", "2025-02-03")
+            .unwrap()
+            .is_empty()
+    );
+    let read = db.local_usage_read(START, DAY).unwrap();
+    assert_eq!(read.legacy.len(), 2);
+    for id in [A, B] {
+        let source = read.legacy.iter().find(|s| s.source.id == id).unwrap();
+        assert_eq!(
+            source.differences,
+            rows.iter()
+                .filter(|r| r.log_source_id == id)
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+    }
+    let view = report(svc, day(DAY));
+    let actual = view["differences"].as_array().unwrap();
+    assert_eq!(actual.len(), 5);
+    for d in &rows[1..] {
+        let tool = if d.log_source_id == A {
+            "claude"
+        } else {
+            "codex"
+        };
+        assert!(actual.contains(&json!({
+            "date": DAY,
+            "tool": tool,
+            "model": d.model,
+            "savedTotalTokens": "10000",
+            "newTotalTokens": d.new_total_tokens.to_string(),
+            "scanAtUtc": d.scan_at_utc
+        })));
+    }
 }
 
 #[test]
 fn invalid_ranges_and_failed_reads() {
     private(|root| {
-        let conn = populate(root, false);
+        let conn = populate(root, None);
         let db = open(root);
         for (from, to) in [(DAY, START), ("bad", DAY), (DAY, "2025-02-29")] {
             assert_eq!(
