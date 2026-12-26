@@ -1,3 +1,4 @@
+import { savedMeasurements } from './saved-quota.mjs';
 import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
 import assert from 'node:assert/strict';
@@ -71,7 +72,14 @@ async function oracle(label) {
     return report.state;
   } finally { await rm(copy, { recursive: true, force: true }); }
 }
-async function cached(profile) { return { quota: await call('load_profile_quota', { profileId: profile.id }), activity: await call('load_profile_activity', { profileId: profile.id }) }; }
+async function cached(profile) {
+  const startedAt = Date.now();
+  const quota = await call('load_profile_quota', { profileId: profile.id });
+  return {
+    quota: quota === null ? null : savedMeasurements(quota, startedAt),
+    activity: await call('load_profile_activity', { profileId: profile.id }),
+  };
+}
 function metrics(value) { const copy = structuredClone(value); for (const item of Object.values(copy)) if (item) delete item.freshness; return copy; }
 function withoutProfile(state, profileId) {
   const result = structuredClone(state);
@@ -205,9 +213,18 @@ try {
   // Seed independent profiles through typed IPC; subsequent fault cases cannot consume one another's cooldown.
   for (const profile of [malformedQuota, malformedActivity, quotaUnsupported, activityUnsupported, bothUnsupported, reassociation]) { const value = await readIpc(profile, 'success'); assert.ok(value.quota && value.activity); }
   const beforeRestart = await oracle('seeded selected-profile data before genuine restart');
+  assert.equal(initial.activity.monitoring, 'running');
+  assert.equal(initial.quota.monitoring, 'running');
   await closeNormally(); await open();
   await refused('begin_profile_collection_read', { profileId: first.id, approvalId }, 'provider_executable_not_approved');
-  validatePair(await cached(first), first); assert.deepEqual(metrics(await cached(first)), metrics(initial)); assert.deepEqual(await oracle('genuine restart preserves all tables without executable approval'), beforeRestart);
+  const restarted = await cached(first);
+  validatePair(restarted, first);
+  assert.deepEqual(restarted, {
+    ...initial,
+    activity: { ...initial.activity, monitoring: 'stopped', freshness: 'unknown' },
+    quota: { ...initial.quota, monitoring: 'stopped', freshness: 'unknown' },
+  });
+  assert.deepEqual(await oracle('genuine restart preserves all tables without executable approval'), beforeRestart);
   await driver.openProfileReadings(first.id); await capture('collection-saved-after-restart-no-approval.png', `[data-profile-id="${first.id}"]`);
   await approveGui(first);
   // Establish fresh anchors in this process; later unsupported reads must retain them.
