@@ -227,6 +227,16 @@ impl Turn {
     }
 }
 
+pub const RENDERER_KEY: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+static AUTOMATIC_FALLBACK: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// # Safety
+/// Call before starting threads, only when the user supplied no renderer preference.
+pub unsafe fn use_renderer_fallback() {
+    unsafe { std::env::set_var(RENDERER_KEY, "1") };
+    AUTOMATIC_FALLBACK.get_or_init(|| ());
+}
+
 /// Replaces the program of this process. It returns only when that fails.
 pub fn replace(program: &Path, instance: &Instance, state: &State) -> io::Error {
     let file = match write(state) {
@@ -252,9 +262,11 @@ pub fn replace(program: &Path, instance: &Instance, state: &State) -> io::Error 
         }
     }
     let list = kept.map(|fd| fd.map_or_else(|| "-".into(), |fd| fd.to_string()));
-    std::process::Command::new(program)
-        .arg(format!("{ARGUMENT}{}", list.join(",")))
-        .exec()
+    let mut command = std::process::Command::new(program);
+    if AUTOMATIC_FALLBACK.get().is_some() {
+        command.env_remove(RENDERER_KEY);
+    }
+    command.arg(format!("{ARGUMENT}{}", list.join(","))).exec()
 }
 
 /// Ends the process at once, without the exit handlers of the C libraries. One of them frees the
