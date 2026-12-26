@@ -314,6 +314,9 @@ pub(crate) struct Status {
     pub(crate) observed_at_utc: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) presentation_mode: bool,
+    /// Widgets keep their page while a sign-in runs (OU-FLEET-003).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) sign_in_active: bool,
     pub(crate) profiles: Vec<Profile>,
     pub(crate) local: local_status::Local,
 }
@@ -900,6 +903,7 @@ pub(crate) fn snapshot(
         command: "status",
         observed_at_utc: now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
         presentation_mode: false,
+        sign_in_active: false,
         profiles,
         local,
     })
@@ -1133,6 +1137,10 @@ pub fn status(args: &[String], env: &Env) -> Result<String, CliError> {
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
     let mut status = snapshot(&open(env)?, now, &options)?;
     apply_presentation_mode(&mut status, env);
+    status.sign_in_active = env
+        .workspace
+        .as_deref()
+        .is_some_and(openusage_storage::sign_in::sign_in_active);
     Ok(if options.json {
         format!(
             "{}\n",

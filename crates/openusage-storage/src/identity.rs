@@ -381,6 +381,22 @@ impl Storage {
         Ok(())
     }
 
+    /// The email that the provider returned for each account, archived ones included. It never
+    /// proves which account it is (OU-UI-005).
+    pub fn returned_emails(&self) -> Result<BTreeMap<String, String>, StorageError> {
+        self.connection
+            .prepare(
+                "SELECT profile_id, returned_email FROM profile_identities \
+                 WHERE returned_email IS NOT NULL",
+            )
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect()
+            })
+            .map_err(|_| StorageError::ReadFailed)
+    }
+
     /// Profiles that share a normalized email within the same provider family without
     /// sharing an official verified provider account ID (OU-DUP-002, OU-ID-013, AT-64).
     pub fn duplicate_profile_ids(&self) -> Result<BTreeSet<String>, StorageError> {

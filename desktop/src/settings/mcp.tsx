@@ -7,7 +7,7 @@ import { invoke, mcpFields, type McpField, type McpSettings, type ProfileRecord 
 import { Lcd, Line, Plate, Toggle } from '../machine/parts';
 import './mcp.css';
 
-const fieldNames: Record<McpField, string> = { status: 'Status', quota_windows: 'Limits', observation_times: 'Reading times', source_states: 'Source states', budget_thresholds: 'Budget warnings' };
+const fieldNames: Record<McpField, string> = { status: 'Status', quota_windows: 'Limits and balances', observation_times: 'Reading times', source_states: 'Source states', budget_thresholds: 'Budget warnings' };
 type Draft = { accounts: Record<string, { handle: string; warn: string }>; fields: McpField[] };
 const none: Draft = { accounts: {}, fields: [] };
 const draftOf = ({ accounts, fields }: McpSettings): Draft => ({ accounts: Object.fromEntries(accounts.map(a => [a.profileId, { handle: a.handle, warn: a.budgetWarnPercent === null ? '' : String(a.budgetWarnPercent) }])), fields: mcpFields.filter(field => fields.includes(field)) });

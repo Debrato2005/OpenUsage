@@ -50,6 +50,7 @@ pub(super) struct Entry {
     phase: Phase,
     handle: Option<DeviceLoginHandle>,
     open_url: Option<String>,
+    _mark: Option<SignInMark>,
 }
 
 pub struct AwaitingLoginPrompt {
@@ -203,6 +204,7 @@ impl ProviderCoordinator {
         }
         let home = super::credentials::apply(home, path, source_kind)?;
         let attempt_id = new_id()?;
+        let mark = state.sign_in_mark();
         let handle = if browser {
             state
                 .supervisor
@@ -238,6 +240,7 @@ impl ProviderCoordinator {
                 phase: Phase::Reserved,
                 handle: Some(handle),
                 open_url: None,
+                _mark: mark,
             },
         );
         Ok(receipt)

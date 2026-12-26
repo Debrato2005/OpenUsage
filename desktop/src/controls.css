@@ -44,7 +44,7 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 .viz-segmented .coss-button i { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--lamp-shine), var(--lamp, var(--tint)); box-shadow: 0 0 3px color-mix(in srgb, var(--lamp, var(--tint)) 55%, transparent), var(--lamp-ring); }
 
 /* Fields and pickers */
-[data-slot='input-control'], .settings-find input, .ledger-search, .activity-date-range input, .quota-compare-controls input, .workbench input:not([type='range'], [type='checkbox']) {
+[data-slot='input-control'], .settings-find input, .accounts-find input, .ledger-search, .activity-date-range input, .quota-compare-controls input, .workbench input:not([type='range'], [type='checkbox']) {
   border: 0;
   border-radius: .25rem;
   background: var(--field);
@@ -52,7 +52,7 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
   box-shadow: var(--field-shadow);
 }
 [data-slot='input'] { color: inherit; }
-:is([data-slot='input'], .settings-find input)::placeholder { color: var(--field-hint); opacity: 1; }
+:is([data-slot='input'], .settings-find input, .accounts-find input)::placeholder { color: var(--field-hint); opacity: 1; }
 [data-slot='input-control']:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 [data-slot='input-control']:has([aria-invalid='true']) { border: 1px solid var(--error); }
 [data-slot='input'][aria-invalid='true'] { margin: -1px; }
