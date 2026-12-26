@@ -100,7 +100,7 @@ unsafe fn render_node(display: Handle) -> Option<String> {
 
 unsafe fn import(display: Handle, fd: i32) -> bool {
     const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
-    const RENDERING_LINEAR: u32 = (1 << 2) | (1 << 4);
+    const GBM_BO_USE_LINEAR: u32 = 1 << 4;
     // SAFETY: the device FD stays open throughout. A linear single-plane
     // allocation has offset zero and needs no vendor-specific modifier.
     unsafe {
@@ -108,7 +108,7 @@ unsafe fn import(display: Handle, fd: i32) -> bool {
         if gbm.is_null() {
             return false;
         }
-        let bo = gbm_bo_create(gbm, 64, 64, ARGB8888, RENDERING_LINEAR);
+        let bo = gbm_bo_create(gbm, 64, 64, ARGB8888, GBM_BO_USE_LINEAR);
         if bo.is_null() {
             return false;
         }
