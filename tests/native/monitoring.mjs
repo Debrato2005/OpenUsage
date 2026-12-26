@@ -486,8 +486,9 @@ async function restoreWhilePending(profile) {
   }
   await driver.setAppearance('light'); await driver.navigate('settings', 'data'); await button('Create a backup');
   await driver.type('#backup-password', password); await driver.type('#backup-confirmation', password); await driver.click('#backup-records'); await driver.click('.backup-form button[type=submit]');
-  await waitFor(async () => driver.execute('return Boolean(document.querySelector(".backup-panel > .backup-receipt strong"));'), 'authenticated GUI backup');
-  const fileName = await driver.execute('return document.querySelector(".backup-panel > .backup-receipt strong").textContent;');
+  await waitFor(async () => driver.execute('return Boolean(document.querySelector(".backup-receipt strong"));'), 'authenticated GUI backup');
+  const fileName = await driver.execute('return document.querySelector(".backup-receipt strong").textContent;');
+  await driver.finishBackup();
   const original = await oracle('archive source A after GUI authenticated export');
   const originalHome = home(profile), homeBefore = await stat(originalHome), keyHash = await hash(join(workspace, 'database-key.file.v1'));
   const markerHash = await hash(join(home(profile), 'synthetic-monitored-login-completed'));

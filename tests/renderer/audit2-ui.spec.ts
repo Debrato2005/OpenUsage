@@ -357,8 +357,8 @@ test.describe('RS-06 the coverage of saved plans (OU-STATE-002, OU-STATE-003)', 
   });
 });
 
-test.describe('RS-07 Settings → Website while a check is slow (OU-SEC-023, OU-SYNC-009, OU-SYNC-020)', () => {
-  const pane = (page: Page) => page.locator('#settings-website'), key = (page: Page, name: string) => pane(page).getByRole('button', { name, exact: true });
+test.describe('RS-07 Settings → Connection → Website while a check is slow (OU-SEC-023, OU-SYNC-009, OU-SYNC-020)', () => {
+  const pane = (page: Page) => page.locator('#settings-connection').getByRole('region', { name: 'Website', exact: true }), key = (page: Page, name: string) => pane(page).getByRole('button', { name, exact: true });
   const sent = (page: Page, command: string) => page.evaluate(command => (window as unknown as { site: { calls: string[] } }).site.calls.filter(own => own === command).length, command);
   async function open(page: Page, state: 'linked' | 'linking', waits?: string) {
     await openMachine(page);
@@ -384,7 +384,7 @@ test.describe('RS-07 Settings → Website while a check is slow (OU-SEC-023, OU-
     await page.reload();
     await navigate(page, 'settings');
     if (waits) await hold(page, waits);
-    await openPane(page, 'website');
+    await openPane(page, 'connection');
     await expect(key(page, state === 'linked' ? 'Sync now' : 'Open GitHub')).toBeEnabled();
   }
   /** One timed check starts now, and its reply waits. */
@@ -411,7 +411,6 @@ test.describe('RS-07 Settings → Website while a check is slow (OU-SEC-023, OU-
     await pane(page).getByText('Leave something out').click();
     await slowCheck(page);
     await pane(page).getByRole('checkbox', { name: 'Codex' }).uncheck();
-    await key(page, 'Save').click();
     await expect(pane(page)).toContainText('1 left out');
     await key(page, 'Sync now').click();
     await expect(pane(page)).not.toContainText('Not yet');
@@ -429,7 +428,6 @@ test.describe('RS-07 Settings → Website while a check is slow (OU-SEC-023, OU-
     await hold(page);
     await pane(page).getByText('Leave something out').click();
     await pane(page).getByRole('checkbox', { name: 'Codex' }).uncheck();
-    await key(page, 'Save').click();
     await expect(pane(page)).toContainText('1 left out');
     await key(page, 'Sync now').click();
     await expect(pane(page)).not.toContainText('Not yet');

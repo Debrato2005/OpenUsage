@@ -46,6 +46,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/activity-history.mjs](../tests/native/activity-history.mjs) | — | 4 | Keep | J8 |  |
 | [tests/native/activity-persistence.mjs](../tests/native/activity-persistence.mjs) | — | 4 | Merge | into J8 (AT-09) | clock |
 | [tests/native/alert-history.mjs](../tests/native/alert-history.mjs) | — | 7 | Merge | into J6 (AT-120) | clock |
+| [tests/native/alert-levels.mjs](../tests/native/alert-levels.mjs) | — | 7 | Keep | J6. The two levels of the alerts: stored, sent, kept after a restart, a restore and an undo (SP-40). Red until Rust has them | clock |
 | [tests/native/application-export.mjs](../tests/native/application-export.mjs) | — | 6c | Keep | J11 |  |
 | [tests/native/backup-inspection.mjs](../tests/native/backup-inspection.mjs) | — | 7 | Keep | J10 | clock |
 | [tests/native/backup.mjs](../tests/native/backup.mjs) | — | 7 | Merge | into J10 | clock sleep |
@@ -131,6 +132,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/renderer/activity-history.spec.ts](../tests/renderer/activity-history.spec.ts) | 13 | 4 | Keep |  | css |
 | [tests/renderer/activity-race.spec.ts](../tests/renderer/activity-race.spec.ts) | 19 | 4 | Merge | into a bounded check of stale-reply fencing (reordered snapshots) | css |
 | [tests/renderer/alert-history.spec.ts](../tests/renderer/alert-history.spec.ts) | 9 | 7 | Keep |  | css |
+| [tests/renderer/alert-levels.spec.ts](../tests/renderer/alert-levels.spec.ts) | 14 | 7 | Keep | SP-40. Passes only together with native alert-levels |  |
 | [tests/renderer/application-export.spec.ts](../tests/renderer/application-export.spec.ts) | 6 | 6c | Keep |  |  |
 | [tests/renderer/art.spec.ts](../tests/renderer/art.spec.ts) | 2 | 8 | Keep | Share art |  |
 | [tests/renderer/catalog-consent.spec.ts](../tests/renderer/catalog-consent.spec.ts) | 2 | 5a | Keep | Frozen 3.3 (AT-112, AT-113, AT-131) |  |
@@ -163,6 +165,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/renderer/report-summary.spec.ts](../tests/renderer/report-summary.spec.ts) | 5 | 5b | Keep | AT-144 cache share | css |
 | [tests/renderer/repository-star.spec.ts](../tests/renderer/repository-star.spec.ts) | 1 | 10 | Merge | into startup |  |
 | [tests/renderer/reset-notifications.spec.ts](../tests/renderer/reset-notifications.spec.ts) | 6 | 7 | Keep | AT-27 |  |
+| [tests/renderer/settings-p4-parity.spec.ts](../tests/renderer/settings-p4-parity.spec.ts) | 105 | 10 | Keep | Settings against Prototype 4 (SC-061), with settings-p4-fixture.ts |  |
 | [tests/renderer/share.spec.ts](../tests/renderer/share.spec.ts) | 9 | 8 | Keep | AT-82, AT-106 | css |
 | [tests/renderer/stage.spec.ts](../tests/renderer/stage.spec.ts) | 17 | 10 | Keep |  | css |
 | [tests/renderer/startup.spec.ts](../tests/renderer/startup.spec.ts) | 8 | 7 | Keep | AT-128 | css |

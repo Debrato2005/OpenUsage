@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { delimiter, join, resolve } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 
 // Resolve a bare driver binary name from the runner's PATH, not the fixture's restricted PATH.
 function resolveDriver(command) {
@@ -184,6 +185,44 @@ export class NativeDriver {
     await waitFor(async () => this.execute('const view=document.querySelector("[data-workspace-view=settings]"),node=document.querySelector(`[data-settings-pane="${arguments[0]}"]`);if(!node||view.hidden)return false;if(!node.hidden)return true;document.querySelector(`[data-settings-tile="${arguments[0]}"]`).click();return false;', [pane]), `open Settings pane ${pane}`);
     // The pane moves in. A click waits until it rests.
     await waitFor(async () => this.execute('return !document.getAnimations().some(a=>a.playState==="running"&&a.effect?.target?.closest?.(".settings-board"));'), `Settings pane ${pane} at rest`);
+  }
+
+  // Clicks the visible button with this text inside the scope.
+  async clickText(scope, text) {
+    let node;
+    await waitFor(async () => Boolean(node = await this.execute('return [...document.querySelectorAll(arguments[0])].filter(n=>n.getClientRects().length).flatMap(n=>[...n.querySelectorAll("button")]).find(n=>n.textContent.trim()===arguments[1]&&n.getClientRects().length&&!n.disabled)??null;', [scope, text])), `button "${text}" in ${scope}`);
+    await this.request('POST', `/session/${this.session}/element/${node['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
+  }
+
+  // Leaves the open dialog with its own button. It is modal, so a journey does this before it uses the window again.
+  async leaveDialog(text, back) {
+    await this.clickText('dialog[open],[role=dialog]', text);
+    await waitFor(() => this.execute('return ![...document.querySelectorAll("dialog[open],[role=dialog]")].some(n=>n.getClientRects().length);'), `dialog closed with ${text}`);
+    if (back) await waitFor(async () => (await this.execute('return document.activeElement?.textContent.trim()??"";')) === back, `focus back on ${back}`);
+  }
+
+  // Creating a backup ends in its dialog with the receipt and without the form.
+  async finishBackup() {
+    assert.equal(await this.execute('return Boolean(document.querySelector(".backup-form"));'), false, 'The form goes when the backup is saved.');
+    assert.match(await this.execute('return document.querySelector(".backup-receipt").textContent;'), /Backup saved and authenticated\./);
+    await this.leaveDialog('Done', 'Create a backup');
+  }
+
+  // A notification choice saves by itself. The page says so, and the workspace holds exactly that choice.
+  async changeNotifications(change, press) {
+    const read = async () => { const result = await this.invoke('load_notification_preferences'); assert.equal(result.ok, true); return result.value; };
+    const wanted = await read(); change(wanted);
+    await press();
+    let kept;
+    await waitFor(async () => isDeepStrictEqual(kept = await read(), wanted), 'the exact saved notification preferences').catch(() => assert.deepEqual(kept, wanted));
+    await waitFor(() => this.execute('const n=document.querySelector("[data-reset-notifications]");return n.textContent.includes("Notification preferences saved.")&&!n.querySelector("[aria-busy=true]");'), 'saved GUI notification preferences');
+  }
+
+  // A real Tab leaves the field, so its text is finished.
+  async finishText(selector, text) {
+    await this.replaceText(selector, text);
+    await this.request('POST', `/session/${this.session}/actions`, { actions: [{ type: 'key', id: 'finish-text', actions: [{ type: 'keyDown', value: '\uE004' }, { type: 'keyUp', value: '\uE004' }] }] });
+    await this.request('DELETE', `/session/${this.session}/actions`);
   }
 
   openedPane() { return this.execute('return document.querySelector("[data-settings-pane]:not([hidden])")?.dataset.settingsPane??null;'); }

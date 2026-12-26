@@ -253,7 +253,6 @@ try {
   await driver.screenshot(join(output, 'connection-suggestion.png'));
   await driver.navigate('settings', 'tools');
   await activate('.local-log-settings #local-log-codex', '\ue00d');
-  await driver.click('.local-log-settings button:not([role=checkbox])');
   try {
     await waitFor(async () => (await call('load_local_logs')).connections?.map(hint => hint.connection).join() === 'claude', 'withdrawn Codex suggestion');
   } catch (error) {
@@ -263,7 +262,7 @@ try {
       return text.length <= limit ? text : `${text.slice(0, limit)}…(+${text.length - limit} chars)`;
     };
     const view = await call('load_local_logs');
-    const page = await driver.execute('const s=document.querySelector(".local-log-settings");return {status:s?.querySelector("[role=status]")?.textContent??null,alert:s?.querySelector("[role=alert]")?.textContent??null,codex:s?.querySelector("#local-log-codex")?.getAttribute("aria-checked")??null,save:s?.querySelector("button:not([role=checkbox])")?.textContent??null};');
+    const page = await driver.execute('const s=document.querySelector(".local-log-settings");return {status:s?.querySelector("[role=status]")?.textContent??null,alert:s?.querySelector("[role=alert]")?.textContent??null,codex:s?.querySelector("#local-log-codex")?.getAttribute("aria-checked")??null};');
     throw new Error(`${error.message}. tools=${bound(view.tools)} scan=${bound(view.scan)} page=${bound(page)}`);
   }
   await driver.navigate('overview');

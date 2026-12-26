@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Bootstrap, ProfileRecord, SubscriptionInput, SubscriptionRecord, SubscriptionsView } from '../../desktop/src/contracts';
-import { navigate } from './navigation';
+import { navigate, openPane } from './navigation';
 
 // Synthetic renderer IPC only. Rust and native journeys own storage and exact currency validation.
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
@@ -62,7 +62,9 @@ async function setup(page: Page, records: SubscriptionRecord[] = [initial], them
   if (!records.length) await page.addInitScript(() => {
     window.addEventListener('DOMContentLoaded', () => { (window as unknown as FixtureWindow).subscriptionFixture.records = []; });
   });
-  await page.goto('/'); await navigate(page, 'settings', 'accounts');
+  await page.goto('/'); await navigate(page, 'settings');
+  expect(await calls(page, 'list_subscriptions'), 'no plan is read before its section opens').toEqual([]);
+  await openPane(page, 'accounts');
 }
 const panel = (page: Page) => page.locator('[data-subscriptions]');
 const toggle = (page: Page) => page.locator('[data-subscriptions-toggle]');
@@ -86,8 +88,8 @@ async function publishList(page: Page, index: number, profileId: string, records
   await page.evaluate(({ index, value }) => (window as unknown as FixtureWindow).subscriptionFixture.lists[index]!.resolve(value), { index, value });
 }
 
-test('collapsed panel loads on demand and saves exact text, optional dates and explicit interval for its account', async ({ page }) => {
-  await setup(page); expect(await calls(page, 'list_subscriptions')).toEqual([]);
+test('the plans load with their section and save exact text, optional dates and explicit interval for its account', async ({ page }) => {
+  await setup(page);
   await expand(page); await expect(row(page)).toContainText('Price not entered');
   await panel(page).locator('[data-subscription-add]').focus(); await page.keyboard.press('Enter');
   await expect(form(page).getByLabel('Plan', { exact: true })).toBeFocused();

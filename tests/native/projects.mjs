@@ -576,7 +576,10 @@ async function backup(d, f, names) {
   if (names) assert.equal(await page(d, `return press(${box});`), true);
   await waitFor(() => d.execute('return !document.querySelector(".backup-form button[type=submit]").disabled;'), 'backup consent');
   await d.click('.backup-form button[type=submit]');
-  return newFile(f, before, 'encrypted backup');
+  const file = await newFile(f, before, 'encrypted backup');
+  await waitFor(() => d.execute('return !!document.querySelector(".backup-receipt");'), 'backup receipt', 30000);
+  await d.finishBackup();
+  return file;
 }
 async function restore(d, fileName) {
   await d.navigate('settings', 'data');
@@ -596,6 +599,7 @@ async function restore(d, fileName) {
   await waitFor(() => d.execute('return !document.querySelector(".restore-confirmation-form button[type=submit]").disabled;'), 'confirmed restore');
   await d.click('.restore-confirmation-form button[type=submit]');
   await waitFor(() => d.execute('return !!document.querySelector(".restore-result");'), 'restored workspace', 30000);
+  await closed(d);
   return preview;
 }
 for (const names of [true, false]) await journey(names ? 'backup-with-names' : 'backup-without-names', async (d, restart, f) => {

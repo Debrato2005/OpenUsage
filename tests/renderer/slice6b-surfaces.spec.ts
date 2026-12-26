@@ -940,7 +940,7 @@ test('presentation mode reveals names when off, masks Overview aliases/identifie
   await expect(page.locator('[data-side="projects"]')).toContainText(RENAMED_PROJECT);
   await expect(page.locator('[data-side="left"]')).toContainText(EMAIL_LABEL);
 
-  await navigate(page, 'settings', 'tray');
+  await navigate(page, 'settings', 'general');
   await page.locator('[data-presentation-mode]').click();
   await expect.poll(async () =>
     (await getCalls(page, 'set_presentation_mode')).some(c => c.args.enabled === true),

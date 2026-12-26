@@ -43,17 +43,19 @@ async function open(page: Page, configured = true) {
   }, { base, browser, configured, account });
   await page.goto('/');
   await navigate(page, 'settings');
-  await page.locator('[data-settings-tile="website"]').click();
-  await expect(page.locator('#settings-website')).toBeVisible();
+  await page.locator('[data-settings-tile="connection"]').click();
+  await expect(website(page)).toBeVisible();
 }
+/** The link of the website is one part of Connection. */
+const website = (page: Page) => page.locator('#settings-connection').getByRole('region', { name: 'Website', exact: true });
 const sharingArgs = (page: Page) => page.evaluate(() => (window as unknown as { websiteCalls: { command: string; args: unknown }[] }).websiteCalls
   .filter(call => call.command === 'set_private_sync_sharing').map(call => call.args));
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { websiteCalls: { command: string; args: unknown }[] }).websiteCalls.map(call => call.command));
 
 test('Website links through GitHub, shows a QR code and controls linked browsers', async ({ page }) => {
   await open(page);
-  const pane = page.locator('#settings-website');
-  await expect(page.locator('[data-settings-tile="website"]')).toContainText('Not linked');
+  const pane = website(page);
+  await expect(pane).toContainText('Not linked');
   await pane.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
   await expect(pane.getByLabel('GitHub code')).toHaveText('ABCD-1234');
   await pane.getByRole('button', { name: 'Open GitHub', exact: true }).click();
@@ -69,15 +71,13 @@ test('Website links through GitHub, shows a QR code and controls linked browsers
   expect(await sharingArgs(page)).toEqual([{ hiddenAccounts: [], hiddenTools: ['codex'], hideLeagues: false }]);
   await expect(pane).toContainText('Shared with the website');
   await expect(pane.getByRole('checkbox', { name: 'Codex' })).not.toBeChecked();
-  await expect(pane.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expect(pane.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   await pane.getByRole('checkbox', { name: 'Work account' }).uncheck();
-  await pane.getByRole('button', { name: 'Save', exact: true }).click();
-  expect((await sharingArgs(page))[1]).toEqual({ hiddenAccounts: [account], hiddenTools: ['codex'], hideLeagues: false });
+  await expect.poll(async () => (await sharingArgs(page)).slice(1)).toEqual([{ hiddenAccounts: [account], hiddenTools: ['codex'], hideLeagues: false }]);
   // Leagues is one more source in the same review. Unchecked, the snapshot leaves it out.
   await expect(pane.getByRole('checkbox', { name: 'Leagues' })).toBeChecked();
   await pane.getByRole('checkbox', { name: 'Leagues' }).uncheck();
-  await pane.getByRole('button', { name: 'Save', exact: true }).click();
-  expect((await sharingArgs(page))[2]).toEqual({ hiddenAccounts: [account], hiddenTools: ['codex'], hideLeagues: true });
+  await expect.poll(async () => (await sharingArgs(page)).slice(2)).toEqual([{ hiddenAccounts: [account], hiddenTools: ['codex'], hideLeagues: true }]);
   await expect(pane.getByRole('checkbox', { name: 'Leagues' })).not.toBeChecked();
   await expect(pane.getByRole('button', { name: 'Show QR code', exact: true })).toBeVisible();
   await expect(pane).toContainText('Up to date');
@@ -107,7 +107,7 @@ test('Website links through GitHub, shows a QR code and controls linked browsers
 
 test('An unconfigured build says so and offers no sign-in', async ({ page }) => {
   await open(page, false);
-  const pane = page.locator('#settings-website');
+  const pane = website(page);
   await expect(pane).toContainText('This build has no website configured.');
   await expect(pane.getByRole('button')).toHaveCount(0);
   expect(new Set((await calls(page)).filter(command => command.includes('private_sync')))).toEqual(new Set(['load_private_sync']));

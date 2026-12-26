@@ -122,6 +122,7 @@ try {
   await waitFor(() => { const l = menuLabels(tray()).filter(t => t?.startsWith(label)); return l[0]?.includes('7d') && l[1]?.includes('5h'); }, 'menu follows the chosen order');
   assert.equal(widget().text, '42%');
   step('Choosing the 5-hour limit for the icon changed the tray label to 42% and the widget to 42%. Moving it down reordered the menu.');
+  await driver.openPane('general');
   await driver.click('#tray-start-at-login');
   const autostart = join(fixture.dirs.config, 'autostart/app.openusage.desktop.desktop');
   await waitFor(async () => { try { return (await readFile(autostart, 'utf8')).includes('--background'); } catch { return false; } }, 'autostart entry');
@@ -129,6 +130,7 @@ try {
   assert.match(entry, /^Exec=".*openusage-desktop" --background$/m);
   assert.equal((await stat(autostart)).mode & 0o777, 0o600);
   step('Start at login wrote a private XDG autostart entry that starts OpenUsage in the tray.');
+  await driver.openPane('tray');
   await driver.screenshot(join(output, 'tray-settings.png')); evidence.screenshots.push('tray-settings.png');
 
   // 5. The compact panel opens in its own small window with the chosen limits in order.

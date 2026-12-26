@@ -233,6 +233,7 @@ try {
   await driver.execute('document.querySelector(".backup-inspection-empty").scrollIntoView({block:"center"});return true;');
   await driver.screenshot(join(output, 'inspection-empty-catalog-dark.png'));
   evidence.screenshots.push('inspection-empty-catalog-dark.png');
+  await driver.leaveDialog('Cancel', 'Inspect a backup');
   await driver.navigate('settings', 'data'); await clickButton('Create a backup');
   await waitFor(async () => (await driver.execute('return !document.querySelector(".backup-inspection-empty")&&Boolean(document.querySelector(".backup-form"));')) === true, 'exclusive backup creation form');
   await driver.type('#backup-password', password);
@@ -240,6 +241,7 @@ try {
   await driver.click('#backup-records');
   await driver.click('.backup-form button[type="submit"]');
   await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".backup-receipt");')), 'native encrypted export', 30000);
+  await driver.finishBackup();
   const directory = join(fixture.dirs.downloads, 'OpenUsage');
   const names = await readdir(directory);
   assert.equal(names.length, 1);
@@ -307,9 +309,11 @@ try {
   await driver.screenshot(join(output, 'inspection-authenticated-dark.png'));
   evidence.screenshots.push('inspection-authenticated-dark.png');
   await driver.type('#backup-inspection-password', 'Synthetic disclosure switch only');
+  await driver.leaveDialog('Cancel', 'Inspect a backup');
   await driver.navigate('settings', 'data'); await clickButton('Create a backup');
   await waitFor(async () => (await driver.execute('return !document.querySelector("#backup-inspection-password")&&Boolean(document.querySelector(".backup-form"));')) === true, 'inspection password removed when switching backup action');
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll(".backup-form input[type=password]")].map(node=>node.value);'), ['', '']);
+  await driver.leaveDialog('Cancel', 'Create a backup');
   await driver.navigate('settings', 'data'); await clickButton('Inspect a backup');
   await waitFor(async () => Boolean(await driver.execute('return document.querySelector("#backup-inspection-password");')), 'inspection form after disclosure switch');
   assert.equal(await driver.execute('return document.querySelector("#backup-inspection-password").value;'), '');

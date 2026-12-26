@@ -133,16 +133,30 @@ fn threshold_readings(
     let first_high = mode.starts_with("threshold-high-");
     let seed = mode.ends_with("seed");
     let reseed = mode.ends_with("reseed");
+    // The journey chooses the readings of this mode and owns what they must raise.
+    let levels = mode.starts_with("threshold-levels-");
+    let chosen: Vec<u8> = if levels {
+        times["used"]
+            .as_array()
+            .expect("Synthetic used percentages required.")
+            .iter()
+            .map(|used| u8::try_from(used.as_u64().unwrap()).unwrap())
+            .collect()
+    } else {
+        Vec::new()
+    };
     let values: &[u8] = match (first_high, seed) {
+        _ if levels => &chosen,
         (true, true) => &[99, 95],
         (false, true) => &[99, 79, 80, 90, 100],
         (true, false) => &[85, 95],
         (false, false) => &[79, 100],
     };
+    assert!(!values.is_empty() && values.iter().all(|used| *used <= 100));
     let observations = times["observations"].as_array().unwrap();
     let runs = times["runIds"].as_array().unwrap();
-    assert_eq!(observations.len(), 7);
-    assert_eq!(runs.len(), 7);
+    assert_eq!(observations.len(), if levels { values.len() } else { 7 });
+    assert_eq!(runs.len(), observations.len());
     let now = times["acceptedAt"].as_str().unwrap();
     let binding = ProfileBinding {
         profile_id: profile.into(),
@@ -160,7 +174,7 @@ fn threshold_readings(
         );
     }
     for (step, used) in values.iter().enumerate() {
-        let index = if seed { step } else { step + 5 };
+        let index = if seed || levels { step } else { step + 5 };
         let prior = seed && step == 0;
         let mut packet = reading(&binding, evidence, if prior { 1 } else { 2 }, None);
         packet.run_id = runs[index].as_str().unwrap().into();
@@ -213,16 +227,18 @@ fn threshold_readings(
         .iter()
         .filter(|event| event.profile_id == profile)
         .collect();
-    assert_eq!(
-        events.len(),
-        if reseed {
-            1
-        } else if first_high {
-            3
-        } else {
-            4
-        }
-    );
+    if !levels {
+        assert_eq!(
+            events.len(),
+            if reseed {
+                1
+            } else if first_high {
+                3
+            } else {
+                4
+            }
+        );
+    }
     let mut thresholds: Vec<_> = events
         .iter()
         .filter_map(|event| {
@@ -237,7 +253,7 @@ fn threshold_readings(
             thresholds.is_empty(),
             "Restoring before the reset proof must not revive consumed provider-window thresholds."
         );
-    } else if seed {
+    } else if seed && !levels {
         assert_eq!(
             thresholds,
             if first_high {
@@ -303,6 +319,8 @@ fn main() {
             | "threshold-steps-followup"
             | "threshold-high-reseed"
             | "threshold-steps-reseed"
+            | "threshold-levels-seed"
+            | "threshold-levels-followup"
     ));
     let notification_mode = mode.starts_with("notification-") || mode.starts_with("threshold-");
     let marker: Value =

@@ -64,7 +64,6 @@ async function preferences() {
     await driver.request('POST', `/session/${driver.session}/element/${trigger['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
   }
 }
-async function save() { await driver.click('.reset-notifications-form button[type=submit]'); await waitFor(() => driver.execute('return document.querySelector(".reset-notifications-form")?.textContent.includes("Notification preferences saved.");'), 'saved GUI preferences'); }
 async function seedThreshold(profile, mode, retainedReset) {
   assert.equal(driver, undefined, 'Close the application before synthetic storage acceptance.');
   const marker = join(fixture.dirs.control, 'alert-fixture.json');
@@ -111,12 +110,12 @@ try {
   assert.equal((await driver.invoke('claim_reset_notification')).ok, false);
   assert.deepEqual(await submissions(), []);
   await preferences(); assert.equal(initialPreferences.enabled, false);
-  await driver.click('#reset-notifications-enabled'); await driver.click('#usage-notifications-enabled');
+  await driver.changeNotifications(next => { next.reset.enabled = true; }, () => driver.click('#reset-notifications-enabled')); await driver.changeNotifications(next => { next.usage.enabled = true; }, () => driver.click('#usage-notifications-enabled'));
   // Select a real fixed-offset IANA zone whose current local hour lies in
   // the default22:00–08:00 quiet period. Do not change the OS clock.
   const offset = (2 - new Date().getUTCHours() + 36) % 24 - 12;
   const zone = offset === 0 ? 'Etc/UTC' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
-  await driver.replaceText('#reset-notifications-zone', zone); await save();
+  await driver.changeNotifications(next => { next.reset.timeZone = zone; }, () => driver.finishText('#reset-notifications-zone', zone));
   const quietPreferences = await call('load_notification_preferences'); assert.equal(quietPreferences.reset.timeZone, zone); assert.equal(quietPreferences.reset.quietEnabled, true); assert.equal(quietPreferences.usage.enabled, true);
   // Keep the second account's reset event in history without delivering it.
   await call('save_notification_preferences', { preferences: { ...quietPreferences, reset: { ...quietPreferences.reset, profileOverrides: [{ profileId: stepped.id, enabled: false }] } } });
@@ -155,7 +154,7 @@ try {
     history = await call('load_alert_history'); assert.equal(history.events.filter(event => event.deliveryState === 'queued').length, 5); assert.deepEqual(await submissions(), []);
     const archive = await call('create_backup', { password: backupPassword }), archivePath = join(archive.directory, archive.fileName), archiveHash = await hash(archivePath);
     const keyPath = join(dirname(fixture.database), 'database-key.file.v1'), keyHash = await hash(keyPath);
-    await preferences(); await driver.click('#reset-notifications-quiet'); await save();
+    await preferences(); await driver.changeNotifications(next => { next.reset.quietEnabled = false; }, () => driver.click('#reset-notifications-quiet'));
     await waitFor(async () => (await call('load_alert_history')).events.filter(event => event.deliveryState === 'submitted').length === 5, 'five actual desktop service acknowledgements', 80000);
     history = await call('load_alert_history');
     assert.deepEqual(thresholdsFor(history, selected), [[80, 'covered'], [90, 'submitted']]);
@@ -174,7 +173,9 @@ try {
     for (const threshold of [80, 90, 100]) assert.equal(steppedSent.filter(row => new RegExp(`${threshold}%`).test(row.title + row.body)).length, 1);
     for (const row of sent) assert.match(row.body, /Open OpenUsage to view usage/);
     for (const privateValue of [password, backupPassword, selected.id, stepped.id, fixture.root, 'alert-synthetic@example.invalid']) assert.equal(JSON.stringify(sent).includes(privateValue), false);
-    await driver.click('[data-alert-history] > button');
+    await waitFor(() => driver.execute('return document.querySelector("[data-alert-history] > button").getAttribute("aria-expanded")==="true";'), 'the history is open');
+    // The list is from before the delivery, so it is read again.
+    await driver.clickText('[data-alert-history]', 'Refresh list');
     await waitFor(() => driver.execute('return document.querySelectorAll("[data-alert-history-event]").length===7;'), 'visible reset and threshold history');
     const submittedEvent = history.events.find(event => event.deliveryState === 'submitted'); assert.ok(submittedEvent);
     const submittedSelector = `[data-alert-history-event="${submittedEvent.id}"]`;

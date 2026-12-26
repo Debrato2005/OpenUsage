@@ -125,7 +125,7 @@ try {
     { ok: false, error: 'invalid_arguments' });
   assert.deepEqual(await liveHashes(), beforeWorkbench);
   const originalAlertRows = await oracle('database', fixture.database, 'all columns after controlled reset and follow-up', true);
-  await driver.navigate('settings', 'notifications'); await driver.click('[data-alert-history] > button');
+  await driver.navigate('settings', 'notifications'); await waitFor(() => driver.execute('return document.querySelector("[data-alert-history] > button").getAttribute("aria-expanded")==="true";'), 'the history is open');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-alert-history-event]").length===1;'), 'visible saved reset history');
   await driver.click('[data-alert-history-event] .alert-history-source > button');
   const visible = await driver.execute('const row=document.querySelector("[data-alert-history-event]");return {text:row.textContent,profile:row.querySelector("bdi").textContent,time:row.querySelector("time").dateTime};');
@@ -137,7 +137,7 @@ try {
   await driver.click('[data-alert-history-event] .alert-history-event > button');
   await waitFor(() => driver.execute('const view=document.querySelector("[data-workspace-view=accounts]");return Boolean(view&&!view.hidden&&view.getClientRects().length)&&Boolean(view.querySelector(`[data-quota-history="${arguments[0]}"]`)?.getClientRects().length);', [selected.id]), 'View usage selects exact event profile');
   assert.equal(await call('load_profile_quota', { profileId: untouched.id }), null);
-  evidence.gui = { explicitDisclosure: true, oneRecordedEvent: true, sourceDetailsRead: true, deliveryNotClaimed: true, viewUsageExactProfile: true, unrelatedProfileWithoutReadings: true };
+  evidence.gui = { openOnEntry: true, oneRecordedEvent: true, sourceDetailsRead: true, deliveryNotClaimed: true, viewUsageExactProfile: true, unrelatedProfileWithoutReadings: true };
   await close(); const followup = seed('followup'); assert.equal(followup.eventId, event.eventId); await open();
   assert.deepEqual(await history('genuine restart after another accepted snapshot'), expected);
   assert.deepEqual(await oracle('database', fixture.database, 'after restart dedupe', true), originalAlertRows);

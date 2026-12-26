@@ -76,9 +76,9 @@ const READ_TABLE = `
   };`;
 
 async function table(driver) {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   let value;
-  await waitFor(async () => (value = await driver.execute(READ_TABLE)).count === 1, 'one Provider capabilities table in Settings');
+  await waitFor(async () => (value = await driver.execute(READ_TABLE)).count === 1, 'one Provider capabilities table in Connection');
   return value;
 }
 
