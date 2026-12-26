@@ -6,9 +6,10 @@
 //! - `projects.rs:390` (`save_project_switch`) calls `homes()` (which canonicalizes the home
 //!   folder) inside `service.access`.
 //! - `projects.rs:404` (`save_project_switch`) calls `worker.queue()` inside `service.access`.
-//!   Note: `realpath` interposition deterministically catches `switches()` and `homes()` on every
-//!   call, and catches `worker.queue()` only when the woken `LocalLogWorker` calls
-//!   `detect_user_home()` before `svc.0` is released.
+//!   `worker.queue()` only updates worker state and signals its condvar; it never calls `realpath`.
+//!   `on_scanned` proves only that a scan woke after `save_project_switch`, not lock ordering.
+//!   **REQUIRED BUILD DIFF INSPECTION (not covered by this test / race):** verify in the build
+//!   diff that `worker.queue()` runs outside `service.access`.
 //!
 //! Run:
 //!   cargo test --offline --locked -p openusage-desktop --test prelaunch_leftovers_projects_lock
@@ -28,8 +29,9 @@ use std::{
     path::Path,
     process::Command,
     sync::{
-        Arc, Mutex, OnceLock, mpsc,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     time::Duration,
 };
@@ -37,6 +39,7 @@ use std::{
 const KEY: [u8; 32] = [61; 32];
 
 struct Probe {
+    caller: libc::pthread_t,
     folders: Vec<Vec<u8>>,
     workspace: Arc<Mutex<Option<Workspace>>>,
     locked: usize,
@@ -49,7 +52,8 @@ static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
 
 type Realpath = unsafe extern "C" fn(*const c_char, *mut c_char) -> *mut c_char;
 
-// Forward glibc `realpath` unchanged and observe only our synthetic paths across all threads.
+// Forward glibc `realpath` unchanged and observe only our synthetic paths on the caller thread
+// so background worker calls cannot trigger false positives against `workspace.try_lock()`.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn realpath(path: *const c_char, buf: *mut c_char) -> *mut c_char {
     static NEXT: OnceLock<Realpath> = OnceLock::new();
@@ -62,8 +66,10 @@ unsafe extern "C" fn realpath(path: *const c_char, buf: *mut c_char) -> *mut c_c
     });
     if !path.is_null() && ACTIVE.load(Ordering::Acquire) {
         let bytes = unsafe { CStr::from_ptr(path) }.to_bytes();
+        let current = unsafe { libc::pthread_self() };
         let mut slot = PROBE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = slot.as_mut()
+            && unsafe { libc::pthread_equal(p.caller, current) } != 0
             && let Some(index) = p.folders.iter().position(|f| f.as_slice() == bytes)
         {
             p.calls += 1;
@@ -79,6 +85,7 @@ struct ProbeGuard;
 impl ProbeGuard {
     fn watch(folders: &[&Path], svc: &WorkspaceService) -> Self {
         *PROBE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Probe {
+            caller: unsafe { libc::pthread_self() },
             folders: folders
                 .iter()
                 .map(|f| f.as_os_str().as_encoded_bytes().to_vec())
@@ -144,8 +151,13 @@ fn private(case: fn(&Path)) {
 
 fn open_service(root: &Path) -> WorkspaceService {
     drop(Storage::create(&root.join("openusage.db"), &KEY).unwrap());
-    let mut memory = openusage_desktop::service::Memory::default();
-    memory.scans = Some(openusage_desktop::local_logs::Schedule::after_login());
+    // Other fields of `Memory` are private, so struct update syntax fails with E0451.
+    #[allow(clippy::field_reassign_with_default)]
+    let memory = {
+        let mut memory = openusage_desktop::service::Memory::default();
+        memory.scans = Some(openusage_desktop::local_logs::Schedule::after_login());
+        memory
+    };
     let svc = WorkspaceService::start(memory, false);
     let mut ws = Workspace::with_services(root.into(), svc.1.clone(), svc.2.clone()).unwrap();
     let state = ws.bootstrap_with_key(|| Ok(Some(zeroize::Zeroizing::new(KEY))));
@@ -154,7 +166,9 @@ fn open_service(root: &Path) -> WorkspaceService {
     svc
 }
 
-fn setup_consented_claude(root: &Path) -> (WorkspaceService, std::path::PathBuf, mpsc::Receiver<bool>) {
+fn setup_consented_claude(
+    root: &Path,
+) -> (WorkspaceService, std::path::PathBuf, mpsc::Receiver<bool>) {
     let folder = root.join(".claude");
     std::fs::create_dir_all(folder.join("projects")).unwrap();
     let (tx, rx) = mpsc::sync_channel(8);
@@ -197,30 +211,39 @@ fn load_project_switches_detects_outside_workspace_lock() {
 }
 
 #[test]
-fn save_project_switch_detects_and_queues_outside_workspace_lock() {
+fn save_project_switch_detects_outside_workspace_lock_and_wakes_scan() {
     private(|root| {
         let (svc, folder, scanned) = setup_consented_claude(root);
 
         let sanity = ProbeGuard::watch(&[root, &folder], &svc);
+        std::fs::canonicalize(root).unwrap();
         std::fs::canonicalize(&folder).unwrap();
-        assert_eq!(sanity.take().folder_calls[1], 1);
+        assert_eq!(sanity.take().folder_calls, vec![1, 1]);
 
         let guard = ProbeGuard::watch(&[root, &folder], &svc);
         let _ = save_project_switch(Some(&json!({ "tool": "claude", "on": true })), &svc).unwrap();
         let probe = guard.take();
-        // Confirm worker.queue() still wakes a scan after releasing the workspace lock.
+        // `on_scanned` proves only that a scan woke after `save_project_switch`.
+        // `projects.rs:404` (`worker.queue()` outside `service.access`) requires build diff inspection.
         let woke = scanned.recv_timeout(Duration::from_secs(5));
         assert!(svc.quit());
         assert!(woke.is_ok(), "save_project_switch must still queue a scan");
 
         assert!(
+            probe.folder_calls[0] >= 1,
+            "expected save_project_switch to resolve home root ({}), got {:?}",
+            root.display(),
+            probe.folder_calls
+        );
+        assert!(
             probe.folder_calls[1] >= 1,
-            "expected save_project_switch to resolve .claude, got {:?}",
+            "expected save_project_switch to resolve .claude ({}), got {:?}",
+            folder.display(),
             probe.folder_calls
         );
         assert_eq!(
             probe.locked, 0,
-            "projects.rs:320/390/404 save_project_switch resolved {} path(s) (calls={:?}) under svc.0 lock",
+            "projects.rs:320/390 save_project_switch resolved {} caller path(s) (calls={:?}) under svc.0 lock; projects.rs:404 worker.queue() ordering requires build diff inspection",
             probe.locked, probe.folder_calls
         );
     })
