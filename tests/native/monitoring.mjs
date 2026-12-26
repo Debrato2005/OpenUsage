@@ -48,7 +48,36 @@ async function appStarts(profile) { return (await observations(profile)).filter(
 async function reaped(child) { await waitFor(() => { try { process.kill(child.pid, 0); return false; } catch (error) { if (error.code === 'ESRCH') return true; throw error; } }, 'owned scheduled process reaped'); assert.throws(() => process.kill(-child.processGroup, 0), error => error.code === 'ESRCH'); }
 async function saved(profile) { return { quota: await call('load_profile_quota', { profileId: profile.id }), activity: await call('load_profile_activity', { profileId: profile.id }) }; }
 function pair(value, profile) { assert.equal(value.quota.profileId, profile.id); assert.equal(value.activity.profileId, profile.id); assert.equal(value.quota.bindingId, value.activity.bindingId); assert.notEqual(value.quota.collectionRunId, value.activity.collectionRunId); assert.equal(value.activity.summary.lifetimeTokens, '9007199254740993'); assert.equal(value.activity.summary.peakDailyTokens, '9223372036854775807'); assert.equal(value.quota.limits[0].primary.usedPercent, 25); for (const reading of Object.values(value)) { assert.equal(reading.sourceKind, 'test_fixture'); assert.equal(reading.identityConfidence, 'provisional'); assert.equal(reading.verifiedIdentityKey, null); } }
-function corroboratePair(before, after, profile, reading) {
+// The second account can lose authentication during either read. Its disabled
+// notification shares the outbox with quota alerts and must never be attempted.
+function checkOutbox(before, after, other, expired = false) {
+  const prior = before.tables.operational_alert_events;
+  const events = after.tables.operational_alert_events;
+  const added = events.filter(event => !prior.some(row => row.id === event.id));
+  assert.deepEqual(events.filter(event => !added.includes(event)), prior);
+  assert.deepEqual(after.tables.alert_events, before.tables.alert_events);
+  assert.deepEqual(after.tables.operational_alert_preferences, before.tables.operational_alert_preferences);
+  assert.deepEqual(after.tables.operational_alert_overrides, before.tables.operational_alert_overrides);
+  for (const name of ['reset_alert_preferences', 'reset_alert_overrides', 'reset_notification_receipts'])
+    assert.deepEqual(after.tables[name], before.tables[name], name);
+  const expected = [...before.tables.reset_notification_outbox];
+  if (expired || added.length) {
+    assert.equal(added.length, 1);
+    const [event] = added;
+    assert.equal(event.profile_id, other.id);
+    assert.equal(event.kind, 'authentication_required');
+    assert.equal(event.source_kind, 'test_fixture');
+    const outcome = after.tables.operational_alert_outcomes.find(row => row.id === event.evidence_outcome_id);
+    assert.ok(outcome && !before.tables.operational_alert_outcomes.some(row => row.id === outcome.id));
+    assert.equal(outcome.profile_id, other.id);
+    assert.equal(outcome.outcome, event.kind);
+    assert.equal(outcome.observed_at_utc, event.evidence_at_utc);
+    assert.equal(outcome.incident_id, event.incident_id);
+    expected.push({ event_id: event.id, state: 'suppressed', attempt_id: null, attempted_at_utc: null, completed_at_utc: null });
+  }
+  assert.deepEqual(after.tables.reset_notification_outbox, expected.sort((a, b) => a.event_id.localeCompare(b.event_id)));
+}
+function corroboratePair(before, after, profile, reading, other) {
   const added = after.tables.collection_runs.filter(row => row.profile_id === profile.id && !before.tables.collection_runs.some(previous => previous.id === row.id));
   assert.equal(added.length, 2, 'Exactly two accepted method-specific runs must reach encrypted storage.');
   const addedEvidence = after.tables.reading_evidence.filter(row => !before.tables.reading_evidence.some(previous => previous.collection_run_id === row.collection_run_id));
@@ -64,7 +93,7 @@ function corroboratePair(before, after, profile, reading) {
   assert.equal(summary.lifetime_tokens, reading.activity.summary.lifetimeTokens); assert.equal(summary.peak_daily_tokens, reading.activity.summary.peakDailyTokens);
   const quota = after.tables.quota_limits.find(row => row.collection_run_id === reading.quota.collectionRunId && row.limit_id === 'codex'); assert.ok(quota); assert.equal(String(quota.primary_used_percent), '25');
   for (const name of ['collection_runs', 'reading_evidence', 'reading_evidence_legacy', 'activity_summaries', 'activity_day_history', 'quota_snapshots', 'quota_limits', 'credit_snapshots', 'quota_reset_assessments', 'alert_events']) for (const row of before.tables[name]) assert.ok(after.tables[name].some(current => JSON.stringify(current) === JSON.stringify(row)), `Immutable ${name} history must remain unchanged.`);
-  for (const name of ['reset_alert_preferences', 'reset_alert_overrides', 'reset_notification_outbox', 'reset_notification_receipts']) assert.deepEqual(after.tables[name], before.tables[name], `Synthetic provider reads must not change ${name} or queue desktop effects.`);
+  checkOutbox(before, after, other);
 }
 async function liveHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; } return result; }
 async function oracle(label) {
@@ -630,10 +659,11 @@ try {
   await waitFor(async () => driver.execute('const quota=document.querySelector(arguments[0]),activity=document.querySelector(arguments[1]);return Boolean(quota&&activity&&quota.textContent.includes("75%")&&activity.textContent.includes("9007199254740993"));', [`[data-quota-saved="${first.id}"]`, `[data-activity-saved="${first.id}"]`]), 'background revision quietly reloads both real caches');
   assert.equal(await driver.execute('return document.activeElement===document.querySelector(arguments[0]);', [pauseButton(first)]), true, 'Background publication must not steal monitoring-control focus.');
   await driver.navigate('overview'); await capture('monitoring-running-overview-light.png', '.page-heading');
-  const afterFirst = await oracle('first scheduled pair and existing history'); corroboratePair(beforeScheduledOracle, afterFirst, first, firstScheduled);
+  const afterFirst = await oracle('first scheduled pair and existing history'); corroboratePair(beforeScheduledOracle, afterFirst, first, firstScheduled, other);
   const beforeManual = process.hrtime.bigint();
   await manual(first); const afterManual = await saved(first); assert.notEqual(afterManual.quota.collectionRunId, firstScheduled.quota.collectionRunId);
-  corroboratePair(afterFirst, await oracle('manual pair after scheduled collection'), first, afterManual);
+  const afterManualOracle = await oracle('manual pair after scheduled collection');
+  corroboratePair(afterFirst, afterManualOracle, first, afterManual, other);
   const manualStart = (await appStarts(first))[offset + 1]; assert.ok(manualStart);
   const manualDelay = BigInt(manualStart.monotonicNs) - BigInt(firstStart.monotonicNs);
   assert.ok(manualDelay >= 0n && manualDelay < 30_000_000_000n, 'A scheduled read must not consume the manual cooldown.');
@@ -661,6 +691,8 @@ try {
   await capture('monitoring-controls-dark-text200-360.png', pauseButton(first), 360, 2);
   await driver.execute('document.documentElement.style.fontSize="";return true;'); await driver.setAppearance('light');
   const beforePending = await oracle('before second scheduled start after independent auth pause');
+  checkOutbox(beforeScheduledOracle, beforePending, other, true);
+  checkOutbox(afterManualOracle, beforePending, other);
   let pending; const deadline = process.hrtime.bigint() + 330_000_000_000n; let previousMinute = -1;
   while (process.hrtime.bigint() < deadline) {
     const starts = await appStarts(first);

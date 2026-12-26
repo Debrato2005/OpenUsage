@@ -329,6 +329,8 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
                 "usage_observations",
                 "usage_prices",
                 "usage_account_amounts",
+                "sharing_receipts",
+                "private_sync_parts",
             ] {
                 assert_eq!(tables.remove(name), Some(json!([])), "{name}");
             }

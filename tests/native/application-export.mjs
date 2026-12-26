@@ -75,9 +75,11 @@ async function oracle(label) {
     return report.state.tables;
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
+const privateTables = ['sharing_receipts', 'private_sync_parts'];
+const exportCount = EXPECTED_TABLE_COUNT - privateTables.length;
 function tableRows(payload) {
   const tables = {};
-  assert.equal(payload.tables.length, EXPECTED_TABLE_COUNT);
+  assert.equal(payload.tables.length, exportCount);
   for (const table of payload.tables) {
     assert.deepEqual(Object.keys(table).sort(), ['columns', 'name', 'rows']); assert.equal(typeof table.name, 'string'); assert.equal(Object.hasOwn(tables, table.name), false);
     assert.ok(table.columns.length > 0); const columns = table.columns.map(column => { assert.deepEqual(Object.keys(column).sort(), ['name', 'type']); assert.equal(typeof column.name, 'string'); assert.ok(['TEXT', 'INTEGER'].includes(column.type)); return column.name; });
@@ -97,15 +99,22 @@ async function readExport(fileName, expected, receipt) {
   const text = await readFile(path, 'utf8'), payload = JSON.parse(text);
   assert.deepEqual(Object.keys(payload).sort(), ['format', 'formatVersion', 'schemaVersion', 'exportedAt', 'integerEncoding', 'tables'].sort());
   assert.equal(payload.format, 'openusage.application-records'); assert.equal(payload.formatVersion, 1); assert.equal(payload.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(payload.integerEncoding, 'decimal-string'); assert.ok(Number.isFinite(Date.parse(payload.exportedAt)));
-  const tables = tableRows(payload); matchesOracle(tables, expected);
+  const tables = tableRows(payload);
+  const exported = { ...expected };
+  for (const name of privateTables) {
+    assert.deepEqual(exported[name], []);
+    assert.equal(Object.hasOwn(tables, name), false);
+    delete exported[name];
+  }
+  matchesOracle(tables, exported);
   const recordCount = payload.tables.reduce((sum, table) => sum + BigInt(table.rows.length), 0n).toString();
   if (receipt) {
     assert.deepEqual(Object.keys(receipt).sort(), ['fileName', 'directory', 'format', 'schemaVersion', 'tableCount', 'recordCount', 'byteCount', 'exportedAt'].sort());
-    assert.equal(receipt.fileName, fileName); assert.equal(receipt.directory, exportDirectory()); assert.equal(receipt.format, 'json'); assert.equal(receipt.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(receipt.tableCount, EXPECTED_TABLE_COUNT); assert.equal(receipt.recordCount, recordCount); assert.equal(receipt.byteCount, String(Buffer.byteLength(text))); assert.equal(receipt.exportedAt, payload.exportedAt);
+    assert.equal(receipt.fileName, fileName); assert.equal(receipt.directory, exportDirectory()); assert.equal(receipt.format, 'json'); assert.equal(receipt.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(receipt.tableCount, exportCount); assert.equal(receipt.recordCount, recordCount); assert.equal(receipt.byteCount, String(Buffer.byteLength(text))); assert.equal(receipt.exportedAt, payload.exportedAt);
   }
   for (const forbidden of [password, secretSentinel, fixture.root, 'database-key.file.v1', CODEX_SENTINEL.trim()]) assert.equal(text.includes(forbidden), false, 'Provider files, keys and machine paths must stay outside the export.');
   assert.equal((await exportNames()).some(name => name.endsWith('.pending')), false);
-  evidence.exports.push({ fileName, tableCount: EXPECTED_TABLE_COUNT, recordCount, byteCount: String(Buffer.byteLength(text)), sha256: await hash(path), privatePlaintextFile: true });
+  evidence.exports.push({ fileName, tableCount: exportCount, recordCount, byteCount: String(Buffer.byteLength(text)), sha256: await hash(path), privatePlaintextFile: true });
   return tables;
 }
 async function guiExport(expected, capture = false) {
@@ -178,7 +187,7 @@ try {
   assert.deepEqual(await liveHashes(), restartBefore); assert.deepEqual(await oracle('restarted full export remains read-only'), restart); assert.deepEqual(await sessions(), sessionsBefore);
   assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL);
   for (const profile of profiles) assert.equal(await readFile(join(dirname(fixture.database), 'profiles', profile.id, 'synthetic-private-credential-sentinel.txt'), 'utf8'), secretSentinel);
-  evidence.acceptance = { emptyWorkspace: true, actualSyntheticSignIns: 2, allTables: EXPECTED_TABLE_COUNT, everyPopulatedFieldComparedExactly: true, emptyTableColumns: 'structural_checks_and_storage_schema_tests', archivedAndPriorConnections: true, exactI64NullZero: true, explicitIdentifiablePlaintextConsent: true, providerFilesExcluded: true, invalidAndLockedRequestsCreateNoFiles: true, sourceDatabaseWalWrappedKeyUnchanged: true, genuineRestart: true, providerSessions: sessionsBefore, newProviderSessionsDuringExport: 0, latestSharedPublisherRoute: true };
+  evidence.acceptance = { emptyWorkspace: true, actualSyntheticSignIns: 2, allTables: exportCount, everyPopulatedFieldComparedExactly: true, emptyTableColumns: 'structural_checks_and_storage_schema_tests', archivedAndPriorConnections: true, exactI64NullZero: true, explicitIdentifiablePlaintextConsent: true, providerFilesExcluded: true, invalidAndLockedRequestsCreateNoFiles: true, sourceDatabaseWalWrappedKeyUnchanged: true, genuineRestart: true, providerSessions: sessionsBefore, newProviderSessionsDuringExport: 0, latestSharedPublisherRoute: true };
   assert.equal(await hash(application), evidence.applicationSha256); assert.equal(await hash(seeder), evidence.seederSha256); assert.equal(await hash(executable), providerDigest); await close(); evidence.result = 'passed';
 } catch (error) { evidence.error = error.stack ?? String(error); process.exitCode = 1; }
 finally { try { await driver?.stop(); } finally { stopGroup(fixture?.bus, 'SIGKILL'); if (fixture) await rm(fixture.root, { recursive: true, force: true }); await writeFile(join(output, 'result.json'), JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 }); } }
