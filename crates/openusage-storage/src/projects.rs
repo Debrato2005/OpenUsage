@@ -595,6 +595,15 @@ impl Storage {
     ) -> Result<SavedProjects> {
         const ON: &str = "tool IN (SELECT tool FROM project_consents)";
         let tx = self.connection.unchecked_transaction().map_err(read)?;
+        let enabled: bool = tx
+            .query_row("SELECT EXISTS(SELECT 1 FROM project_consents)", [], |r| {
+                r.get(0)
+            })
+            .map_err(read)?;
+        if !enabled {
+            tx.commit().map_err(read)?;
+            return Ok(SavedProjects::default());
+        }
         let projects = rows(
             &tx,
             &format!("SELECT id,tool,alias,group_id FROM projects WHERE {ON} ORDER BY id"),
