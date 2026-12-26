@@ -58,7 +58,7 @@ async function readings(profile, mode, used, window) {
     };
     const result = JSON.parse(execFileSync(seeder, [fixture.root, profile.id, mode], { input: JSON.stringify({ notificationTimes: times }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin', OPENUSAGE_NATIVE_FIXTURE_ROOT: dirname(fixture.root) } }));
     assert.equal(result.synthetic, true); assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION);
-    return result.thresholds;
+    return { states: result.thresholds, used: new Map(times.runIds.map((run, index) => [run, used[index]])) };
   } finally { await rm(marker); }
 }
 async function restore(fileName, wanted, note) {
@@ -147,9 +147,11 @@ try {
   // 5. 30% and 5% left are 70% and 95% used. 80% and 90% are no longer levels, and 100% stays one.
   await close();
   const now = Math.floor(Date.now() / 1000), window = { priorResetUnix: now - 60, nextResetUnix: now + 18000 };
-  assert.deepEqual(await readings(steps, 'threshold-levels-seed', [99, 69, 70, 80, 90, 94, 95, 100], window), [[70, 'queued'], [95, 'queued'], [100, 'queued']]);
-  assert.deepEqual(await readings(jump, 'threshold-levels-seed', [99, 96], window), [[70, 'covered'], [95, 'queued']]);
-  const mutedLevels = await readings(muted, 'threshold-levels-seed', [99, 96], window);
+  const stepped = await readings(steps, 'threshold-levels-seed', [99, 69, 70, 80, 90, 94, 95, 100], window);
+  assert.deepEqual(stepped.states, [[70, 'queued'], [95, 'queued'], [100, 'queued']]);
+  const jumped = await readings(jump, 'threshold-levels-seed', [99, 96], window);
+  assert.deepEqual(jumped.states, [[70, 'covered'], [95, 'queued']]);
+  const silenced = await readings(muted, 'threshold-levels-seed', [99, 96], window), mutedLevels = silenced.states;
   assert.deepEqual(mutedLevels.map(([level]) => level), [70, 95], 'the history keeps what an account that is off reached');
   assert.equal(mutedLevels.some(([, state]) => state === 'queued'), false, 'an account that is off sends nothing');
   await open();
@@ -161,8 +163,11 @@ try {
 
   // 6. The page lists the real levels.
   const history = await call('load_alert_history');
-  const stepsOf = value => value.events.filter(event => event.profileId === steps.id && event.kind === 'quota_threshold').map(event => event.thresholdPercent).sort((a, b) => a - b);
-  assert.deepEqual(stepsOf(history), [70, 95, 100]);
+  // The label alone hides a level that went off one reading early, so each alert names the reading that raised it.
+  const raisedBy = (profile, { used }) => history.events.filter(event => event.profileId === profile.id && event.kind === 'quota_threshold').map(event => [event.thresholdPercent, used.get(event.evidenceRunId) ?? event.evidenceRunId]).sort(([a], [b]) => a - b);
+  assert.deepEqual(raisedBy(steps, stepped), [[70, 70], [95, 95], [100, 100]], 'each level goes off at the first reading that reaches it');
+  assert.deepEqual(raisedBy(jump, jumped), [[70, 96], [95, 96]], 'one reading passes both levels');
+  assert.deepEqual(raisedBy(muted, silenced), [[70, 96], [95, 96]], 'an account that is off keeps the same evidence');
   await driver.navigate('settings', 'notifications');
   await waitFor(() => driver.execute('const all=[...document.querySelectorAll("[data-alert-history-event] strong")].map(n=>n.textContent);return ["70% quota used","95% quota used","100% quota used"].every(text=>all.includes(text))&&!all.some(text=>/^(80|90)%/.test(text));'), 'the history names the levels that were crossed');
 

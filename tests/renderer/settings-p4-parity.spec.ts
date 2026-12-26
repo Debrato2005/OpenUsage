@@ -430,7 +430,9 @@ test.describe('Alerts', () => {
     // 00:30 on the 20th in Asia/Kolkata, the zone of the display, and still the 19th in UTC.
     { id: '62000000-0000-4000-8000-000000000041', label: 'Night reset', kind: 'quota_reset', at: '2026-12-19T19:00:00.000Z' },
     { id: '62000000-0000-4000-8000-000000000042', label: 'High use', kind: 'quota_threshold', percent: 90, at: '2026-12-19T11:00:00.000Z' },
-    { id: '62000000-0000-4000-8000-000000000043', label: 'First warning', kind: 'quota_threshold', percent: 80, at: '2026-12-19T10:00:00.000Z' },
+    { id: '62000000-0000-4000-8000-000000000045', label: 'Late sign in', kind: 'authentication_required', at: '2026-12-19T10:00:00.000Z' },
+    // Low and Very low stand on days of their own, so a swap of the two shows.
+    { id: '62000000-0000-4000-8000-000000000043', label: 'First warning', kind: 'quota_threshold', percent: 80, at: '2026-12-17T10:00:00.000Z' },
     { id: '62000000-0000-4000-8000-000000000044', label: 'Old sign in', kind: 'authentication_required', at: '2026-12-01T05:00:00.000Z' },
   ];
   const day = (page: Page, date: string) => pane(page, 'notifications').locator(`[data-alert-day="${date}"]`);
@@ -513,8 +515,8 @@ test.describe('Alerts', () => {
     await expect(days).toHaveCount(30);
     await expect(days.first()).toHaveAttribute('data-alert-day', '2026-11-21');
     await expect(days.last()).toHaveAttribute('data-alert-day', '2026-12-20');
-    for (const [date, says] of [['2026-12-20', /Dec\w* 20.*\b1 alert\b/], ['2026-12-19', /Dec\w* 19.*\b2 alerts\b/], ['2026-12-18', /Dec\w* 18.*\bNo alerts\b/], ['2026-12-01', /Dec\w* 1\b.*\b1 alert\b/]] as const) await expect(day(page, date)).toHaveAccessibleName(says);
-    await expect(listed(page)).toHaveCount(4);
+    for (const [date, says] of [['2026-12-20', /Dec\w* 20.*\b1 alert\b/], ['2026-12-19', /Dec\w* 19.*\b2 alerts\b/], ['2026-12-18', /Dec\w* 18.*\bNo alerts\b/], ['2026-12-17', /Dec\w* 17.*\b1 alert\b/], ['2026-12-01', /Dec\w* 1\b.*\b1 alert\b/]] as const) await expect(day(page, date)).toHaveAccessibleName(says);
+    await expect(listed(page)).toHaveCount(5);
   });
 
   test('SP-42 the history has one row for each kind of alert, and each day says its kinds', async ({ page }) => {
@@ -523,7 +525,8 @@ test.describe('Alerts', () => {
     expect((await seen(chart)).match(/Very low|Low|Reset|Sign-in/g)?.slice(0, 4), 'the rows and their order').toEqual(['Very low', 'Low', 'Reset', 'Sign-in']);
     for (const [date, says, not] of [
       ['2026-12-20', [/\b1 reset\b/i], /\blow\b|sign-in/i],
-      ['2026-12-19', [/\b1 very low\b/i, /\b1 low\b/i], /reset|sign-in/i],
+      ['2026-12-19', [/\b1 very low\b/i, /\b1 sign-in\b/i], /(?<!very )\blow\b|reset/i],
+      ['2026-12-17', [/\b1 low\b/i], /very low|reset|sign-in/i],
       ['2026-12-01', [/\b1 sign-in\b/i], /\blow\b|reset/i],
       ['2026-12-18', [], /\blow\b|reset|sign-in/i],
     ] as const) {
@@ -538,19 +541,21 @@ test.describe('Alerts', () => {
     await day(page, '2026-12-19').click();
     await expect(day(page, '2026-12-19')).toHaveAttribute('aria-pressed', 'true');
     await expect(listed(page)).toHaveCount(2);
-    await expect(listed(page).first()).toContainText('High use');
+    await expect(listed(page)).toHaveText([/90% quota used.*High use/, /Late sign in/]);
+    await day(page, '2026-12-17').click();
+    await expect(listed(page)).toHaveText([/80% quota used.*First warning/]);
     await day(page, '2026-12-20').focus();
     await page.keyboard.press('Enter');
     await expect(listed(page)).toHaveCount(1);
     await expect(listed(page)).toContainText('Night reset');
     await button(pane(page, 'notifications'), 'All days').click();
-    await expect(listed(page)).toHaveCount(4);
+    await expect(listed(page)).toHaveCount(5);
     await expect(pane(page, 'notifications').locator('[data-alert-day][aria-pressed="true"]')).toHaveCount(0);
     await day(page, '2026-12-01').click();
     await expect(listed(page)).toHaveText([/Old sign in/]);
     await day(page, '2026-12-01').click();
     await expect(day(page, '2026-12-01'), 'a second press on the same day ends the filter too').toHaveAttribute('aria-pressed', 'false');
-    await expect(listed(page)).toHaveCount(4);
+    await expect(listed(page)).toHaveCount(5);
     await day(page, '2026-12-18').click();
     await expect(listed(page)).toHaveCount(0);
     await expect(pane(page, 'notifications')).toContainText('No alerts on this day');
@@ -569,7 +574,7 @@ test.describe('Alerts', () => {
     await openAt(page, 'general', { alerts: saved });
     expect(await sent(page, 'load_alert_history')).toEqual([]);
     await go(page, 'notifications');
-    await expect(listed(page)).toHaveCount(4);
+    await expect(listed(page)).toHaveCount(5);
   });
 });
 

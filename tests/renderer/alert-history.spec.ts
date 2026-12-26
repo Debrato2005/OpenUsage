@@ -47,6 +47,7 @@ async function open(page: Page, options: { empty?: boolean; fail?: boolean; defe
   expect(await loads(page), 'no history is read before Alerts opens').toBe(0);
   await openPane(page, 'notifications');
   await expect(trigger(page), 'the history is open').toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => loads(page), 'opening Alerts reads the history once').toBe(1);
 }
 const history = (page: Page) => page.locator('[data-alert-history]');
 const events = (page: Page) => history(page).locator('[data-alert-history-event]');
@@ -140,12 +141,12 @@ test('sign-in and reading alerts show only supported evidence and open the exact
 test('alert history reports an empty list and refreshes only when requested', async ({ page }) => {
   await open(page, { empty: true });
   await expect(history(page)).toContainText('No alerts are saved yet.');
-  const before = await loads(page);
+  expect(await loads(page)).toBe(1);
   await page.evaluate(value => { (window as unknown as FixtureWindow).alertFixture.value = { events: Array.from({ length: 100 }, (_, index) => ({ ...value.events[index % 2]!, id: `${index.toString(16).padStart(8, '0')}-cccc-4ccc-8ccc-cccccccccccc` })), truncated: true }; }, saved);
   await history(page).getByRole('button', { name: 'Refresh list', exact: true }).click();
   await expect(events(page)).toHaveCount(100);
   await expect(history(page)).toContainText('Showing the latest 100 saved events.');
-  expect(await loads(page)).toBe(before + 1);
+  expect(await loads(page)).toBe(2);
 });
 
 test('alert history fails closed on errors and malformed saved events, then retries', async ({ page }) => {
@@ -179,8 +180,7 @@ test('alert history fails closed on errors and malformed saved events, then retr
 test('closing alert history ignores a late reply before a new load', async ({ page }) => {
   await open(page, { defer: true });
   await expect(history(page).getByRole('status')).toHaveText('Loading alert history…');
-  const before = await loads(page);
-  expect(before).toBeGreaterThan(0);
+  expect(await loads(page)).toBe(1);
   await trigger(page).click();
   await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
   await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).alertFixture; fixture.defer = false; fixture.value = { events: [], truncated: false }; });
@@ -189,7 +189,7 @@ test('closing alert history ignores a late reply before a new load', async ({ pa
   await page.evaluate(value => { for (const resolve of (window as unknown as FixtureWindow).alertFixture.pending.splice(0)) resolve(value); }, saved);
   await expect(history(page)).toContainText('No alerts are saved yet.');
   await expect(events(page)).toHaveCount(0);
-  expect(await loads(page)).toBe(before + 1);
+  expect(await loads(page)).toBe(2);
 });
 
 test('alert history remains readable and keyboard operable at 200% text', async ({ page }) => {

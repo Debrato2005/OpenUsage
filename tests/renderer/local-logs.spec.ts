@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Bootstrap, LocalLogsView } from '../../desktop/src/contracts';
 import { mockIpc } from './explore-fixture';
-import { navigate } from './navigation';
+import { navigate, openPane } from './navigation';
 import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. Native tests must establish detection, consent storage and scans.
@@ -153,6 +153,22 @@ test('a failed automatic save shows the Local logs dialog, and Escape does not s
 test('Tools shows each tool in the same order as its tokens and keeps its row while its switch changes', async ({ page }) => {
   await fixClock(page);
   await page.addInitScript(mockIpc, { theme: 'dark' });
+  // The shared fixture saves no consent. This one keeps it, as Rust does, and holds the reply until the test ends it.
+  await page.addInitScript(() => {
+    const core = window.__TAURI__!.core, inner = core.invoke, saves: Record<string, unknown>[] = [];
+    let logs: LocalLogsView | undefined;
+    Object.assign(window, { consentSaves: saves });
+    core.invoke = async <T,>(command: string, args: Record<string, unknown> = {}) => {
+      if (command !== 'load_local_logs' && command !== 'save_local_log_consent') return inner<T>(command, args);
+      logs ??= await inner<LocalLogsView>('load_local_logs');
+      if (command === 'save_local_log_consent') {
+        saves.push(structuredClone(args));
+        await new Promise<void>(resolve => window.addEventListener('fixture-save', () => resolve(), { once: true }));
+        logs = { ...logs, tools: logs.tools.map(tool => ({ ...tool, granted: (args.tools as string[]).includes(tool.tool) || tool.granted && !(args.withdrawn as string[] | undefined)?.includes(tool.tool) })) };
+      }
+      return structuredClone(logs) as T;
+    };
+  });
   await page.goto('/');
   await navigate(page, 'settings');
   const tile = page.locator('[data-settings-tile="tools"]');
@@ -172,8 +188,23 @@ test('Tools shows each tool in the same order as its tokens and keeps its row wh
   const codex = tools.getByRole('checkbox', { name: 'Codex', exact: true });
   await codex.focus();
   await codex.press('Space');
-  expect(await names(), 'saved tokens stay when a tool is turned off').toEqual(['Claude Code', 'Codex']);
-  expect(await shares()).toEqual(before);
+  const saves = () => page.evaluate(() => (window as unknown as { consentSaves: unknown[] }).consentSaves);
+  await expect.poll(saves).toEqual([{ tools: ['claude'], withdrawn: ['codex'] }]);
+  const kept = async (when: string) => {
+    await expect(codex, when).not.toBeChecked();
+    expect(await names(), `${when}: saved tokens stay when a tool is turned off`).toEqual(['Claude Code', 'Codex']);
+    expect(await shares(), when).toEqual(before);
+  };
+  await kept('while the save runs');
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture-save')));
+  // Scan is free again only when the save has ended.
+  await expect(tools.getByRole('button', { name: /^Scan (local )?logs$/ })).toBeEnabled();
+  await kept('after the save');
+  await expect(tools.getByRole('alert')).toHaveCount(0);
+  await openPane(page, 'general');
+  await openPane(page, 'tools');
+  await kept('on a return to the section');
+  expect(await saves()).toHaveLength(1);
 });
 
 test('Settings changes the choice and shows a failed scan', async ({ page }) => {

@@ -33,7 +33,7 @@ It follows the [Prototype 4 screen acceptance](srs-clarifications.md#prototype-4
 | SP-30 · SC-061, OU-BILL-002 | Accounts and plans → one plate for each account | Plan, price with its currency and renewal together, for two accounts that are read by their id. A missing price says not entered, never zero. Nothing is read before the section opens | Lists of names, limits and plans in three places |
 | SP-40 · SC-061, OU-ALERT-001 | Alerts → Low and Very low → `save_notification_preferences` → stored → sent | On hold, see [the levels](#the-levels-wait-for-rust). Renderer: [alert-levels.spec.ts](../tests/renderer/alert-levels.spec.ts). Native: [alert-levels.mjs](../tests/native/alert-levels.mjs) | No sliders. Rust knows 80, 90 and 100 only |
 | SP-41 · SC-061 | Alerts → dial of quiet hours, at the three sizes | The four hours and the range show, no words outside the dial or over each other | Guard |
-| SP-42 · SC-061, OU-UI-032 | Alerts → history → a day → All days | Thirty days in the display zone, one row for each kind (Very low, Low, Reset, Sign-in), and each day names its kinds. A day filters the list, a second press or All days ends it. Days before a cut list are Not available, never No alerts. Nothing is read before Alerts opens | A closed list without days |
+| SP-42 · SC-061, OU-UI-032 | Alerts → history → a day → All days | Thirty days in the display zone, one row for each kind (Very low, Low, Reset, Sign-in), and each day names its kinds, with Low and Very low on days of their own. A day filters the list, a second press or All days ends it. Days before a cut list are Not available, never No alerts. Nothing is read before Alerts opens | A closed list without days |
 | SP-43 · SC-061, OU-ALERT-010 | Alerts → an alert switch | One press saves. A failed save turns it back and says so | Waits for Save |
 | SP-44 · SC-061 | Alerts → quiet hours | The fields are open. A time or a time zone is saved when the person leaves the field, once, not at every key | Behind a fold |
 | SP-50 · SC-061, OU-PORT-003 | Widgets and tray → Surface, six choices at the three sizes, four states of the sample | Six pictures of different form that show the sample of the app. Stale, missing and sign-in needed follow in the picture, and missing is never 0%. No real account or reading in text or in a name for a screen reader | One sample row for the panel |
@@ -53,7 +53,7 @@ It follows the [Prototype 4 screen acceptance](srs-clarifications.md#prototype-4
 **Contract for the build.** Names that the tests use and the design does not fix:
 
 - **Keys.** `[data-settings-tile]`, `[data-settings-pane]`, `#settings-<id>` and the ids of today stay, without `website`. A key shows its name only. Its words for a screen reader stay, such as `2 of 4 connected` with a description of the activity, and so does `data-match` while a section is open. On a phone the bottom navigation covers no control that has the focus.
-- **Switches.** Every ordinary change saves at once. While it is saved, the notification form has `aria-busy`, and then a status says Notification preferences saved. Times and the time zone save when the field loses the focus. Edit quiet hours moves the focus to the fields, which are open. The disclosures Notifications and Alert history stay, open on entry.
+- **Switches.** Every ordinary change saves at once. While it is saved, the notification form has `aria-busy`, and then a status says Notification preferences saved. Times and the time zone save when the field loses the focus. Edit quiet hours moves the focus to the fields, which are open. Scan waits while a tool switch is saved. The disclosures Notifications and Alert history stay, open on entry. The history is read once when Alerts opens, also in a development build, where React mounts a new part twice. The first read therefore starts after that probe, as in `limit-charts.tsx`.
 - **Tools and accounts.** `[data-tool-row]` holds the shared `.leds` meter with its share in `--w`. `[data-account-plate]` is one plate, and `data-related` marks it while its controls have the focus. A first page of plans sends `afterId` as null, as [subscriptions.spec.ts:206](../tests/renderer/subscriptions.spec.ts) expects.
 - **Pictures.** `[data-surface-picture]` is one of `icon`, `panel`, `widget`, `plasma`, `waybar` and `tmux`, inside `[data-surface-preview]` with its heading Sample preview and the four sample states. The sample comes from `load_surface_preview`.
 - **History.** `[data-alert-days]` has the words Very low, Low, Reset and Sign-in. `[data-alert-day]` is a button with `aria-pressed` and a name such as `Dec 19, 2 alerts: ` with its kinds. An empty history says No alerts are saved yet in a status.
@@ -66,22 +66,22 @@ It follows the [Prototype 4 screen acceptance](srs-clarifications.md#prototype-4
 OU-ALERT-001 names 80, 90 and 100% used. Rust stores and sends exactly these ([threshold_alerts.rs](../crates/openusage-storage/src/threshold_alerts.rs), `schema_v7.sql` and `notifications.rs:71`). Sliders that only change the page would promise more than the app does, so this part is on **hold** until one build changes both sides:
 
 - `usage` of the notification preferences gets two optional numbers, `lowPercentLeft` (11 to 50) and `veryLowPercentLeft` (1 to 24), with Very low under Low. Absent means 20 and 10, so an older caller and an older backup keep 80 and 90. The alert at 100% stays fixed. The design starts Low at 25%, and OU-ALERT-001 decides.
-- Rust refuses every other pair with `invalid_arguments`, keeps the levels through a restart, a backup, a restore and an undo, and sends at the saved levels. One reading sends one alert at most, a muted account stays quiet, a level that moves later sends nothing for the past, and the history names the level that was sent.
+- Rust refuses every other pair with `invalid_arguments`, keeps the levels through a restart, a backup, a restore and an undo, and sends at the saved levels. One reading sends one alert at most, a muted account stays quiet, a level that moves later sends nothing for the past, and the history names the level that was sent and the reading that raised it (`evidenceRunId`).
 - Accept `alert-levels.spec.ts` and native `alert-levels` together or neither. Only then can the test owner change these three, in their own reviewed commit: [alert-history.spec.ts:155](../tests/renderer/alert-history.spec.ts) refuses 85%, the switch in [reset-notifications.spec.ts](../tests/renderer/reset-notifications.spec.ts) is named Notify me at 80%, 90% and 100% quota used, and the Rust tests of the fixed levels.
 
 If the Settings build goes first, it shows no sliders.
 
 ### SC-048 corrections for Settings
 
-The review of `9d826f5a` approved this scope. The test owner made the corrections in Step 3, and Astra has not reviewed them yet. No product file changed.
+The review of `9d826f5a` approved this scope. The review of `aa0463b8` accepted the corrections except five findings. The commit after it answers these five, and Astra has not reviewed that part yet. No product file changed.
 
 | File | Corrected | Kept |
 |---|---|---|
 | workspace-design.spec.ts | Ten keys in the order of the design, General open at entry, no All settings, plates in place of the single figure. An empty password after the dialog opens again, and the dialog closes before the next section | The walk by keyboard, search, four accounts with their connection, the description of the activity, the account that lights up with the focus, no quota for an account that is signed out, no plan read before the section opens and no provider command |
-| local-logs.spec.ts | Rows with meters in place of squares. A switch saves by itself, and the count of saves is taken before the press | Order of the tools, disabled states, failed scan, late replies |
-| catalog-consent.spec.ts, consent-refresh.spec.ts | Without Save. The save is held while the discovery runs | `withdrawn`, the pending choice and Pi |
+| local-logs.spec.ts | Rows with meters in place of squares. A switch saves by itself, and the count of saves is taken before the press | Order of the tools, disabled states, failed scan, late replies. A tool that is turned off keeps its row and its share during the save, after it and on a return |
+| catalog-consent.spec.ts, consent-refresh.spec.ts | Without Save. The save is held while the discovery runs | `withdrawn`, the pending choice and Pi. Scan is disabled until the save ends |
 | reset-notifications.spec.ts | One full save for each choice. The refusal is set before the press, and the choice goes back. The fields of quiet hours are open | Exact arguments, overrides, late replies of a load and of a save, busy state, 360 px with text at 200% |
-| alert-history.spec.ts | Open on entry. Changed replies use Refresh list | The late reply after closing and opening, invalid replies, 85% refused |
+| alert-history.spec.ts | Open on entry. Changed replies use Refresh list | Exactly one read when Alerts opens and one more for each request, the late reply after closing and opening, invalid replies, 85% refused |
 | subscriptions.spec.ts | The guard on early reads stands before the navigation | The exact cursor |
 | slice6b-surfaces.spec.ts, machine-settings.spec.ts | Presentation in General. Cancel before the second dialog. Ten sections | All results |
 | website.spec.ts, audit2-ui.spec.ts, machine-foundation.spec.ts:257-258, navigation.ts | Website is a region of Connection. No Save after the review | Browser and QR code, focus, stale replies, nothing sent by surprise |
@@ -109,6 +109,10 @@ Linux x86_64, synthetic data only. "Trial" is a copy of the app with the design,
 | `tsc`, test hygiene, `git diff --check`, build of the native seeder | Pass |
 
 The native runs had three stand-ins, only in the copy: the trial saved the time zone at every letter, its list of backup files opened behind the dialog, and the table count below was corrected. The first two are faults of the trial that the tests found. Parity now has a case for each (SP-44, SP-71), and the repaired trial passes them in both browsers. The native app was not built again after that repair.
+
+**After the review of `aa0463b8`.** The five corrected parts ran on the repaired trial: alert history, consent refresh, local logs and parity give 130 pass and one fail (CB-01) in Chromium and in WebKit. Six more wrong builds all fail: two kinds of a second first read, a withdrawal that goes back after its save, a row that leaves after it, Scan free during the save, and Low swapped with Very low. The first version of the trial read the history twice, and the old relative count let that pass.
+
+The binding of an alert to its reading in `alert-levels.mjs` cannot run at 30% and 5% before Rust has the levels. A temporary copy with the levels of today (80, 90 and 100% used) passed on the native app, and the same copy failed when each alert was set one reading early.
 
 **Native journeys that stop before the corrected step.** Each one stops on a check that this commit does not change, in a part of the app that the trial does not change. Their corrected steps are read, not run. They need their own correction with a review:
 

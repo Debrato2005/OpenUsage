@@ -52,6 +52,7 @@ for (const editing of [false, true]) {
     await navigate(page, 'settings', 'tools');
     const panel = page.getByRole('region', { name: 'Local logs', exact: true });
     const tool = (name: string) => panel.getByRole('checkbox', { name, exact: true });
+    const scan = panel.getByRole('button', { name: /^Scan (local )?logs$/ });
     const saves = () => page.evaluate(() => (window as unknown as { saves?: number }).saves ?? 0);
     await expect(tool('Claude Code')).toBeChecked();
     await expect(tool('Pi')).toHaveCount(0);
@@ -59,13 +60,15 @@ for (const editing of [false, true]) {
       await tool('Claude Code').click();
       await expect.poll(saves).toBe(1);
       await expect(tool('Claude Code')).not.toBeChecked();
+      await expect(scan, 'no scan starts with a choice that is not saved').toBeDisabled();
     }
     await page.evaluate(() => window.dispatchEvent(new Event('fixture-discovery')));
     await expect(tool('Pi')).toBeVisible();
     if (editing) {
       await expect(tool('Claude Code'), 'the older saved choice in the discovery does not undo the press').not.toBeChecked();
+      await expect(scan, 'the discovery does not end the save').toBeDisabled();
       await page.evaluate(() => window.dispatchEvent(new Event('fixture-save')));
-      await expect(panel.getByRole('button', { name: /^Scan (local )?logs$/ })).toBeEnabled();
+      await expect(scan).toBeEnabled();
       await expect(tool('Claude Code')).not.toBeChecked();
     } else {
       await expect(tool('Claude Code')).toBeChecked();
