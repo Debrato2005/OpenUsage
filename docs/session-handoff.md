@@ -4,11 +4,11 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**Hybrid self-propelled chain (Rules 12–14; Prototype 4 target; nothing postponed).** At most **1 `RUNNING` row per pool** (`1` Astra/Codex `gpt-6.3-astra` `medium`/`low` + `1` Claude UI or independent review + `1` Neon read-only review-only + Helium on `antigravity_2`/`antigravity`). Workers hand off **immediately** (`notifyOnCompletion: false`, NEVER waking Planning). **`Chain check` (Helium) is the single serialized writer to `main`** via `.tools/chain-step.py` (`.tools/main-merge.lock`): it merges approved branches, runs post-merge verification, updates this table, checks `chain-step.py gate` (`five_hour < 90%`) before Claude launches, pushes `main` via `chain-step.py push-check` when complete and green, and launches the next ready row.
+**Hybrid self-propelled chain (Rules 12–14; Prototype 4 target; nothing postponed).** Up to two independent Astra worker steps under [Rule 12](engineering-practices.md#cost-and-size), one per other pool. Workers hand off **immediately** (`notifyOnCompletion: false`, NEVER waking Planning). **`Chain check` (Helium) is the single serialized writer to `main`** via `.tools/chain-step.py` (`.tools/main-merge.lock`): it merges approved branches, runs post-merge verification, updates this table, checks `chain-step.py gate` (`five_hour < 90%`) before Claude launches, pushes `main` via `chain-step.py push-check` when complete and green, and launches the next ready row.
 - **Implementers** commit product files only; **All reviewers** stay strictly read-only. Neither role edits `main` or this file.
 - **Two-prerequisite steps** (e.g. `6b · build`, `8 web · build`): **ONLY `Chain check` launches them**, after both prerequisites are `DONE` on `main`.
 - **UI routing (26 December).** Opus 5.6 authors all UI work, including tests and fixes. Astra 6.3 Medium alone reviews UI tests and builds, including rechecks. Wait for the assigned model if busy. Use [Rule 14](engineering-practices.md#routing) for non-UI work.
-- **Safe pipelining.** Start independent work as soon as its pool is free. Wait for the previous UI build to merge and pass verification before starting the next UI build.
+- **Safe pipelining.** Start ready work immediately. The second Astra worker is read-only. Wave 2 UI and non-UI reviews may overlap on separate committed heads. Verify the combined Rank and public profile behavior, including zero-token days, before accepting both. Serialize merges and heavy checks. Wait for the preceding UI build to merge and pass verification before starting another.
 
 ### Active State Table (25 Dec 2026)
 
