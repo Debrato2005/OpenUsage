@@ -45,7 +45,7 @@ A changed parser needs renewed field acceptance under OU-AUD-008.
 
 - **GNOME**: GNOME Shell removes legacy tray icons by default. Install the **AppIndicator and KStatusNotifierItem Support** extension to show the OpenUsage tray icon and menu. Without a tray host, closing the window exits cleanly and launching `openusage-desktop` reopens the dashboard.
 - **KDE Plasma**: StatusNotifierItem is supported natively in the System Tray widget; no extra extension is required.
-- **Hyprland / Wayland**: Run a StatusNotifierItem host such as Waybar with its `tray` module (or consume `openusage widget --waybar` directly). On Wayland with NVIDIA GPUs, OpenUsage sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` automatically if unset (`OU-PLAT-011`).
+- **Hyprland / Wayland**: Run a StatusNotifierItem host such as Waybar with its `tray` module (or consume `openusage widget --waybar` directly). On Wayland, OpenUsage checks DMA-BUF import when opening a window. It keeps WebKit’s default renderer after a successful check, including on NVIDIA and hybrid systems. It sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` if the check fails, no usable render node exists, or NVIDIA is present and the active device cannot be determined. Reopening from the tray checks again. An explicit value always takes precedence (`OU-PLAT-011`).
 
 The [CI workflow](../.github/workflows/ci.yml) defines Linux checks, Chromium/WebKit renderer checks, and hosted preview checks for Windows and macOS. The [CLI record](reviews/2026-11-19-preview-cli-process.md) and the [desktop compile record](reviews/2026-11-19-preview-desktop-compile.md) own the executed results.
 [Engineering workflow](engineering-workflow.md) owns build tools and commands.

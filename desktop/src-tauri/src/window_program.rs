@@ -20,7 +20,6 @@ const BUSY_WAIT: Duration = Duration::from_millis(250);
 pub(crate) fn start() -> Option<Start> {
     let mut start = handover::start()?;
     if start.continued {
-        collect_inherited_children();
         let actions = &mut start.state.actions;
         let window = |action: &Action| *action != Action::Quit;
         if let Some(first) = actions.iter().position(window) {
@@ -35,6 +34,13 @@ pub(crate) fn start() -> Option<Start> {
     {
         let error = handover::replace(&background, &start.instance, &start.state);
         eprintln!("OpenUsage could not start {BACKGROUND_PROGRAM}: {error}");
+    }
+    if start.request != Request::Background && crate::renderer::needs_fallback() {
+        // SAFETY: instance routing is synchronous. Start child collectors and GTK only afterwards.
+        unsafe { handover::use_renderer_fallback() };
+    }
+    if start.continued {
+        collect_inherited_children();
     }
     Some(start)
 }
