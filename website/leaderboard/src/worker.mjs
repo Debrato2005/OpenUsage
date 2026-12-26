@@ -122,6 +122,34 @@ async function join(request, env, deps, now) {
   return json(200, { token, login: account.login });
 }
 
+const FOLDED_BEFORE_SQL = "coalesce((SELECT folded_before FROM fold_state WHERE id = 1), '')";
+const PRUNED_BEFORE_SQL = "coalesce((SELECT pruned_before FROM fold_state WHERE id = 1), '')";
+const CAN_WRITE_SYNC_SQL = `?3 >= ${PRUNED_BEFORE_SQL}
+  AND NOT EXISTS (
+    SELECT 1 FROM devices d2 JOIN json_each(?4) j2
+    JOIN monthly_days m2 ON m2.user_id = d2.user_id AND m2.month = substr(j2.value, 1, 7) AND m2.backed = 0
+    WHERE d2.token_hash = ?1 AND d2.device_id = ?2
+      AND j2.value < ${FOLDED_BEFORE_SQL}
+  )`;
+const unflaggedFoldedDay = alias =>
+  `NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = ${alias}.user_id AND f.date = ${alias}.date AND f.cleared = 0)
+   AND NOT EXISTS (
+     SELECT 1 FROM folded_flags ff
+     WHERE ff.user_id = ${alias}.user_id AND ff.date = ${alias}.date AND ff.cleared = 0
+       AND NOT EXISTS (SELECT 1 FROM flags f2 WHERE f2.user_id = ${alias}.user_id AND f2.date = ${alias}.date AND f2.cleared = 1)
+   )`;
+const rowDiffersFrom = alias =>
+  `${alias}.user_id = d.user_id AND ${alias}.device_id = d.device_id
+   AND ${alias}.date = json_extract(j.value, '$[0]')
+   AND ${alias}.tool = json_extract(j.value, '$[1]')
+   AND ${alias}.model = json_extract(j.value, '$[2]')
+   AND ${alias}.input_tokens IS json_extract(j.value, '$[3]')
+   AND ${alias}.output_tokens IS json_extract(j.value, '$[4]')
+   AND ${alias}.cache_read_tokens IS json_extract(j.value, '$[5]')
+   AND ${alias}.cache_write_tokens IS json_extract(j.value, '$[6]')
+   AND ${alias}.total_tokens = json_extract(j.value, '$[7]')
+   AND ${alias}.estimated_value_micros IS json_extract(j.value, '$[8]')`;
+
 /** A repeated sync replaces the same device, date, tool and model (OU-BOARD-009). */
 async function sync(request, env, now) {
   const hash = await tokenHash(request);
@@ -129,9 +157,26 @@ async function sync(request, env, now) {
   if (await limited(env.DB, `sync-github:${githubId}`, SYNCS_PER_HOUR, now)) refuse(429, 'rate_limited');
   const input = await body(request, MAX_SYNC_BODY);
   if (!exactKeys(input, ['deviceId', 'rows']) || input.deviceId !== deviceId || !validRows(input.rows, now)) refuse(400, 'invalid_request');
+  const dates = [...new Set(input.rows.map(row => row.date))];
+  const months = [...new Set(dates.map(value => value.slice(0, 7)))];
+  const minDate = dates.length > 0 ? dates.reduce((a, b) => a < b ? a : b) : '9999-99-99';
+  const datesJson = JSON.stringify(dates);
+  const monthsJson = JSON.stringify(months);
   // Execute the whole sync in one atomic D1 batch within the 50-statement free-plan limit (SEC-05).
+  // Rows in months already folded past fold_state.folded_before route to folded_days so they
+  // deduplicate, enforce daily caps across devices/tools, and recompute monthly_days atomically.
   const statements = [
-    env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2').bind(hash, deviceId),
+    env.DB.prepare(
+      `SELECT d.user_id,
+         CASE WHEN ?3 < ${PRUNED_BEFORE_SQL} THEN 1 ELSE 0 END AS pruned,
+         CASE WHEN EXISTS (
+           SELECT 1 FROM json_each(?4) j
+           JOIN monthly_days m ON m.user_id = d.user_id AND m.month = substr(j.value, 1, 7) AND m.backed = 0
+           WHERE j.value < ${FOLDED_BEFORE_SQL}
+         ) THEN 1 ELSE 0 END AS legacy
+       FROM devices d
+       WHERE d.token_hash = ?1 AND d.device_id = ?2`,
+    ).bind(hash, deviceId, minDate, datesJson),
   ];
   for (let offset = 0; offset < input.rows.length; offset += SYNC_JSON_CHUNK_ROWS) {
     const packed = JSON.stringify(input.rows.slice(offset, offset + SYNC_JSON_CHUNK_ROWS).map(row => [
@@ -149,31 +194,29 @@ async function sync(request, env, now) {
     // any trigger failure rolls back the whole atomic D1 batch, and identical replays write 0 rows.
     statements.push(env.DB.prepare(
       `UPDATE board_meta SET version = version + 1
-       WHERE id = 1 AND EXISTS (
-         SELECT 1 FROM devices d JOIN json_each(?3) j
-         WHERE d.token_hash = ?1 AND d.device_id = ?2
-           AND NOT EXISTS (
-             SELECT 1 FROM days x
-             WHERE x.user_id = d.user_id AND x.device_id = d.device_id
-               AND x.date = json_extract(j.value, '$[0]')
-               AND x.tool = json_extract(j.value, '$[1]')
-               AND x.model = json_extract(j.value, '$[2]')
-               AND x.input_tokens IS json_extract(j.value, '$[3]')
-               AND x.output_tokens IS json_extract(j.value, '$[4]')
-               AND x.cache_read_tokens IS json_extract(j.value, '$[5]')
-               AND x.cache_write_tokens IS json_extract(j.value, '$[6]')
-               AND x.total_tokens = json_extract(j.value, '$[7]')
-               AND x.estimated_value_micros IS json_extract(j.value, '$[8]')
-           )
-       )`,
-    ).bind(hash, deviceId, packed));
+       WHERE id = 1
+         AND ${CAN_WRITE_SYNC_SQL}
+         AND EXISTS (
+           SELECT 1 FROM devices d JOIN json_each(?5) j
+           WHERE d.token_hash = ?1 AND d.device_id = ?2
+             AND (
+               (json_extract(j.value, '$[0]') >= ${FOLDED_BEFORE_SQL}
+                 AND NOT EXISTS (SELECT 1 FROM days x WHERE ${rowDiffersFrom('x')}))
+               OR (json_extract(j.value, '$[0]') < ${FOLDED_BEFORE_SQL}
+                 AND NOT EXISTS (SELECT 1 FROM folded_days x WHERE ${rowDiffersFrom('x')}))
+             )
+         )`,
+    ).bind(hash, deviceId, minDate, datesJson, packed));
     statements.push(env.DB.prepare(
       `INSERT INTO days (user_id, device_id, date, tool, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, estimated_value_micros)
        SELECT d.user_id, d.device_id,
          json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'),
          json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), json_extract(j.value, '$[5]'),
          json_extract(j.value, '$[6]'), json_extract(j.value, '$[7]'), json_extract(j.value, '$[8]')
-       FROM devices d JOIN json_each(?3) j WHERE d.token_hash = ?1 AND d.device_id = ?2
+       FROM devices d JOIN json_each(?5) j
+       WHERE d.token_hash = ?1 AND d.device_id = ?2
+         AND ${CAN_WRITE_SYNC_SQL}
+         AND json_extract(j.value, '$[0]') >= ${FOLDED_BEFORE_SQL}
        ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
          cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens, total_tokens = excluded.total_tokens,
          estimated_value_micros = excluded.estimated_value_micros
@@ -183,30 +226,109 @@ async function sync(request, env, now) {
           OR cache_write_tokens IS NOT excluded.cache_write_tokens
           OR total_tokens IS NOT excluded.total_tokens
           OR estimated_value_micros IS NOT excluded.estimated_value_micros`,
-    ).bind(hash, deviceId, packed));
+    ).bind(hash, deviceId, minDate, datesJson, packed));
+    statements.push(env.DB.prepare(
+      `INSERT INTO folded_days (user_id, device_id, date, month, tool, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, estimated_value_micros)
+       SELECT d.user_id, d.device_id,
+         json_extract(j.value, '$[0]'), substr(json_extract(j.value, '$[0]'), 1, 7),
+         json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'),
+         json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'), json_extract(j.value, '$[5]'),
+         json_extract(j.value, '$[6]'), json_extract(j.value, '$[7]'), json_extract(j.value, '$[8]')
+       FROM devices d JOIN json_each(?5) j
+       WHERE d.token_hash = ?1 AND d.device_id = ?2
+         AND ${CAN_WRITE_SYNC_SQL}
+         AND json_extract(j.value, '$[0]') < ${FOLDED_BEFORE_SQL}
+       ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
+         cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens, total_tokens = excluded.total_tokens,
+         estimated_value_micros = excluded.estimated_value_micros
+       WHERE input_tokens IS NOT excluded.input_tokens
+          OR output_tokens IS NOT excluded.output_tokens
+          OR cache_read_tokens IS NOT excluded.cache_read_tokens
+          OR cache_write_tokens IS NOT excluded.cache_write_tokens
+          OR total_tokens IS NOT excluded.total_tokens
+          OR estimated_value_micros IS NOT excluded.estimated_value_micros`,
+    ).bind(hash, deviceId, minDate, datesJson, packed));
   }
-  const dates = [...new Set(input.rows.map(row => row.date))];
   if (dates.length > 0) {
     statements.push(env.DB.prepare(
       `INSERT INTO flags (user_id, date)
-       SELECT d.user_id, j.value FROM devices d JOIN json_each(?3) j
+       SELECT d.user_id, j.value FROM devices d JOIN json_each(?4) j
        WHERE d.token_hash = ?1 AND d.device_id = ?2
+         AND ${CAN_WRITE_SYNC_SQL}
          AND (
-           (SELECT coalesce(sum(total_tokens), 0) FROM days WHERE user_id = d.user_id AND date = j.value) > ?4
-           OR (SELECT coalesce(sum(estimated_value_micros), 0) FROM days WHERE user_id = d.user_id AND date = j.value) > ?5
+           (j.value >= ${FOLDED_BEFORE_SQL}
+             AND (
+               (SELECT coalesce(sum(total_tokens), 0) FROM days WHERE user_id = d.user_id AND date = j.value) > ?5
+               OR (SELECT coalesce(sum(estimated_value_micros), 0) FROM days WHERE user_id = d.user_id AND date = j.value) > ?6
+             ))
+           OR (j.value < ${FOLDED_BEFORE_SQL}
+             AND NOT EXISTS (SELECT 1 FROM folded_flags ff WHERE ff.user_id = d.user_id AND ff.date = j.value AND ff.cleared = 1)
+             AND (
+               (SELECT coalesce(sum(total_tokens), 0) FROM folded_days WHERE user_id = d.user_id AND date = j.value) > ?5
+               OR (SELECT coalesce(sum(estimated_value_micros), 0) FROM folded_days WHERE user_id = d.user_id AND date = j.value) > ?6
+             ))
          )
        ON CONFLICT (user_id, date) DO NOTHING`,
-    ).bind(hash, deviceId, JSON.stringify(dates), DAY_CEILING, DAY_VALUE_CEILING));
+    ).bind(hash, deviceId, minDate, datesJson, DAY_CEILING, DAY_VALUE_CEILING));
+    statements.push(env.DB.prepare(
+      `DELETE FROM monthly_days
+       WHERE user_id = (SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2)
+         AND backed = 1
+         AND month IN (SELECT value FROM json_each(?5))
+         AND month < substr(${FOLDED_BEFORE_SQL}, 1, 7)
+         AND ${CAN_WRITE_SYNC_SQL}
+         AND NOT EXISTS (
+           SELECT 1 FROM folded_days fd
+           WHERE fd.user_id = monthly_days.user_id AND fd.month = monthly_days.month
+             AND ${unflaggedFoldedDay('fd')}
+         )`,
+    ).bind(hash, deviceId, minDate, datesJson, monthsJson));
+    statements.push(env.DB.prepare(
+      `INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active, backed)
+       SELECT fd.user_id, fd.month, sum(fd.total_tokens),
+         CASE WHEN count(fd.estimated_value_micros) = count(*) THEN sum(fd.estimated_value_micros) ELSE NULL END,
+         count(*), count(fd.estimated_value_micros), count(DISTINCT CASE WHEN fd.total_tokens > 0 THEN fd.date END), max(fd.date), 1
+       FROM devices d
+       JOIN json_each(?5) j
+       JOIN folded_days fd ON fd.user_id = d.user_id AND fd.month = j.value
+       WHERE d.token_hash = ?1 AND d.device_id = ?2
+         AND j.value < substr(${FOLDED_BEFORE_SQL}, 1, 7)
+         AND ${CAN_WRITE_SYNC_SQL}
+         AND NOT EXISTS (
+           SELECT 1 FROM monthly_days m
+           WHERE m.user_id = fd.user_id AND m.month = fd.month AND m.backed = 0
+         )
+         AND ${unflaggedFoldedDay('fd')}
+       GROUP BY fd.user_id, fd.month
+       ON CONFLICT (user_id, month) DO UPDATE SET
+         total_tokens = excluded.total_tokens,
+         estimated_value_micros = excluded.estimated_value_micros,
+         row_count = excluded.row_count,
+         valued_count = excluded.valued_count,
+         active_days = excluded.active_days,
+         last_active = excluded.last_active,
+         backed = 1
+       WHERE monthly_days.backed = 1
+         AND (monthly_days.total_tokens != excluded.total_tokens
+           OR monthly_days.estimated_value_micros IS NOT excluded.estimated_value_micros
+           OR monthly_days.row_count != excluded.row_count
+           OR monthly_days.valued_count != excluded.valued_count
+           OR monthly_days.active_days != excluded.active_days
+           OR monthly_days.last_active != excluded.last_active)`,
+    ).bind(hash, deviceId, minDate, datesJson, monthsJson));
   }
   // Record service time only in the same atomic transaction; never use client dates.
   const uploadedAt = now.toISOString();
   statements.push(env.DB.prepare(
-    `UPDATE users SET last_upload_at = ?3
+    `UPDATE users SET last_upload_at = ?5
      WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2)
-       AND (last_upload_at IS NULL OR last_upload_at < ?3)`,
-  ).bind(hash, deviceId, uploadedAt));
+       AND ${CAN_WRITE_SYNC_SQL}
+       AND (last_upload_at IS NULL OR last_upload_at < ?5)`,
+  ).bind(hash, deviceId, minDate, datesJson, uploadedAt));
   const results = await env.DB.batch(statements);
-  if (batchRows(results, statements.length).length !== 1) refuse(401, 'not_joined');
+  const joined = batchRows(results, statements.length);
+  if (joined.length !== 1) refuse(401, 'not_joined');
+  if (joined[0].pruned === 1 || joined[0].legacy === 1) refuse(409, 'conflict');
   return json(200, { accepted: input.rows.length });
 }
 
@@ -260,7 +382,8 @@ function rankingQuery(metric) {
          AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
        UNION ALL
        SELECT m.user_id, m.total_tokens, m.estimated_value_micros,
-         m.row_count, m.valued_count, NULL AS active_date, m.active_days, m.last_active
+         m.row_count, m.valued_count, NULL AS active_date,
+         CASE WHEN m.total_tokens > 0 THEN m.active_days ELSE 0 END AS active_days, m.last_active
        FROM monthly_days m JOIN users u ON u.id = m.user_id
        WHERE u.hidden = 0 AND u.listed = 1 AND m.month >= substr(?1, 1, 7) AND m.month <= substr(?2, 1, 7)
          AND m.last_active <= ?2
@@ -717,33 +840,116 @@ export async function deleteIdleAccounts(db, now) {
   }
 }
 
-/** Fold complete months older than PROFILE_DAYS into monthly_days, then drop raw rows and old flags. */
+function shiftMonths(isoMonthStart, deltaMonths) {
+  const [year, month] = isoMonthStart.slice(0, 7).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1 + deltaMonths, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-01`;
+}
+
+/** Fold complete months older than PROFILE_DAYS into monthly_days, keeping a bounded grace window of folded rows. */
 export async function foldMonthlyDays(db, now) {
   const cutoffDate = `${firstDay(PROFILE_DAYS + 1, now).slice(0, 7)}-01`;
-  const results = await db.batch([
-    db.prepare(`INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active)
-      SELECT d.user_id, substr(d.date, 1, 7) AS month, sum(d.total_tokens),
-        CASE WHEN count(d.estimated_value_micros) = count(*) THEN sum(d.estimated_value_micros) ELSE NULL END,
-        count(*), count(d.estimated_value_micros), count(DISTINCT CASE WHEN d.total_tokens > 0 THEN d.date END), max(d.date)
-      FROM days d INDEXED BY days_by_date
-      WHERE d.date < ?1
-        AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
-      GROUP BY d.user_id, substr(d.date, 1, 7)
-      ON CONFLICT (user_id, month) DO UPDATE SET
-        total_tokens = monthly_days.total_tokens + excluded.total_tokens,
-        estimated_value_micros = CASE
-          WHEN monthly_days.valued_count + excluded.valued_count = monthly_days.row_count + excluded.row_count
-          THEN monthly_days.estimated_value_micros + excluded.estimated_value_micros
-          ELSE NULL
-        END,
-        row_count = monthly_days.row_count + excluded.row_count,
-        valued_count = monthly_days.valued_count + excluded.valued_count,
-        active_days = monthly_days.active_days + excluded.active_days,
-        last_active = max(monthly_days.last_active, excluded.last_active)`).bind(cutoffDate),
+  const pruneBefore = shiftMonths(cutoffDate, -2);
+  const pruneMonth = pruneBefore.slice(0, 7);
+  const statements = [
+    db.prepare(
+      `INSERT INTO fold_state (id, folded_before, pruned_before) VALUES (1, ?1, ?2)
+       ON CONFLICT (id) DO UPDATE SET
+         folded_before = max(coalesce(folded_before, ''), excluded.folded_before),
+         pruned_before = max(coalesce(pruned_before, ''), excluded.pruned_before)`,
+    ).bind(cutoffDate, pruneBefore),
+    db.prepare(
+      `INSERT INTO folded_days (user_id, device_id, date, month, tool, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, estimated_value_micros)
+       SELECT d.user_id, d.device_id, d.date, substr(d.date, 1, 7), d.tool, d.model,
+         d.input_tokens, d.output_tokens, d.cache_read_tokens, d.cache_write_tokens, d.total_tokens, d.estimated_value_micros
+       FROM days d INDEXED BY days_by_date
+       WHERE d.date < ?1
+       ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET
+         input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
+         cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens,
+         total_tokens = excluded.total_tokens, estimated_value_micros = excluded.estimated_value_micros`,
+    ).bind(cutoffDate),
+    db.prepare(
+      `INSERT INTO folded_flags (user_id, date, cleared)
+       SELECT f.user_id, f.date, f.cleared FROM flags f
+       WHERE f.date < ?1
+       ON CONFLICT (user_id, date) DO UPDATE SET
+         cleared = max(folded_flags.cleared, excluded.cleared)`,
+    ).bind(cutoffDate),
+    db.prepare(
+      `WITH pending AS (
+         SELECT d.user_id, substr(d.date, 1, 7) AS month, d.date, d.total_tokens, d.estimated_value_micros
+         FROM days d INDEXED BY days_by_date
+         WHERE d.date < ?1
+       )
+       INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active, backed)
+       SELECT p.user_id, p.month, sum(p.total_tokens),
+         CASE WHEN count(p.estimated_value_micros) = count(*) THEN sum(p.estimated_value_micros) ELSE NULL END,
+         count(*), count(p.estimated_value_micros), count(DISTINCT CASE WHEN p.total_tokens > 0 THEN p.date END), max(p.date), 0
+       FROM pending p
+       WHERE EXISTS (SELECT 1 FROM monthly_days m WHERE m.user_id = p.user_id AND m.month = p.month AND m.backed = 0)
+         AND NOT EXISTS (SELECT 1 FROM folded_flags ff WHERE ff.user_id = p.user_id AND ff.date = p.date AND ff.cleared = 0)
+       GROUP BY p.user_id, p.month
+       ON CONFLICT (user_id, month) DO UPDATE SET
+         total_tokens = monthly_days.total_tokens + excluded.total_tokens,
+         estimated_value_micros = CASE
+           WHEN monthly_days.valued_count + excluded.valued_count = monthly_days.row_count + excluded.row_count
+           THEN monthly_days.estimated_value_micros + excluded.estimated_value_micros
+           ELSE NULL
+         END,
+         row_count = monthly_days.row_count + excluded.row_count,
+         valued_count = monthly_days.valued_count + excluded.valued_count,
+         active_days = (CASE WHEN monthly_days.total_tokens > 0 THEN monthly_days.active_days ELSE 0 END) + excluded.active_days,
+         last_active = max(monthly_days.last_active, excluded.last_active)`,
+    ).bind(cutoffDate),
+    db.prepare(
+      `WITH touched AS (
+         SELECT DISTINCT user_id, substr(date, 1, 7) AS month FROM days INDEXED BY days_by_date WHERE date < ?1
+         UNION
+         SELECT DISTINCT user_id, substr(date, 1, 7) AS month FROM flags WHERE date < ?1
+       )
+       DELETE FROM monthly_days
+       WHERE (user_id, month) IN (SELECT user_id, month FROM touched)
+         AND backed = 1
+         AND NOT EXISTS (
+           SELECT 1 FROM folded_days fd
+           WHERE fd.user_id = monthly_days.user_id AND fd.month = monthly_days.month
+             AND NOT EXISTS (SELECT 1 FROM folded_flags ff WHERE ff.user_id = fd.user_id AND ff.date = fd.date AND ff.cleared = 0)
+         )`,
+    ).bind(cutoffDate),
+    db.prepare(
+      `WITH touched AS MATERIALIZED (
+         SELECT DISTINCT user_id, substr(date, 1, 7) AS month FROM days INDEXED BY days_by_date WHERE date < ?1
+         UNION
+         SELECT DISTINCT user_id, substr(date, 1, 7) AS month FROM flags WHERE date < ?1
+       )
+       INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active, backed)
+       SELECT fd.user_id, fd.month, sum(fd.total_tokens),
+         CASE WHEN count(fd.estimated_value_micros) = count(*) THEN sum(fd.estimated_value_micros) ELSE NULL END,
+         count(*), count(fd.estimated_value_micros), count(DISTINCT CASE WHEN fd.total_tokens > 0 THEN fd.date END), max(fd.date), 1
+       FROM touched t
+       CROSS JOIN folded_days fd INDEXED BY folded_days_by_user_month ON fd.user_id = t.user_id AND fd.month = t.month
+       WHERE NOT EXISTS (SELECT 1 FROM monthly_days m WHERE m.user_id = fd.user_id AND m.month = fd.month AND m.backed = 0)
+         AND NOT EXISTS (SELECT 1 FROM folded_flags ff WHERE ff.user_id = fd.user_id AND ff.date = fd.date AND ff.cleared = 0)
+       GROUP BY fd.user_id, fd.month
+       ON CONFLICT (user_id, month) DO UPDATE SET
+         total_tokens = excluded.total_tokens,
+         estimated_value_micros = excluded.estimated_value_micros,
+         row_count = excluded.row_count,
+         valued_count = excluded.valued_count,
+         active_days = excluded.active_days,
+         last_active = excluded.last_active,
+         backed = 1
+       WHERE monthly_days.backed = 1`,
+    ).bind(cutoffDate),
     db.prepare('DELETE FROM days WHERE date < ?1').bind(cutoffDate),
     db.prepare('DELETE FROM flags WHERE date < ?1').bind(cutoffDate),
-  ]);
-  if (!Array.isArray(results) || results.length !== 3 || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
+    db.prepare('UPDATE monthly_days SET backed = 0 WHERE backed = 1 AND month < ?1').bind(pruneMonth),
+    db.prepare('DELETE FROM folded_days WHERE date < ?1').bind(pruneBefore),
+    db.prepare('DELETE FROM folded_flags WHERE date < ?1').bind(pruneBefore),
+  ];
+  const results = await db.batch(statements);
+  if (!Array.isArray(results) || results.length !== statements.length || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
 }
 
 export default {
