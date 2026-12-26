@@ -9,8 +9,8 @@
 //! | --- | --- | --- | --- |
 //! | `crates/openusage-storage/src/checkpoint.rs:48-167` | `Storage::create_encrypted_checkpoint` (`:91` ATTACH, `:107` `sqlcipher_export`, `:109-111` `DELETE FROM openusage_checkpoint.{private_sync_parts,private_sync_state,sharing_receipts}`, `:113` `user_version`, `:125` DETACH) | `DELETE` on attached `openusage_checkpoint` increments live `connection.total_changes()` whenever any of the 3 stripped tables has >= 1 row | **YES (root trigger)** |
 //! | `crates/openusage-storage/src/checkpoint.rs:582-660` | `Storage::with_verified_checkpoint` (`:595` read-only immutable ATTACH, `:656` DETACH) | Read-only (`query_only=true`, defensive configs, no DML) | No |
-//! | `crates/openusage-storage/src/lib.rs:487-579` | `Storage::backup_snapshot` (`:487`), `backup_snapshot_for_file` (`:492`), `copy_records` (`:499`, `:504` ATTACH `openusage_backup`, `:535` `sqlcipher_export`, `:545` `DELETE` 3 sync/receipt tables, `:546` `projects::strip_copy` -> `projects.rs:248-263` `DELETE` `project_consents` + unconsented project fields, `:576` DETACH) | `DELETE`/`UPDATE` on attached `openusage_backup` increments live `connection.total_changes()` whenever stripped tables have >= 1 row (no desktop caller holds a `StorageRevision` across it today; latent storage-API defect) | **YES (latent shared cause)** |
-//! | `crates/openusage-storage/src/restore_state.rs:9-47` | `StorageRevision` (`:12` `total_changes`, `:17-25` `PartialEq`, `:30-46` `matches` checking `scope`, `main.data_version`, `connection.total_changes()`, `main.schema_version`, `main.user_version`) | Compares connection-wide `total_changes()` instead of `main`-only writes, so attached-DB `DELETE`s invalidate the token | **YES (shared comparison)** |
+//! | `crates/openusage-storage/src/lib.rs:487-579` | `Storage::backup_snapshot` (`:487`), `backup_snapshot_for_file` (`:492`), `copy_records` (`:499`, `:504` ATTACH `openusage_backup`, `:535` `sqlcipher_export`, `:545` `DELETE` 3 sync/receipt tables, `:546` `projects::strip_copy` -> `projects.rs:217-228,248-263` `DELETE` `project_consents` + unconsented `project_days`/`project_sessions`/`projects` + group-lead `UPDATE` + `UPDATE` `local_usage_sessions.project_name`/`local_usage_records.project`, `:576` DETACH) | `DELETE`/`UPDATE` on attached `openusage_backup` increments live `connection.total_changes()` whenever stripped tables or attribution rows exist; **NOT latent**: reachable across live desktop commands holding a cached `StorageRevision` (`backup_snapshot_with_stripped_rows_must_not_stale_storage_revision`, `desktop_interleaved_backup_snapshot_must_not_stale_restore_or_profile_removal`) | **YES (active shared cause)** |
+//! | `crates/openusage-storage/src/restore_state.rs:9-47` | `StorageRevision` (`:12` `total_changes`, `:17-25` `PartialEq`, `:30-46` `matches` checking `scope`, `main.data_version`, `connection.total_changes()`, `main.schema_version`, `main.user_version`) | Compares connection-wide `total_changes()` instead of `main`-only writes, so attached-DB `DELETE`/`UPDATE`s invalidate the token (`main_database_mutations_still_fail_stale_control`, `populated_stripped_tables_with_main_mutation_still_fail_stale_control`) | **YES (shared comparison)** |
 //! | `crates/openusage-storage/src/restore_state.rs:68-129` | `Storage::restore_state` (`:116` reads `transaction.total_changes()`) | Captures connection-wide `total_changes()` | **YES (shared capture)** |
 //! | `crates/openusage-storage/src/restore_apply.rs:114-133` | `Storage::restore_home_mappings` (`:123` `expected.matches`) | Fails `Err(RestoreError::StalePreview)` if `before.revision` crossed checkpoint/backup strip | **YES (downstream)** |
 //! | `crates/openusage-storage/src/restore_apply.rs:135-177` | `Storage::replace_records_from_backup` (`:135`), `replace_records_from_checkpoint` (`:145`), `replace_records` (`:154`, `:174` `expected.matches`) | Fails `Err(RestoreError::StalePreview)` if `before.revision` crossed checkpoint/backup strip | **YES (downstream)** |
@@ -19,13 +19,15 @@
 //! | `crates/openusage-storage/src/application_export.rs:125` | `write_application_export` | Reads `main` only; no ATTACH, no DML | No |
 //! | `desktop/src-tauri/src/restore.rs:161-215` | `restore::prepare` (`:171` `restore_state`, `:190` `require_unchanged`, `:198` `save_checkpoint`) | Fails `Err(CommandError::StaleRestorePreview)` via `save_checkpoint` | **YES** |
 //! | `desktop/src-tauri/src/restore.rs:354-452` | `restore::prepare_checkpoint` (`:363` `restore_state`, `:430` `require_unchanged`, `:431` `save_checkpoint`) | Fails `Err(CommandError::StaleRestorePreview)` via `save_checkpoint` | **YES** |
-//! | `desktop/src-tauri/src/restore.rs:544-586` | `restore::save_checkpoint` (`:570` `create_encrypted_checkpoint`, `:573` `require_unchanged(before, storage)?`) | Immediately compares `before.revision` after `create_encrypted_checkpoint` -> `CommandError::StaleRestorePreview` | **YES (desktop failure site)** |
-//! | `desktop/src-tauri/src/restore.rs:617-669` | `restore::apply` (`:623-625` compares `current.revision != prepared.revision`, `:665` `require_unchanged` on failure) | Does not call `create_encrypted_checkpoint`; relies on `StorageRevision` for genuine drift | Control path |
+//! | `desktop/src-tauri/src/restore.rs:544-586` | `restore::save_checkpoint` (`:570` `create_encrypted_checkpoint`, `:573` `require_unchanged(before, storage)?`) | Immediately compares `before.revision` after `create_encrypted_checkpoint` -> `CommandError::StaleRestorePreview` (`private_sync_*`, `sharing_receipts_row_*`, `multipart_private_sync_queue_*`) | **YES (desktop failure site)** |
+//! | `desktop/src-tauri/src/restore.rs:617-669` | `restore::apply` (`:623-625` compares `current.revision != prepared.revision`, `:665` `require_unchanged` on failure) | Cached `prepared.revision` crosses commands: `prepare_restore_preview` -> `Workspace::backup_snapshot[_with_names]` -> `apply_restore` fails `StaleRestorePreview` when `project_consents` or unconsented project rows exist (`desktop_interleaved_backup_snapshot_must_not_stale_restore_or_profile_removal`) | **YES (interleaved backup)** |
+//! | `desktop/src-tauri/src/restore.rs:882` | `HeldPath::require_unchanged` | Separate file-identity/stat check (dev/ino/len/mtime/ctime), not `StorageRevision` | No (separate check) |
 //! | `desktop/src-tauri/src/restore.rs:965-973` | `restore::require_unchanged` | Compares `before.revision != storage.restore_state()?.revision` | **YES (via `StorageRevision`)** |
-//! | `desktop/src-tauri/src/workspace.rs:621-641` | `Workspace::backup_snapshot`, `backup_snapshot_with_names` (called by `desktop/src-tauri/src/main.rs:847-849`) | No `StorageRevision` held across call today | Latent via `copy_records` |
-//! | `desktop/src-tauri/src/workspace.rs:869-940` | `Workspace::prepare_restore_preview` (`:869`), `prepare_checkpoint_restore_preview` (`:893`), `apply_restore` (`:909`) | Public entrypoints into `restore::prepare` / `prepare_checkpoint` / `apply` | **YES (preview)** |
-//! | `desktop/src-tauri/src/workspace.rs:980-992,1197-1213` | `require_provider_binding` / `require_provider_binding_for` | No checkpoint/backup call between revision capture and check | No |
-//! | `desktop/src-tauri/src/workspace/multi_provider.rs:45`, `connections.rs:1348`, `profile_removal.rs:37,107`, `monitoring/virtual_time.rs:423` | Short-lived `restore_state` / `restore_home_mappings` / `remove_profile` | No checkpoint/backup call between capture and check | No |
+//! | `desktop/src-tauri/src/workspace.rs:621-641` | `Workspace::backup_snapshot`, `backup_snapshot_with_names` (called by `desktop/src-tauri/src/main.rs:847-849`) | Calls `backup_snapshot_for_file`, which strips attached `openusage_backup` and breaks cached revisions held by `restore_preview`, `profile_removal`, and provider bindings | **YES (active desktop caller)** |
+//! | `desktop/src-tauri/src/workspace.rs:869-940` | `Workspace::prepare_restore_preview` (`:879-885`), `prepare_checkpoint_restore_preview` (`:893`), `apply_restore` (`:909,920`) | Public entrypoints into `restore::prepare` / `prepare_checkpoint` / `apply`; cached revision crosses commands and fails on interleaved backup or checkpoint strip | **YES (preview & apply)** |
+//! | `desktop/src-tauri/src/workspace/profile_removal.rs:67-71,107-110` | `Workspace::prepare_profile_removal` (`:71` caches `revision`), `apply_profile_removal` (`:109` compares `current.revision != prepared.revision`) | Cached revision crosses commands: `prepare_profile_removal` -> `Workspace::backup_snapshot[_with_names]` -> `apply_profile_removal` fails `StaleProfileRemoval` (`desktop_interleaved_backup_snapshot_must_not_stale_restore_or_profile_removal`) | **YES (interleaved backup)** |
+//! | `desktop/src-tauri/src/provider.rs:217`, `desktop/src-tauri/src/workspace.rs:980-992,1197-1215` | `ProfileBinding.revision`, `require_provider_binding` / `require_provider_binding_for` (`:1215` checks `&state.revision != revision`) | Revision survives across owned provider jobs; an interleaved backup forces the fallback profile/home re-check path (no direct stale failure unless profile/home changed) | **YES (mismatch fallback)** |
+//! | `desktop/src-tauri/src/workspace/multi_provider.rs:45`, `connections.rs:1348`, `monitoring/virtual_time.rs:423` | Short-lived `restore_state` / `restore_home_mappings` / `remove_profile` | No checkpoint/backup call between capture and check | No |
 //! | `sqlite3_backup` / `backup_init` | (none) | Zero matches in `crates/` and `desktop/` | None |
 //!
 //! Note on line numbers: the task queue cited `restore.rs:581` and `restore_state.rs:36`; on
@@ -53,16 +55,17 @@ use openusage_desktop::{
     restore::RestoreCache,
     workspace::{CommandError, Workspace},
 };
-use openusage_locallogs::{AgentPeriod, ModelDetail, TokenDetails, UsagePeriod};
+use openusage_locallogs::{AgentPeriod, AgentSession, ModelDetail, TokenDetails, UsagePeriod};
 use openusage_storage::{
-    BackupSnapshot, CURRENT_SCHEMA_VERSION, GroupedLocalScan, LogConsent, ProfileAuthMode,
-    ProfileHistoryChoice, ProfileProvider, ProfileRemovalError, ProfileRemovalRequest,
-    RestoreError, RestoreHomeMapping, Storage, StorageError, Theme,
+    BackupSnapshot, CURRENT_SCHEMA_VERSION, GroupedLocalScan, LocalSessionScan, LocalUsageRow,
+    LocalUsageScan, LocalUsageSession, LogConsent, ProfileAuthMode, ProfileHistoryChoice,
+    ProfileProvider, ProfileRemovalError, ProfileRemovalRequest, ProjectDay, ProjectName,
+    ProjectScan, RestoreError, RestoreHomeMapping, Storage, StorageError, Theme,
 };
 use rusqlite::{Connection, OpenFlags};
 use std::{
     cell::RefCell,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     fs,
     os::unix::fs::PermissionsExt,
@@ -74,7 +77,6 @@ use zeroize::Zeroizing;
 const SYNC_ORIGIN: &str = "https://private.example.invalid/";
 const SYNC_TOKEN: &str = "ou1.901.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const SYNC_DEVICE_ID: &str = "99999999-9999-4999-8999-999999999901";
-const INCOMING_KEY: [u8; 32] = [0x42; 32];
 const FRESH_HOME_REF: &str = "00000000-0000-4000-8000-000000000777";
 const RECEIPT_MS: u64 = 1_700_000_000_000;
 const NOW_UTC: &str = "2026-12-19T12:00:00.000Z";
@@ -465,6 +467,8 @@ fn assert_direct_checkpoint_strips_and_preserves_revision(
     let mut storage = fixture.open_storage();
     let conn = fixture.open_encrypted_conn();
     assert_eq!(stripped_counts(&conn), expected_live, "{tag}: live setup");
+    // `conn` is a separate idle observer connection (not `Storage`'s connection), so checking
+    // its `total_changes()` confirms only that no write went through `conn` itself.
     let total_before = conn.total_changes();
     let data_version_before = pragma_u32(&conn, "data_version");
     let schema_cookie_before = pragma_u32(&conn, "schema_version");
@@ -925,6 +929,8 @@ fn main_database_mutations_still_fail_stale_control() {
     }
 
     // 3. External connection DDL changing main.schema_version (schema cookie).
+    // Note: external DDL also bumps SQLite's main.data_version, so this proves fail-closed
+    // rejection rather than isolating schema_version cookie comparison from data_version.
     {
         let mut fixture = Fixture::new("External Schema Cookie");
         let preview = fixture
@@ -979,6 +985,8 @@ fn main_database_mutations_still_fail_stale_control() {
     }
 
     // 4. External connection changing main.user_version (OU-REL-009, AT-126).
+    // Note: writing main.user_version from another connection also bumps main.data_version, so
+    // this proves fail-closed refusal rather than isolating user_version from data_version.
     {
         let mut fixture = Fixture::new("External User Version");
         let preview = fixture
@@ -1110,6 +1118,372 @@ fn populated_stripped_tables_with_main_mutation_still_fail_stale_control() {
         storage.restore_home_mappings(&before_local.revision),
         Err(RestoreError::StalePreview)
     );
+
+    // Case C: capture -> same-conn write -> populated checkpoint -> reuse old token.
+    // Defeats a fix that resets same-connection write accounting at checkpoint time.
+    let before_pre_ckpt = storage
+        .restore_state()
+        .expect("before pre-checkpoint write");
+    storage
+        .set_theme(Theme::Dark)
+        .expect("same-conn write pre-checkpoint");
+    storage
+        .create_encrypted_checkpoint(&fixture.direct_dir.join("anti-bypass-c.sqlite"))
+        .expect("checkpoint c");
+    assert_ne!(
+        storage
+            .restore_state()
+            .expect("after pre-ckpt write")
+            .revision,
+        before_pre_ckpt.revision
+    );
+    assert_eq!(
+        storage.restore_home_mappings(&before_pre_ckpt.revision),
+        Err(RestoreError::StalePreview)
+    );
+    assert_eq!(
+        storage.replace_records_from_backup(
+            &fixture.incoming_archive.bytes,
+            fixture.incoming_archive.schema_version,
+            &before_pre_ckpt.revision,
+            &[RestoreHomeMapping {
+                profile_id: fixture.profile_id.clone(),
+                managed_home_reference: FRESH_HOME_REF.into(),
+            }],
+        ),
+        Err(RestoreError::StalePreview)
+    );
+    assert_eq!(
+        storage.remove_profile(
+            ProfileRemovalRequest {
+                profile_id: fixture.profile_id.clone(),
+                expected_home_reference: fixture.profile_home.clone(),
+                history: ProfileHistoryChoice::Archive,
+            },
+            &before_pre_ckpt.revision,
+        ),
+        Err(ProfileRemovalError::StaleTarget)
+    );
+
+    // Case D: capture -> same-conn write -> populated backup_snapshot_for_file(false) -> reuse
+    // old token (with active/inactive projects and attribution also populated).
+    seed_active_and_inactive_projects(&mut storage, &fixture.direct_dir);
+    let before_pre_backup = storage.restore_state().expect("before pre-backup write");
+    storage
+        .set_theme(Theme::Light)
+        .expect("same-conn write pre-backup");
+    let _ = storage
+        .backup_snapshot_for_file(false)
+        .expect("backup_snapshot_for_file(false) in anti-bypass case d");
+    assert_ne!(
+        storage
+            .restore_state()
+            .expect("after pre-backup write")
+            .revision,
+        before_pre_backup.revision
+    );
+    assert_eq!(
+        storage.restore_home_mappings(&before_pre_backup.revision),
+        Err(RestoreError::StalePreview)
+    );
+    assert_eq!(
+        storage.replace_records_from_backup(
+            &fixture.incoming_archive.bytes,
+            fixture.incoming_archive.schema_version,
+            &before_pre_backup.revision,
+            &[RestoreHomeMapping {
+                profile_id: fixture.profile_id.clone(),
+                managed_home_reference: FRESH_HOME_REF.into(),
+            }],
+        ),
+        Err(RestoreError::StalePreview)
+    );
+    assert_eq!(
+        storage.remove_profile(
+            ProfileRemovalRequest {
+                profile_id: fixture.profile_id.clone(),
+                expected_home_reference: fixture.profile_home.clone(),
+                history: ProfileHistoryChoice::Archive,
+            },
+            &before_pre_backup.revision,
+        ),
+        Err(ProfileRemovalError::StaleTarget)
+    );
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ProjectSnapshotCounts {
+    project_consents: i64,
+    projects: i64,
+    project_sessions: i64,
+    project_days: i64,
+    session_project_names: i64,
+    record_projects: i64,
+    claude_group_id: Option<String>,
+}
+
+fn project_snapshot_counts(conn: &Connection) -> ProjectSnapshotCounts {
+    let claude_pid = "c".repeat(64);
+    let claude_group_id = conn
+        .query_row(
+            "SELECT group_id FROM projects WHERE id=?1",
+            [&claude_pid],
+            |row| row.get::<_, String>(0),
+        )
+        .ok();
+    ProjectSnapshotCounts {
+        project_consents: table_count(conn, "project_consents"),
+        projects: table_count(conn, "projects"),
+        project_sessions: table_count(conn, "project_sessions"),
+        project_days: table_count(conn, "project_days"),
+        session_project_names: conn
+            .query_row(
+                "SELECT count(*) FROM local_usage_sessions WHERE project_name IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count session project_name"),
+        record_projects: conn
+            .query_row(
+                "SELECT count(*) FROM local_usage_records WHERE project IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count record project"),
+        claude_group_id,
+    }
+}
+
+/// Seeds active `"claude"` (consent ON, project/session/day + raw `local_usage_sessions.project_name`),
+/// revoked `"codex"` (consent OFF, retained inactive project/session/day + raw `project_name`,
+/// originally linked as the group lead of `"claude"` so `temp.new_leads` + `UPDATE projects` runs
+/// when `"codex"` is stripped), and ungranted `"pi"` (raw `local_usage_records.project`).
+fn seed_active_and_inactive_projects(storage: &mut Storage, root: &Path) -> ProjectSnapshotCounts {
+    let claude_pid = "c".repeat(64);
+    let codex_pid = "d".repeat(64);
+
+    let claude_src = storage
+        .set_log_source(
+            "claude",
+            root.join("proj-claude-logs").to_str().expect("utf8 path"),
+            LogConsent::Granted,
+            NOW_UTC,
+        )
+        .expect("grant claude log source");
+    storage
+        .grant_projects("claude", None, &|_| None, NOW_UTC)
+        .expect("grant claude projects");
+    let claude_grant = storage.project_consents().expect("consents")["claude"].clone();
+    let claude_rows = [LocalUsageRow {
+        local_date: TODAY.into(),
+        tool: "claude".into(),
+        model: "cedar".into(),
+        input_tokens: 100,
+        output_tokens: 0,
+        cache_write_tokens: 0,
+        cache_read_tokens: 0,
+        total_tokens: 100,
+        estimated_value_usd_micros: None,
+    }];
+    let claude_sessions = [LocalUsageSession {
+        tool: "claude".into(),
+        session_key: "claude-session-1".into(),
+        project_name: Some("raw-claude-proj".into()),
+        start_utc: Some("2026-12-19T08:00:00.000Z".into()),
+        end_utc: "2026-12-19T09:00:00.000Z".into(),
+        input_tokens: 100,
+        output_tokens: 0,
+        cache_write_tokens: 0,
+        cache_read_tokens: 0,
+        reasoning_tokens: None,
+        total_tokens: 100,
+        estimated_value_usd_micros: None,
+    }];
+    let claude_scan = ProjectScan {
+        grant_id: claude_grant,
+        names: vec![ProjectName {
+            id: claude_pid.clone(),
+            alias: "Active Claude".into(),
+        }],
+        sessions: vec![("claude-session-1".into(), Some(claude_pid.clone()))],
+        days: Some(vec![ProjectDay {
+            project_id: claude_pid.clone(),
+            local_date: TODAY.into(),
+            model: "cedar".into(),
+            input_tokens: 100,
+            output_tokens: 0,
+            cache_write_tokens: 0,
+            cache_read_tokens: 0,
+            total_tokens: 100,
+            estimated_value_usd_micros: None,
+        }]),
+    };
+    storage
+        .save_complete_local_scan_with_projects(
+            &LocalUsageScan {
+                log_source_ids: std::slice::from_ref(&claude_src.id),
+                scanner_version: "20.0.48",
+                time_zone: "UTC",
+                since: None,
+                scanned_at_utc: NOW_UTC,
+                rows: &claude_rows,
+            },
+            &LocalSessionScan {
+                log_source_id: &claude_src.id,
+                scanner_version: "20.0.48",
+                scanned_at_utc: NOW_UTC,
+                sessions: &claude_sessions,
+            },
+            None,
+            &BTreeMap::new(),
+            &[],
+            Some(("claude", &claude_scan)),
+        )
+        .expect("save active claude scan with projects");
+
+    let codex_src = storage
+        .set_log_source(
+            "codex",
+            root.join("proj-codex-logs").to_str().expect("utf8 path"),
+            LogConsent::Granted,
+            NOW_UTC,
+        )
+        .expect("grant codex log source");
+    storage
+        .grant_projects("codex", None, &|_| None, NOW_UTC)
+        .expect("grant codex projects");
+    let codex_grant = storage.project_consents().expect("consents")["codex"].clone();
+    let codex_rows = [LocalUsageRow {
+        local_date: TODAY.into(),
+        tool: "codex".into(),
+        model: "oak".into(),
+        input_tokens: 200,
+        output_tokens: 0,
+        cache_write_tokens: 0,
+        cache_read_tokens: 0,
+        total_tokens: 200,
+        estimated_value_usd_micros: None,
+    }];
+    let codex_sessions = [LocalUsageSession {
+        tool: "codex".into(),
+        session_key: "codex-session-1".into(),
+        project_name: Some("raw-codex-proj".into()),
+        start_utc: None,
+        end_utc: "2026-12-19T09:00:00.000Z".into(),
+        input_tokens: 200,
+        output_tokens: 0,
+        cache_write_tokens: 0,
+        cache_read_tokens: 0,
+        reasoning_tokens: None,
+        total_tokens: 200,
+        estimated_value_usd_micros: None,
+    }];
+    let codex_scan = ProjectScan {
+        grant_id: codex_grant,
+        names: vec![ProjectName {
+            id: codex_pid.clone(),
+            alias: "Inactive Codex".into(),
+        }],
+        sessions: vec![("codex-session-1".into(), Some(codex_pid.clone()))],
+        days: Some(vec![ProjectDay {
+            project_id: codex_pid.clone(),
+            local_date: TODAY.into(),
+            model: "oak".into(),
+            input_tokens: 200,
+            output_tokens: 0,
+            cache_write_tokens: 0,
+            cache_read_tokens: 0,
+            total_tokens: 200,
+            estimated_value_usd_micros: None,
+        }]),
+    };
+    storage
+        .save_complete_local_scan_with_projects(
+            &LocalUsageScan {
+                log_source_ids: std::slice::from_ref(&codex_src.id),
+                scanner_version: "20.0.48",
+                time_zone: "UTC",
+                since: None,
+                scanned_at_utc: NOW_UTC,
+                rows: &codex_rows,
+            },
+            &LocalSessionScan {
+                log_source_id: &codex_src.id,
+                scanner_version: "20.0.48",
+                scanned_at_utc: NOW_UTC,
+                sessions: &codex_sessions,
+            },
+            None,
+            &BTreeMap::new(),
+            &[],
+            Some(("codex", &codex_scan)),
+        )
+        .expect("save codex scan with projects");
+    storage
+        .link_projects(&codex_pid, &claude_pid)
+        .expect("link claude onto codex group lead");
+    storage
+        .revoke_projects("codex")
+        .expect("revoke codex projects to retain inactive rows");
+
+    let pi_src = storage
+        .set_log_source(
+            "pi",
+            root.join("proj-pi-logs").to_str().expect("utf8 path"),
+            LogConsent::Granted,
+            NOW_UTC,
+        )
+        .expect("grant pi log source");
+    let pi_periods = [AgentPeriod {
+        period: UsagePeriod::Day(TODAY.into()),
+        total_tokens: 300,
+        details: TokenDetails {
+            input_tokens: Some(300),
+            output_tokens: Some(0),
+            cache_write_tokens: Some(0),
+            cache_read_tokens: Some(0),
+            reasoning_tokens: None,
+        },
+        estimated_value_micros: None,
+        models: vec![],
+    }];
+    let pi_sessions = [AgentSession {
+        session_key: "pi-session-1".into(),
+        project: Some("raw-pi-proj".into()),
+        first_activity_utc: Some("2026-12-19T08:00:00.000Z".into()),
+        last_activity_utc: Some("2026-12-19T09:00:00.000Z".into()),
+        total_tokens: 300,
+        details: TokenDetails {
+            input_tokens: Some(300),
+            output_tokens: Some(0),
+            cache_write_tokens: Some(0),
+            cache_read_tokens: Some(0),
+            reasoning_tokens: None,
+        },
+        estimated_value_micros: None,
+        models: vec![],
+    }];
+    storage
+        .save_grouped_local_scan(&GroupedLocalScan {
+            tool: "pi",
+            source_ids: std::slice::from_ref(&pi_src.id),
+            time_zone: Some("UTC"),
+            scanner_version: "20.0.48",
+            observed_at_utc: NOW_UTC,
+            periods: &pi_periods,
+            sessions: Some(&pi_sessions),
+        })
+        .expect("save ungranted pi grouped scan with raw record project");
+
+    ProjectSnapshotCounts {
+        project_consents: 1,
+        projects: 2,
+        project_sessions: 2,
+        project_days: 2,
+        session_project_names: 2,
+        record_projects: 1,
+        claude_group_id: Some(codex_pid),
+    }
 }
 
 #[test]
@@ -1138,39 +1512,58 @@ fn backup_snapshot_empty_tables_preserves_revision_control() {
 
 #[test]
 fn backup_snapshot_with_stripped_rows_must_not_stale_storage_revision() {
-    // Shared root cause audit (`crates/openusage-storage/src/lib.rs:545-546`,
-    // `crates/openusage-storage/src/projects.rs:248-263`):
-    // `copy_records` runs DELETE on attached `openusage_backup`, incrementing live
-    // `connection.total_changes()` when sync, receipt, or project_consents rows exist.
+    // Shared root cause (`crates/openusage-storage/src/lib.rs:545-546`,
+    // `crates/openusage-storage/src/projects.rs:217-228,248-263`):
+    // `copy_records` runs DELETE/UPDATE on attached `openusage_backup`, incrementing live
+    // `connection.total_changes()` when sync, receipt, consent, project, or attribution rows exist.
+    let claude_pid = "c".repeat(64);
     let mut failures = Vec::new();
     for (tag, setup) in [
         ("backup_sync_state", 0u8),
         ("backup_sync_parts", 1u8),
         ("backup_sharing_receipt", 2u8),
-        ("backup_project_consents_false", 3u8),
-        ("backup_project_consents_true", 4u8),
+        ("backup_projects_as_saved", 3u8),
+        ("backup_projects_file_false", 4u8),
+        ("backup_projects_file_true", 5u8),
     ] {
         let fixture = Fixture::new(tag);
         let mut storage = fixture.open_storage();
-        match setup {
-            0 => seed_private_sync_state(&mut storage),
+        let expected_live_projects = match setup {
+            0 => {
+                seed_private_sync_state(&mut storage);
+                None
+            }
             1 => {
                 let conn = fixture.open_encrypted_conn();
                 seed_private_sync_parts_only(&conn);
+                None
             }
-            2 => seed_sharing_receipt(&mut storage),
-            3 | 4 => storage
-                .grant_projects("claude", None, &|_| None, NOW_UTC)
-                .expect("grant synthetic project consent"),
+            2 => {
+                seed_sharing_receipt(&mut storage);
+                None
+            }
+            3 | 4 | 5 => Some(seed_active_and_inactive_projects(
+                &mut storage,
+                &fixture.direct_dir,
+            )),
             _ => unreachable!(),
+        };
+
+        let live_conn = fixture.open_encrypted_conn();
+        if let Some(expected_live) = &expected_live_projects {
+            assert_eq!(
+                &project_snapshot_counts(&live_conn),
+                expected_live,
+                "{tag}: live project setup"
+            );
         }
 
         let before = storage.restore_state().expect("before");
         let snapshot = match setup {
-            3 => storage
+            4 => storage
                 .backup_snapshot_for_file(false)
                 .expect("backup_snapshot_for_file(false)"),
-            4 => storage
+            5 => storage
                 .backup_snapshot_for_file(true)
                 .expect("backup_snapshot_for_file(true)"),
             _ => storage.backup_snapshot().expect("backup_snapshot"),
@@ -1182,11 +1575,58 @@ fn backup_snapshot_with_stripped_rows_must_not_stale_storage_revision() {
             StrippedCounts::EMPTY,
             "{tag}: backup snapshot must strip sync and receipt tables"
         );
-        assert_eq!(
-            table_count(&snap_conn, "project_consents"),
-            0,
-            "{tag}: backup snapshot must strip project_consents"
-        );
+        match setup {
+            3 => assert_eq!(
+                project_snapshot_counts(&snap_conn),
+                ProjectSnapshotCounts {
+                    project_consents: 0,
+                    projects: 2,
+                    project_sessions: 2,
+                    project_days: 2,
+                    session_project_names: 2,
+                    record_projects: 1,
+                    claude_group_id: Some("d".repeat(64)),
+                },
+                "{tag}: backup_snapshot must strip consents and retain saved project records"
+            ),
+            4 => assert_eq!(
+                project_snapshot_counts(&snap_conn),
+                ProjectSnapshotCounts {
+                    project_consents: 0,
+                    projects: 0,
+                    project_sessions: 0,
+                    project_days: 0,
+                    session_project_names: 0,
+                    record_projects: 0,
+                    claude_group_id: None,
+                },
+                "{tag}: backup_snapshot_for_file(false) must strip all project rows and raw attribution (OU-DATA-027)"
+            ),
+            5 => assert_eq!(
+                project_snapshot_counts(&snap_conn),
+                ProjectSnapshotCounts {
+                    project_consents: 0,
+                    projects: 1,
+                    project_sessions: 1,
+                    project_days: 1,
+                    session_project_names: 1,
+                    record_projects: 0,
+                    claude_group_id: Some(claude_pid.clone()),
+                },
+                "{tag}: backup_snapshot_for_file(true) must keep only consented tool rows, repoint group_id, and clear unconsented attribution (OU-DATA-027)"
+            ),
+            _ => assert_eq!(table_count(&snap_conn, "project_consents"), 0),
+        }
+
+        // Live database must retain every consent, project, day, session, link, and raw field.
+        if let Some(expected_live) = &expected_live_projects {
+            assert_eq!(
+                &project_snapshot_counts(&live_conn),
+                expected_live,
+                "{tag}: live project rows must remain unchanged after copy"
+            );
+        }
+
         let after = storage.restore_state().expect("after");
         if after.revision != before.revision {
             failures.push(format!(
@@ -1202,6 +1642,97 @@ fn backup_snapshot_with_stripped_rows_must_not_stale_storage_revision() {
     assert!(
         failures.is_empty(),
         "backup_snapshot/copy_records attached-DB total_changes defect(s):\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn desktop_interleaved_backup_snapshot_must_not_stale_restore_or_profile_removal() {
+    // Active desktop interleaving (not latent): `create_encrypted_checkpoint` leaves
+    // `project_consents` and saved project rows intact, while `Workspace::backup_snapshot[_with_names]`
+    // strips them from attached `openusage_backup`, falsely invalidating cached revisions in
+    // `restore_preview` (`workspace.rs:879-885,920`, `restore.rs:625`) and `profile_removal`
+    // (`workspace/profile_removal.rs:71,109`).
+    let mut failures = Vec::new();
+    for (tag, restore_path, with_names) in [
+        ("restore_interleaved_backup_false", true, false),
+        ("restore_interleaved_backup_true", true, true),
+        ("profile_removal_interleaved_backup_false", false, false),
+        ("profile_removal_interleaved_backup_true", false, true),
+    ] {
+        let mut fixture = Fixture::new(tag);
+        let mut storage = fixture.open_storage();
+        let expected_live = seed_active_and_inactive_projects(&mut storage, &fixture.direct_dir);
+        drop(storage);
+        let live_conn = fixture.open_encrypted_conn();
+        assert_eq!(stripped_counts(&live_conn), StrippedCounts::EMPTY);
+        assert_eq!(project_snapshot_counts(&live_conn), expected_live);
+
+        if restore_path {
+            let preview = fixture
+                .ws
+                .prepare_restore_preview(
+                    &fixture.backup_dir,
+                    &fixture.archive_file,
+                    Zeroizing::new(PASSWORD.to_owned()),
+                )
+                .expect("prepare_restore_preview succeeds with empty sync/receipt tables");
+            let snapshot = if with_names {
+                fixture
+                    .ws
+                    .backup_snapshot_with_names()
+                    .expect("backup_snapshot_with_names")
+            } else {
+                fixture.ws.backup_snapshot().expect("backup_snapshot")
+            };
+            drop(snapshot);
+            assert_eq!(
+                project_snapshot_counts(&live_conn),
+                expected_live,
+                "{tag}: interleaved backup must leave live project rows unchanged"
+            );
+            if let Err(err) = fixture.ws.apply_restore(&preview.preview_id, true) {
+                failures.push(format!(
+                    "{tag}: apply_restore after interleaved backup returned {err:?}"
+                ));
+            }
+        } else {
+            let preview = fixture
+                .ws
+                .prepare_profile_removal(
+                    &fixture.profile_id,
+                    openusage_desktop::workspace::ProfileHistoryChoice::Archive,
+                )
+                .expect("prepare_profile_removal succeeds");
+            let snapshot = if with_names {
+                fixture
+                    .ws
+                    .backup_snapshot_with_names()
+                    .expect("backup_snapshot_with_names")
+            } else {
+                fixture.ws.backup_snapshot().expect("backup_snapshot")
+            };
+            drop(snapshot);
+            assert_eq!(
+                project_snapshot_counts(&live_conn),
+                expected_live,
+                "{tag}: interleaved backup must leave live project rows unchanged"
+            );
+            if let Err(err) = fixture.ws.apply_profile_removal(
+                &preview.approval_id,
+                &fixture.profile_id,
+                openusage_desktop::workspace::ProfileHistoryChoice::Archive,
+                true,
+            ) {
+                failures.push(format!(
+                    "{tag}: apply_profile_removal after interleaved backup returned {err:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "desktop interleaved backup revision defect(s):\n{}",
         failures.join("\n")
     );
 }
