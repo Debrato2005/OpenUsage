@@ -133,7 +133,7 @@ test.describe('Local access for other programs over MCP (OU-PORT-002, AT-148)', 
   const openMcp = async (page: Page, pages: PagesScenario = {}) => { await open(page, 'connection', pages); await expect(mcp(page)).toBeVisible(); };
   const allow = (page: Page) => mcp(page).getByRole('button', { name: 'Allow access', exact: true });
   const handle = (page: Page, account: string) => mcp(page).getByRole('textbox', { name: `${account} handle`, exact: true });
-  const fields = { status: 'Status', quota_windows: 'Limits', observation_times: 'Reading times', source_states: 'Source states', budget_thresholds: 'Budget warnings' } as const;
+  const fields = { status: 'Status', quota_windows: 'Limits and balances', observation_times: 'Reading times', source_states: 'Source states', budget_thresholds: 'Budget warnings' } as const;
 
   test('it starts off, with no account and no field chosen, and sends nothing', async ({ page }) => {
     await openMcp(page);
@@ -145,12 +145,42 @@ test.describe('Local access for other programs over MCP (OU-PORT-002, AT-148)', 
     expect(await sent(page, 'save_mcp_settings')).toEqual([]);
   });
 
+  // `openusage mcp` answers quota_windows with the windows and with each balance (CB-01), so the consent names both.
+  test('each shared field has its exact name, and the one for limits also names balances', async ({ page }) => {
+    await openMcp(page);
+    const shared = mcp(page).getByRole('checkbox').filter({ visible: true });
+    await expect(shared).toHaveCount(Object.keys(fields).length);
+    for (const [index, name] of Object.values(fields).entries()) await expect(shared.nth(index)).toHaveAccessibleName(name);
+    await expect(choice(mcp(page), 'Limits')).toHaveCount(0);
+    // The words that a person sees say the same, and belong to that box.
+    const seen = (name: string) => mcp(page).getByText(name, { exact: true }).filter({ visible: true });
+    await expect(seen('Limits')).toHaveCount(0);
+    for (const name of Object.values(fields)) {
+      await seen(name).click();
+      await expect(choice(mcp(page), name), name).toBeChecked();
+    }
+  });
+
+  test('every field, alone, grants its own key and nothing else', async ({ page }) => {
+    await openMcp(page);
+    await choice(mcp(page), 'Work').click();
+    await handle(page, 'Work').fill('work');
+    const keys = Object.keys(fields) as (keyof typeof fields)[];
+    for (const [index, key] of keys.entries()) {
+      if (index) await choice(mcp(page), fields[keys[index - 1]!]).click();
+      await choice(mcp(page), fields[key]).click();
+      await mcp(page).getByRole('button', { name: index ? 'Save access' : 'Allow access', exact: true }).click();
+      await expect.poll(async () => (await sent(page, 'save_mcp_settings')).map(args => args.fields)).toEqual(keys.slice(0, index + 1).map(one => [one]));
+      await expect(choice(mcp(page), fields[key])).toBeChecked();
+    }
+  });
+
   test('Allow access grants exactly the chosen accounts, names and fields', async ({ page }) => {
     await openMcp(page);
     await choice(mcp(page), 'Work').click();
     await handle(page, 'Work').fill('work');
     await choice(mcp(page), 'Status').click();
-    await choice(mcp(page), 'Limits').click();
+    await choice(mcp(page), 'Limits and balances').click();
     await expect(handle(page, 'Personal')).toHaveCount(0);
     await allow(page).click();
     await isState(mcp(page), 'On');

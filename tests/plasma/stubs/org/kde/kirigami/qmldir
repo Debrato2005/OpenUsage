@@ -1,0 +1,5 @@
+module org.kde.kirigami
+singleton Units 2.0 Units.qml
+singleton Theme 2.0 Theme.qml
+singleton ColorUtils 2.0 ColorUtils.qml
+Heading 2.0 Heading.qml
