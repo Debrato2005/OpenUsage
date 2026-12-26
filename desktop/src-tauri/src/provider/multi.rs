@@ -696,7 +696,7 @@ impl ProviderCoordinator {
         }
         let attempt_id = new_id()?;
         let control = CliLoginControl::new();
-        let mark = state.sign_in_mark();
+        let mark = state.sign_in_mark()?;
         state.cli_login = Some(CliLoginEntry {
             profile_id: profile_id.into(),
             attempt_id: attempt_id.clone(),

@@ -36,8 +36,11 @@ impl SignInMark {
     }
 }
 
-/// The lock is shared, so two readers never take each other for a sign-in.
+/// The lock is shared, so two readers never take each other for a sign-in. No file means that no
+/// sign-in ever ran here. A state that cannot be read counts as a sign-in, so nothing moves under one.
 pub fn sign_in_active(directory: &Path) -> bool {
-    crate::open_no_follow(&directory.join(SIGN_IN_FILE), false)
-        .is_ok_and(|file| matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)))
+    match crate::open_no_follow(&directory.join(SIGN_IN_FILE), false) {
+        Ok(file) => file.try_lock_shared().is_err(),
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
 }

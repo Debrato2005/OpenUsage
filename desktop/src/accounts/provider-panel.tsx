@@ -10,6 +10,7 @@ import {
   type ProviderCliStatus,
   type SavedProfileQuota,
 } from '../contracts';
+import { providerFailure } from '../provider-errors';
 
 const PROVIDER_TITLES: Record<Exclude<ProfileProvider, 'codex'>, string> = {
   claude: 'Claude Code',
@@ -85,7 +86,7 @@ export function CliProviderPanel({ profile, active = true, busy, signInRequest =
     } catch (reason) {
       setError(reason === 'provider_capacity_reached' || reason === 'provider_login_in_progress'
         ? 'Another sign-in is in progress. Finish or cancel it, then try again.'
-        : `Could not start ${PROVIDER_TITLES[provider]} sign-in. Check the CLI installation and try again.`);
+        : reason === 'provider_login_unavailable' ? providerFailure(reason) : `Could not start ${PROVIDER_TITLES[provider]} sign-in. Check the CLI installation and try again.`);
     } finally {
       setWorking(false);
     }

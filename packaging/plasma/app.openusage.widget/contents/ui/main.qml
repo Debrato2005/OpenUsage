@@ -137,10 +137,12 @@ PlasmoidItem {
         limits = markResets(next);
         problem = text || (next.length ? "" : i18n("No accounts yet"));
     }
-    function noSignIn(output) {
+    // Only a successful status can say that no sign-in runs. An older command has no field.
+    function noSignIn(code, output) {
         try {
             const reply = JSON.parse(output);
-            return reply.schemaVersion === 2 && reply.signInActive !== true;
+            return code === 0 && reply.schemaVersion === 2 && !reply.error && Array.isArray(reply.profiles)
+                && (reply.signInActive === undefined || reply.signInActive === false);
         } catch (error) {
             return false;
         }
@@ -260,7 +262,7 @@ PlasmoidItem {
             engine: "executable"
             onNewData: (source, data) => {
                 disconnectSource(source);
-                if (full.free() && root.noSignIn(data["stdout"])) root.page = (root.current + 1) % root.pages;
+                if (full.free() && root.noSignIn(data["exit code"], data["stdout"])) root.page = (root.current + 1) % root.pages;
             }
         }
 

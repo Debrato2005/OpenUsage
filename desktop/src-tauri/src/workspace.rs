@@ -196,6 +196,7 @@ pub enum CommandError {
     ProviderAccountIdentityUnavailable,
     ProviderIncompatibleQuotaScope,
     ProviderLoginPortBusy,
+    ProviderLoginUnavailable,
     MonitoringNotEligible,
     ProviderDisabled,
     ToolCommandMissing,

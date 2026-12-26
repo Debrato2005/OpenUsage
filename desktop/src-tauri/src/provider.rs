@@ -258,9 +258,13 @@ impl ProviderState {
         !self.logins.is_empty() || self.cli_login.is_some()
     }
     /// Each sign-in keeps this mark in its entry, so it ends on every path that ends the sign-in.
-    /// A mark that cannot be made never stops the sign-in itself.
-    fn sign_in_mark(&self) -> Option<SignInMark> {
-        SignInMark::hold(self.sign_in_directory.as_deref()?).ok()
+    /// A sign-in that other programs cannot see never starts. Only a coordinator without a workspace has no mark.
+    fn sign_in_mark(&self) -> Result<Option<SignInMark>, CommandError> {
+        self.sign_in_directory
+            .as_deref()
+            .map(SignInMark::hold)
+            .transpose()
+            .map_err(|_| CommandError::ProviderLoginUnavailable)
     }
     /// OU-PROC-002 limits reads to two. A sign-in is not a read and has its own slot.
     fn read_count(&self) -> usize {

@@ -204,7 +204,7 @@ impl ProviderCoordinator {
         }
         let home = super::credentials::apply(home, path, source_kind)?;
         let attempt_id = new_id()?;
-        let mark = state.sign_in_mark();
+        let mark = state.sign_in_mark()?;
         let handle = if browser {
             state
                 .supervisor
