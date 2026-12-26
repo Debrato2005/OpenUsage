@@ -24,6 +24,11 @@ description = "Reset the settings of one compact surface."
 commands.allow = ["reset_surface_preferences"]
 
 [[permission]]
+identifier = "allow-load-presentation-mode"
+description = "Read whether presentation mode is enabled."
+commands.allow = ["load_presentation_mode"]
+
+[[permission]]
 identifier = "allow-set-presentation-mode"
 description = "Hide or show private names and amounts."
 commands.allow = ["set_presentation_mode"]

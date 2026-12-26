@@ -176,6 +176,32 @@ fn window(from: Date, to: Date, zone: &str) -> Result<LocalUsageWindow> {
     })
 }
 
+/// One committed snapshot containing the projection plus the source and day rows that built it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalUsageSnapshot {
+    pub read: LocalUsageRead,
+    pub sources: Vec<LogSource>,
+    pub legacy_days: Vec<LocalUsageDay>,
+}
+
+fn validate_range(from: &str, to: &str) -> Result<(Date, Date)> {
+    if !crate::activity::activity_date(from) || !crate::activity::activity_date(to) {
+        return Err(LocalLogError::InvalidInput);
+    }
+    let start: Date = from.parse().map_err(|_| LocalLogError::InvalidInput)?;
+    let end: Date = to.parse().map_err(|_| LocalLogError::InvalidInput)?;
+    if start > end
+        || start
+            .until(end)
+            .map_err(|_| LocalLogError::InvalidInput)?
+            .get_days()
+            >= 366
+    {
+        return Err(LocalLogError::InvalidInput);
+    }
+    Ok((start, end))
+}
+
 impl Storage {
     /// Every date with a saved entry of one log source, at any time and in order. A saved zero counts.
     pub fn saved_log_dates(&self, log_source_id: &str) -> Result<Vec<String>> {
@@ -206,26 +232,89 @@ impl Storage {
     /// One read transaction for at most 366 dated days, plus explicitly separate unplaced history.
     /// This API does not run a scanner or mutate the database, including on read-only connections.
     pub fn local_usage_read(&self, from: &str, to: &str) -> Result<LocalUsageRead> {
-        if !crate::activity::activity_date(from) || !crate::activity::activity_date(to) {
-            return Err(LocalLogError::InvalidInput);
-        }
-        let start: Date = from.parse().map_err(|_| LocalLogError::InvalidInput)?;
-        let end: Date = to.parse().map_err(|_| LocalLogError::InvalidInput)?;
-        if start > end
-            || start
-                .until(end)
-                .map_err(|_| LocalLogError::InvalidInput)?
-                .get_days()
-                >= 366
-        {
-            return Err(LocalLogError::InvalidInput);
-        }
+        let (start, end) = validate_range(from, to)?;
         let transaction = self
             .connection
             .unchecked_transaction()
             .map_err(|_| LocalLogError::ReadFailed)?;
         let mut provenance_cache = HashMap::new();
-        let mut scopes = self.local_tool_scopes_cached(&mut provenance_cache)?;
+        let scopes = self.local_tool_scopes_cached(&mut provenance_cache)?;
+        let sources = self.log_sources()?;
+        let (read, _) = self.local_usage_read_in_tx(
+            from,
+            to,
+            start,
+            end,
+            &mut provenance_cache,
+            scopes,
+            &sources,
+        )?;
+        transaction
+            .commit()
+            .map_err(|_| LocalLogError::ReadFailed)?;
+        Ok(read)
+    }
+
+    /// Reads sources, grouped scopes, fallback zone, and the selected range inside one snapshot
+    /// transaction so each snapshot table is read at most once.
+    pub fn local_usage_snapshot<E>(
+        &self,
+        select_range: impl FnOnce(
+            &[LogSource],
+            &[LocalToolScope],
+            &str,
+        ) -> std::result::Result<(String, String), E>,
+    ) -> std::result::Result<std::result::Result<LocalUsageSnapshot, E>, LocalLogError> {
+        let transaction = self
+            .connection
+            .unchecked_transaction()
+            .map_err(|_| LocalLogError::ReadFailed)?;
+        let mut provenance_cache = HashMap::new();
+        let scopes = self.local_tool_scopes_cached(&mut provenance_cache)?;
+        let sources = self.log_sources()?;
+        let fallback_zone = match sources.iter().find_map(|s| s.time_zone.as_deref()) {
+            Some(zone) => zone.to_owned(),
+            None => self.time_zone().map_err(|_| LocalLogError::ReadFailed)?,
+        };
+        let ordered_scopes: Vec<LocalToolScope> = tools()
+            .iter()
+            .filter_map(|definition| scopes.get(definition.id.as_str()).cloned())
+            .collect();
+        let (from, to) = match select_range(&sources, &ordered_scopes, &fallback_zone) {
+            Ok(range) => range,
+            Err(error) => return Ok(Err(error)),
+        };
+        let (start, end) = validate_range(&from, &to)?;
+        let (read, legacy_days) = self.local_usage_read_in_tx(
+            &from,
+            &to,
+            start,
+            end,
+            &mut provenance_cache,
+            scopes,
+            &sources,
+        )?;
+        transaction
+            .commit()
+            .map_err(|_| LocalLogError::ReadFailed)?;
+        Ok(Ok(LocalUsageSnapshot {
+            read,
+            sources,
+            legacy_days,
+        }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn local_usage_read_in_tx(
+        &self,
+        from: &str,
+        to: &str,
+        start: Date,
+        end: Date,
+        provenance_cache: &mut HashMap<String, crate::LocalScanProvenance>,
+        mut scopes: BTreeMap<String, LocalToolScope>,
+        sources: &[LogSource],
+    ) -> Result<(LocalUsageRead, Vec<LocalUsageDay>)> {
         let mut grouped = Vec::new();
         for definition in tools() {
             let Some(scope) = scopes.remove(definition.id.as_str()) else {
@@ -239,7 +328,7 @@ impl Storage {
             let mut dated = Vec::new();
             let mut unplaced = None;
             for saved in
-                self.local_periods_in_range_cached(&definition.id, from, to, &mut provenance_cache)?
+                self.local_periods_in_range_cached(&definition.id, from, to, provenance_cache)?
             {
                 match &saved.period.period {
                     UsagePeriod::Day(day) if day.as_str() >= from && day.as_str() <= to => {
@@ -259,7 +348,7 @@ impl Storage {
             for saved in self.grouped_local_sessions_in_window_cached(
                 &definition.id,
                 bounds,
-                &mut provenance_cache,
+                provenance_cache,
             )? {
                 match (&window, &saved.session.last_activity_utc) {
                     (Some(window), Some(last))
@@ -288,7 +377,7 @@ impl Storage {
                 .map(|s| &s.session.session_key)
                 .collect();
             for difference in
-                self.local_scan_differences_cached(&definition.id, &mut provenance_cache)?
+                self.local_scan_differences_cached(&definition.id, provenance_cache)?
             {
                 match &difference.key {
                     LocalUsageKey::Day(day) if day.as_str() >= from && day.as_str() <= to => {
@@ -325,9 +414,8 @@ impl Storage {
             .map_err(|_| LocalLogError::ReadFailed)?
             .collect::<rusqlite::Result<BTreeSet<_>>>()
             .map_err(|_| LocalLogError::ReadFailed)?;
-        let legacy = self
-            .log_sources()?
-            .into_iter()
+        let legacy = sources
+            .iter()
             .filter_map(|source| {
                 let days: Vec<_> = days
                     .iter()
@@ -341,21 +429,21 @@ impl Storage {
                     .collect();
                 (!days.is_empty() || !differences.is_empty() || evidence_ids.contains(&source.id))
                     .then_some(LegacyUsageRead {
-                        source,
+                        source: source.clone(),
                         days,
                         differences,
                     })
             })
             .collect();
-        transaction
-            .commit()
-            .map_err(|_| LocalLogError::ReadFailed)?;
-        Ok(LocalUsageRead {
-            from_date: from.into(),
-            to_date: to.into(),
-            grouped,
-            legacy,
-        })
+        Ok((
+            LocalUsageRead {
+                from_date: from.into(),
+                to_date: to.into(),
+                grouped,
+                legacy,
+            },
+            days,
+        ))
     }
 }
 

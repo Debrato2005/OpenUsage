@@ -575,6 +575,11 @@ impl TrayService {
         panel
     }
 
+    /// Whether presentation mode is enabled, without locking the workspace or reading storage.
+    pub fn presentation_mode(&self) -> bool {
+        self.surfaces().presentation_mode
+    }
+
     pub fn surfaces_state(&self) -> SurfacesState {
         let (presentation_mode, surfaces) = {
             let settings = self.surfaces();

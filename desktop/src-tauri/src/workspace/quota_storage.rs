@@ -148,12 +148,7 @@ impl Workspace {
     pub fn load_profile_quota(&self, id: &str) -> Result<Option<SavedProfileQuota>, CommandError> {
         validate_profile_id(id)?;
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
-        let profile = storage
-            .list_profiles()
-            .map_err(profile_error)?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or(CommandError::ProfileNotFound)?;
+        let profile = storage.profile(id).map_err(profile_error)?;
         let Some(view) = storage
             .current_quota_view(id)
             .map_err(|_| CommandError::ProviderQuotaLoadFailed)?

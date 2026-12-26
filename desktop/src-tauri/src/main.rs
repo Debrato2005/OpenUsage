@@ -3176,6 +3176,7 @@ fn main() {
             surface_commands::remove_surface_instance,
             surface_commands::reset_surface_preferences,
             surface_commands::load_surface_preview,
+            surface_commands::load_presentation_mode,
             surface_commands::set_presentation_mode,
             surface_commands::load_overview_layout,
             surface_commands::save_overview_layout,

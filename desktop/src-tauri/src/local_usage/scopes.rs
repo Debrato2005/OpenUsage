@@ -174,34 +174,45 @@ fn load_selected_view(
     share_range: Option<crate::share::ShareRange>,
 ) -> Result<(LocalUsageView, Option<Attribution>), CommandError> {
     let selection = args.scope.as_deref().unwrap_or("combined");
-    let sources = workspace.log_sources()?;
-    let groups = workspace.local_usage_scopes()?;
-    let zone = scope_zone(selection, &sources, &groups, workspace.local_usage_zone()?)?;
-    let tz = TimeZone::get(&zone).map_err(|_| CommandError::StorageUnavailable)?;
-    let today = jiff::Timestamp::try_from(workspace.wall_time())
-        .map_err(|_| CommandError::StorageUnavailable)?
-        .to_zoned(tz.clone())
-        .date();
-    let (start, end) = match share_range {
-        Some(range) => range.dates(today)?,
-        None => requested_range(args, today).ok_or(CommandError::InvalidArguments)?,
-    };
-    if args.period == Period::Hour
-        && start
-            .until(end)
-            .map_err(|_| CommandError::InvalidArguments)?
-            .get_days()
-            + 1
-            > MAX_HOURLY_DAYS
-    {
-        return Err(CommandError::InvalidArguments);
-    }
-    let next = end
-        .checked_add(Span::new().days(1))
-        .map_err(|_| CommandError::InvalidArguments)?;
-    let since = day_start_utc(start, &tz).ok_or(CommandError::StorageUnavailable)?;
-    let until = day_start_utc(next, &tz).ok_or(CommandError::StorageUnavailable)?;
-    let mut read = workspace.local_usage_read(&start.to_string(), &end.to_string())?;
+    let wall_time = workspace.wall_time();
+    let mut selected_context = None;
+    let snapshot = workspace
+        .local_logs_storage()?
+        .local_usage_snapshot(|sources, groups, fallback_zone| {
+            let zone = scope_zone(selection, sources, groups, fallback_zone.to_owned())?;
+            let tz = TimeZone::get(&zone).map_err(|_| CommandError::StorageUnavailable)?;
+            let today = jiff::Timestamp::try_from(wall_time)
+                .map_err(|_| CommandError::StorageUnavailable)?
+                .to_zoned(tz.clone())
+                .date();
+            let (start, end) = match share_range {
+                Some(range) => range.dates(today)?,
+                None => requested_range(args, today).ok_or(CommandError::InvalidArguments)?,
+            };
+            if args.period == Period::Hour
+                && start
+                    .until(end)
+                    .map_err(|_| CommandError::InvalidArguments)?
+                    .get_days()
+                    + 1
+                    > MAX_HOURLY_DAYS
+            {
+                return Err(CommandError::InvalidArguments);
+            }
+            let next = end
+                .checked_add(Span::new().days(1))
+                .map_err(|_| CommandError::InvalidArguments)?;
+            let since = day_start_utc(start, &tz).ok_or(CommandError::StorageUnavailable)?;
+            let until = day_start_utc(next, &tz).ok_or(CommandError::StorageUnavailable)?;
+            selected_context = Some((zone, tz, start, end, since, until));
+            Ok((start.to_string(), end.to_string()))
+        })
+        .map_err(|_| CommandError::StorageUnavailable)??;
+    let (zone, tz, start, end, since, until) =
+        selected_context.ok_or(CommandError::StorageUnavailable)?;
+    let mut read = snapshot.read;
+    let sources = snapshot.sources;
+    let legacy_days = snapshot.legacy_days;
     // A selected saved source can have no rows in a shorter period.
     if let Some(id) = selection.strip_prefix("legacy:")
         && !read.legacy.iter().any(|legacy| legacy.source.id == id)
@@ -215,10 +226,7 @@ fn load_selected_view(
     }
     let legacy_details =
         if with_sessions && (selection == "combined" || selection.starts_with("legacy:")) {
-            workspace.local_usage_range(
-                (&start.to_string(), &end.to_string()),
-                Some((&since, &until)),
-            )?
+            workspace.local_usage_sessions_and_hours((&since, &until))?
         } else {
             LocalUsageRange {
                 days: Vec::new(),
@@ -256,6 +264,7 @@ fn load_selected_view(
             &end.to_string(),
             &ids,
             selection == "combined",
+            &legacy_days,
         )?;
         if selection == "combined" {
             evidence

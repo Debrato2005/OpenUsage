@@ -170,6 +170,12 @@ impl fmt::Display for ProfileError {
 impl std::error::Error for ProfileError {}
 
 impl Storage {
+    /// Return a single profile by canonical UUID without scanning other profiles.
+    pub fn profile(&self, id: &str) -> Result<ProfileSummary, ProfileError> {
+        validate_uuid(id).map_err(|()| ProfileError::InvalidId)?;
+        profile_by_id(&self.connection, id)
+    }
+
     /// Return active and archived profiles without managed home references or credentials.
     pub fn list_profiles(&self) -> Result<Vec<ProfileSummary>, ProfileError> {
         let mut statement = self

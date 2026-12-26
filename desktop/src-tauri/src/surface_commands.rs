@@ -85,6 +85,15 @@ pub(crate) fn load_surface_preview(request: Request<'_>) -> Result<SurfacePrevie
     Ok(surfaces::preview(args.state))
 }
 
+#[tauri::command(async)]
+pub(crate) fn load_presentation_mode(
+    request: Request<'_>,
+    tray: Tray<'_>,
+) -> Result<bool, CommandError> {
+    let _: ListProfilesArgs = arguments(&request)?;
+    Ok(tray.presentation_mode())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PresentationArgs {
