@@ -439,6 +439,26 @@ fn project_matrix_and_revocation() {
         let cedar = key(37);
         let maple = key(29);
         assert_ne!(cedar, maple);
+        let directory = root.join("exports");
+        let receipt = json!(
+            openusage_desktop::local_usage::projects::export_projects(
+                Some(&json!({"format":"json","range":{"since":DAY,"until":DAY,"tool":"claude"}})),
+                &d.svc,
+                &directory
+            )
+            .unwrap()
+        );
+        let exported: Value = serde_json::from_slice(
+            &fs::read(directory.join(receipt["fileName"].as_str().unwrap())).unwrap(),
+        )
+        .unwrap();
+        safe(&exported);
+        assert_eq!(exported.as_object().unwrap().len(), 4);
+        let exported_rows = exported["projects"].as_array().unwrap();
+        assert_eq!(exported_rows.len(), 2);
+        for project in p {
+            assert!(exported_rows.contains(&json!({"project":project["alias"],"tools":["Claude Code"],"totalTokens":project["tokens"]})));
+        }
         d.projects("claude", false);
         let revoked = d.day();
         openusage_desktop::projects::delete_project_names(Some(&json!({"tool":"claude"})), &d.svc)
@@ -508,27 +528,17 @@ fn omitted_history_and_unreadable_input() {
         );
         zip.write_all(fs::read_to_string(&file).unwrap().as_bytes())
             .unwrap();
-        // A highly compressible oversized record must never supply a second owner.
+        // Exercise the expanded line bound even when the archive itself is small.
         let block = [b'x'; 65536];
         for _ in 0..128 {
             zip.write_all(&block).unwrap();
         }
-        writeln!(
-            zip,
-            "\n{}",
-            fs::read_to_string(&file)
-                .unwrap()
-                .lines()
-                .next()
-                .unwrap()
-                .replace(&id(700), &id(701))
-        )
-        .unwrap();
+        zip.write_all(b"\n").unwrap();
         zip.finish().unwrap();
         d.rescan();
         let oversized = d.day();
         let bad = file.with_extension("jsonl.zst");
-        fs::write(&bad, b"truncated").unwrap();
+        fs::write(&bad, b"invalid").unwrap();
         d.rescan();
         let partial = d.day();
         fs::remove_file(bad).unwrap();
@@ -629,7 +639,20 @@ fn presentation_hides_device_aliases() {
         let e = estimate(&visible, "claude", 43, 43, false);
         let a = row(&e, "estimated", 43);
         let hidden = masked["sessionEstimates"].to_string();
-        assert!(masked["sessionEstimates"].is_array());
+        let masked_rows = masked["sessionEstimates"].as_array().unwrap();
+        assert_eq!(masked_rows.len(), 1);
+        let m = &masked_rows[0];
+        for field in [
+            "label",
+            "tool",
+            "matchedTokens",
+            "recordedTokens",
+            "incomplete",
+        ] {
+            assert_eq!(m[field], e[field]);
+        }
+        assert_eq!(m["rows"].as_array().unwrap().len(), 1);
+        row(m, "estimated", 43);
         for field in ["alias", "projectId"] {
             assert!(!hidden.contains(a[field].as_str().unwrap()));
         }
@@ -787,6 +810,92 @@ fn legacy_session_end_cannot_partition_daily_usage() {
             safe(&v);
             total(&v, "codex", n);
             row(&estimate(&v, "codex", 0, n, true), "unknown", n);
+        }
+    });
+}
+
+#[test]
+fn readable_archive_conflict_is_mixed() {
+    private(|root, db| {
+        use std::io::Write;
+        let file = codex(root, 1, Some(700), "cedar", 37);
+        let d = Device::start(root, db, &["codex"]);
+        let before = d.day();
+        let archive = file.with_extension("jsonl.gz");
+        let mut zip = flate2::write::GzEncoder::new(
+            fs::File::create(archive).unwrap(),
+            flate2::Compression::fast(),
+        );
+        zip.write_all(
+            fs::read_to_string(&file)
+                .unwrap()
+                .replace(&id(700), &id(701))
+                .as_bytes(),
+        )
+        .unwrap();
+        zip.finish().unwrap();
+        d.rescan();
+        let after = d.day();
+        total(&before, "codex", 37);
+        total(&after, "codex", 37);
+        row(&estimate(&before, "codex", 37, 37, false), "estimated", 37);
+        row(&estimate(&after, "codex", 0, 37, true), "mixed", 37);
+    });
+}
+
+#[test]
+fn claude_owner_collision_stays_unassigned() {
+    private(|root, mut db| {
+        profile(&mut db, 93, ProfileProvider::Claude, Some(&id(701)));
+        claude(root, 1, &[owner(1, 701)], 59);
+        let d = Device::start(root, db, &["claude"]);
+        let v = d.day();
+        total(&v, "claude", 59);
+        let identities = d.svc.access(|ws| ws.load_account_identities()).unwrap();
+        assert!(
+            identities
+                .combined_accounts
+                .iter()
+                .any(|a| a.verified_account_id == Some(id(701)) && a.profile_ids == [id(93)])
+        );
+        let unassigned = json!([{"tool":"claude","profileId":null,"totalTokens":"59"}]);
+        assert_eq!(json!(identities.log_allocations), unassigned);
+        assert_eq!(v["logAllocations"], unassigned);
+        row(&estimate(&v, "claude", 59, 59, false), "estimated", 59);
+    });
+}
+
+#[test]
+fn saved_estimates_survive_deletion_and_reopen() {
+    private(|root, db| {
+        let file = claude(root, 1, &[owner(1, 700)], 43);
+        let d = Device::start(root, db, &["claude"]);
+        let before = d.day();
+        fs::remove_file(file).unwrap();
+        d.rescan();
+        let deleted = d.day();
+        drop(d.svc.0.lock().unwrap().take());
+        let mut ws =
+            Workspace::with_services(root.into(), d.svc.1.clone(), d.svc.2.clone()).unwrap();
+        assert_eq!(
+            ws.bootstrap_with_key(|| Ok(Some(zeroize::Zeroizing::new(KEY))))
+                .storage,
+            StorageState::Ready
+        );
+        *d.svc.0.lock().unwrap() = Some(ws);
+        let reopened = d.day();
+        for v in [&before, &deleted, &reopened] {
+            total(v, "claude", 43);
+        }
+        let expected = row(&estimate(&before, "claude", 43, 43, false), "estimated", 43);
+        let incomplete = deleted["sessionEstimates"][0]["incomplete"]
+            .as_bool()
+            .unwrap();
+        for v in [deleted, reopened] {
+            assert_eq!(
+                row(&estimate(&v, "claude", 43, 43, incomplete), "estimated", 43),
+                expected
+            );
         }
     });
 }
