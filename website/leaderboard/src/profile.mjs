@@ -15,15 +15,41 @@ function board(dates) {
   const days = Array.from({ length: BOARD_DAYS }, (_, index) => dates.get(shift(first, index)));
   const amount = rows => (rows ?? []).reduce((sum, row) => sum + BigInt(row.tokens), 0n);
   const most = days.reduce((most, rows) => amount(rows) > most ? amount(rows) : most, 1n), used = new Set();
+  const cap = KEYS * 2;
   const keys = days.flatMap((rows, column) => {
     if (!rows) return [];
-    const lit = [];
-    for (const { tool, tokens } of [...rows].sort((a, b) => tools[a.tool].order - tools[b.tool].order)) {
-      used.add(tool);
-      const count = tokens > 0 ? Math.max(1, Number((BigInt(tokens) * BigInt(KEYS * 2) + most / 2n) / most)) : 0;
-      for (let n = 0; n < count; n++) lit.push(tools[tool].tint);
+    const ordered = [...rows].sort((a, b) => tools[a.tool].order - tools[b.tool].order);
+    for (const { tool } of ordered) used.add(tool);
+    const items = ordered
+      .filter(({ tokens }) => BigInt(tokens) > 0n)
+      .map(({ tool, tokens }) => ({
+        tint: tools[tool].tint,
+        tokens: BigInt(tokens),
+        count: Math.max(1, Number((BigInt(tokens) * BigInt(cap) + most / 2n) / most)),
+      }));
+    // Keep every positive tool visible inside the 28-key column even at extreme ratios.
+    let allocated = items.reduce((sum, item) => sum + item.count, 0);
+    while (allocated > cap) {
+      let pick = -1;
+      let worst = 0n;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.count <= 1) continue;
+        const over = BigInt(item.count) * most - item.tokens * BigInt(cap);
+        if (pick < 0 || over > worst || (over === worst && item.count > items[pick].count)) {
+          pick = i;
+          worst = over;
+        }
+      }
+      if (pick < 0) break;
+      items[pick].count--;
+      allocated--;
     }
-    return Array.from({ length: KEYS * 2 }, (_, key) =>
+    const lit = [];
+    for (const item of items) {
+      for (let n = 0; n < item.count && lit.length < cap; n++) lit.push(item.tint);
+    }
+    return Array.from({ length: cap }, (_, key) =>
       `<rect x="${column * 25 + (key % 2) * 10}" y="${(KEYS - 1 - (key >> 1)) * 10}" width="8.6" height="8.6" rx="1.4"${lit[key] === undefined ? '' : ` class="t${lit[key]}"`}/>`);
   }).join('');
   const names = Object.keys(tools).filter(tool => used.has(tool)).map(tool => `<li class="t${tools[tool].tint}">${escape(tools[tool].name)}</li>`).join('');
@@ -42,11 +68,12 @@ export function profilePage(title, login, entries) {
 <thead><tr><th scope="col">Tool</th><th scope="col" class="value">Tokens</th><th scope="col" class="value">Estimated value</th></tr></thead><tbody>${cells}</tbody></table></div>
 </section>`;
   }).join('');
+  const activeDays = Array.from(dates.values()).filter(rows => rows.reduce((sum, entry) => sum + BigInt(entry.tokens), 0n) > 0n).length;
   const totalTokens = entries.reduce((sum, entry) => sum + BigInt(entry.tokens), 0n);
   const summary = entries.length > 0
     ? `<dl class="profile-summary"><div><dt>Tokens, last ${PROFILE_DAYS} days</dt><dd>${escape(number.format(totalTokens))}</dd></div>
 <div><dt>Estimated value</dt><dd>${escape(estimatedValue(entries.some(entry => entry.value === null) ? null : entries.reduce((sum, entry) => sum + BigInt(entry.value), 0n)))}</dd></div>
-<div><dt>Active days</dt><dd>${dates.size}</dd></div></dl>${board(dates)}`
+<div><dt>Active days</dt><dd>${activeDays}</dd></div></dl>${board(dates)}`
     : '';
   const content = tables ? `${summary}${tables}` : `<p class="empty results">No usage in the last ${PROFILE_DAYS} days.</p>`;
   const og = `<meta property="og:type" content="profile"><meta property="og:title" content="${escape(`@${login} on OpenUsage`)}"><meta property="og:description" content="${escape(`${title} usage summary for the last ${PROFILE_DAYS} days.`)}">`;

@@ -22,11 +22,14 @@ pub(crate) fn label(id: &str) -> String {
 
 /// A panel or a widget. These pages have no event permission, so Rust calls them.
 pub(crate) fn changed(app: &AppHandle) {
-    for (name, window) in app.webview_windows() {
-        if name == "panel" || name.starts_with(PREFIX) {
-            let _ = window.eval("window.dispatchEvent(new Event('openusage:surfaces'))");
+    let main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        for (name, window) in main.webview_windows() {
+            if name == "panel" || name.starts_with(PREFIX) {
+                let _ = window.eval("window.dispatchEvent(new Event('openusage:surfaces'))");
+            }
         }
-    }
+    });
 }
 
 fn title(surface: &Surface) -> String {
@@ -237,22 +240,30 @@ pub(crate) fn is_open(app: &AppHandle, id: &str) -> bool {
 
 /// Shows the new name of an open widget, and its new monitor when `moved`.
 pub(crate) fn update(app: &AppHandle, id: &str, moved: bool) {
-    let Some(window) = app.get_webview_window(&label(id)) else {
-        return;
-    };
-    let Ok(surface) = app.state::<TrayService>().widget(id) else {
-        return;
-    };
-    let _ = window.set_title(&title(&surface));
-    if moved && let Some(place) = place(app, &surface, true) {
-        put(&window, place);
-    }
+    let main = app.clone();
+    let id = id.to_owned();
+    let _ = app.run_on_main_thread(move || {
+        let Some(window) = main.get_webview_window(&label(&id)) else {
+            return;
+        };
+        let Ok(surface) = main.state::<TrayService>().widget(&id) else {
+            return;
+        };
+        let _ = window.set_title(&title(&surface));
+        if moved && let Some(place) = place(&main, &surface, true) {
+            put(&window, place);
+        }
+    });
 }
 
 pub(crate) fn close(app: &AppHandle, id: &str) {
-    if let Some(window) = app.get_webview_window(&label(id)) {
-        let _ = window.close();
-    }
+    let main = app.clone();
+    let id = id.to_owned();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = main.get_webview_window(&label(&id)) {
+            let _ = window.close();
+        }
+    });
 }
 
 /// Brings each widget back when a monitor shrinks or goes away.

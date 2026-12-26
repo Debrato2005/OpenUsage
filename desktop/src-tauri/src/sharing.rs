@@ -359,11 +359,12 @@ fn build_preview(
     let (first, last) = (*by_date.keys().next()?, *by_date.keys().next_back()?);
     // An upload date keeps its own time zone, so it can fall outside the UTC window.
     let in_window = first >= window_start && last <= window_end;
+    let active_days = by_date.values().filter(|&&tokens| tokens > 0).count();
     Some(PublicProfilePreview {
         login: login.to_owned(),
         total_tokens: total_tokens.to_string(),
         estimated_value_micros: total_value.map(|v| v.to_string()),
-        active_days: by_date.len().to_string(),
+        active_days: active_days.to_string(),
         last_active: last.to_string(),
         window_end: in_window.then(|| window_end.to_string()),
         days: in_window.then(|| {

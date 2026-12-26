@@ -230,11 +230,24 @@ impl Settings {
     }
 
     pub fn read(directory: &Path) -> Self {
-        // An unreadable file falls back to defaults. The next save replaces it.
+        match std::fs::symlink_metadata(directory.join(FILE_NAME)) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(_) => {
+                return Self {
+                    presentation_mode: true,
+                    surfaces: Vec::new(),
+                };
+            }
+            Ok(_) => {}
+        }
+        // Any existing unreadable, tampered, or invalid settings file fails closed (INV-22).
         private_file::read(directory, FILE_NAME, MAX_FILE)
             .and_then(|text| serde_json::from_str::<Self>(&text).ok())
             .filter(|settings| settings.validate().is_ok())
-            .unwrap_or_default()
+            .unwrap_or(Self {
+                presentation_mode: true,
+                surfaces: Vec::new(),
+            })
     }
 
     pub fn write(&self, directory: &Path) -> Result<(), CommandError> {
