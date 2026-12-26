@@ -7,7 +7,7 @@ use crate::{
     ActivityError, ActivitySourceKind, ProfileBinding, ProfileBindingInput,
     ProfileIdentityEvidence, Storage,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{collections::BTreeSet, fmt};
 pub const QUOTA_SOURCE_METHOD: &str = "account/rateLimits/read";
 pub const QUOTA_SOURCE_SCOPE: &str = "account_quota_with_unknown_application_scope";
@@ -118,7 +118,6 @@ impl Storage {
         association: Option<ProfileBindingInput>,
         now_utc: &str,
     ) -> Result<QuotaCommit> {
-        crate::threshold_alerts::validate_now(now_utc)?;
         self.accept_quota_at(reading, association, Some(now_utc))
     }
     fn accept_quota_at(
@@ -127,6 +126,22 @@ impl Storage {
         association: Option<ProfileBindingInput>,
         now_utc: Option<&str>,
     ) -> Result<QuotaCommit> {
+        self.with_reading_transaction(ActivityError::WriteFailed, |tx| {
+            tx.accept_quota_at(reading, association, now_utc)
+        })
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn accept_quota_at(
+        &self,
+        reading: QuotaReading,
+        association: Option<ProfileBindingInput>,
+        now_utc: Option<&str>,
+    ) -> Result<QuotaCommit> {
+        if let Some(now) = now_utc {
+            crate::threshold_alerts::validate_now(now)?;
+        }
         validate_reading(&reading)?;
         if let Some(input) = &association {
             validate_association(input)?;
@@ -138,27 +153,26 @@ impl Storage {
                     && input.observed_at_utc == reading.observed_at_utc,
             )?;
         }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(write_error)?;
+        let tx = self.connection;
         require_profile(
-            &tx,
+            tx,
             &reading.binding.profile_id,
             &reading.binding.home_reference,
         )?;
-        require_new(&tx, &reading)?;
+        require_new(tx, &reading)?;
         if let Some(input) = &association {
-            associate_in_transaction(&tx, input)?;
+            associate_in_transaction(tx, input)?;
         }
-        let commit = accept_live_in_transaction(&tx, reading, now_utc)?;
+        let commit = accept_live_in_transaction(tx, reading, now_utc)?;
         if let Some(now) = now_utc {
-            crate::operational_alerts::accepted_success(&tx, &commit.collection_run_id, now)
+            crate::operational_alerts::accepted_success(tx, &commit.collection_run_id, now)
                 .map_err(|_| ActivityError::WriteFailed)?;
         }
-        tx.commit().map_err(write_error)?;
         Ok(commit)
     }
+}
+
+impl Storage {
     /// Cached reads require no provider approval and include archived profiles.
     pub fn current_quota(&self, profile_id: &str) -> Result<Option<StoredQuota>> {
         require_uuid(profile_id)?;

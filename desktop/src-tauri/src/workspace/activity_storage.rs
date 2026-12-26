@@ -540,26 +540,28 @@ impl Workspace {
         reading.evidence = Some(super::reading_evidence::activity(&reading, &probe.activity));
         let now = restore::timestamp(SystemTime::now())
             .ok_or(CommandError::ProviderActivitySaveFailed)?;
-        let saved = if probe.observed_monotonic.elapsed() < Duration::from_secs(600) {
-            storage.accept_live_activity_with_binding(reading, new_association, &now)
-        } else {
-            storage.accept_activity_with_binding(reading, new_association)
-        }
-        .map_err(save_error)?;
-        self.record_profile_identity(
-            openusage_storage::ProfileIdentityInput {
-                profile_id,
-                provider_group: "openai".into(),
-                source_label: "codex-app-server".into(),
-                source_level: "provisional".into(),
-                returned_email: Some(email),
-                verified_account_id: None,
-                activity_tokens,
-                updated_at: identity_observed,
-            },
-            false,
-        )?;
-        Ok(saved)
+        let live_now =
+            (probe.observed_monotonic.elapsed() < Duration::from_secs(600)).then_some(now.as_str());
+        storage.with_reading_transaction(CommandError::StorageUnavailable, |tx| {
+            let saved = tx
+                .accept_activity_at(reading, new_association, live_now)
+                .map_err(save_error)?;
+            super::identity::record_profile_identity(
+                tx,
+                openusage_storage::ProfileIdentityInput {
+                    profile_id,
+                    provider_group: "openai".into(),
+                    source_label: "codex-app-server".into(),
+                    source_level: "provisional".into(),
+                    returned_email: Some(email),
+                    verified_account_id: None,
+                    activity_tokens,
+                    updated_at: identity_observed,
+                },
+                false,
+            )?;
+            Ok(saved)
+        })
     }
 }
 

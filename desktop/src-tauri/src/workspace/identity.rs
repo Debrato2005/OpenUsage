@@ -36,23 +36,33 @@ pub(crate) fn provider_adapter_identity(
     }
 }
 
+pub(super) fn record_profile_identity(
+    storage: &openusage_storage::ReadingTransaction<'_>,
+    mut input: ProfileIdentityInput,
+    preserve_activity_tokens: bool,
+) -> Result<(), CommandError> {
+    if preserve_activity_tokens && input.activity_tokens.is_none() {
+        input.activity_tokens = storage
+            .load_profile_activity_tokens(&input.profile_id)
+            .map_err(|_| CommandError::StorageUnavailable)?;
+    }
+    storage
+        .save_profile_identity(&input)
+        .map_err(|_| CommandError::StorageUnavailable)
+}
+
 impl Workspace {
     /// Persists identity metadata from any official, unofficial, provisional, or
     /// fixture-injected reading through one production path.
     pub(crate) fn record_profile_identity(
         &mut self,
-        mut input: ProfileIdentityInput,
+        input: ProfileIdentityInput,
         preserve_activity_tokens: bool,
     ) -> Result<(), CommandError> {
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
-        if preserve_activity_tokens && input.activity_tokens.is_none() {
-            input.activity_tokens = storage
-                .load_profile_activity_tokens(&input.profile_id)
-                .map_err(|_| CommandError::StorageUnavailable)?;
-        }
-        storage
-            .save_profile_identity(&input)
-            .map_err(|_| CommandError::StorageUnavailable)
+        storage.with_reading_transaction(CommandError::StorageUnavailable, |tx| {
+            record_profile_identity(tx, input, preserve_activity_tokens)
+        })
     }
 
     pub(crate) fn scoped_log_allocations(

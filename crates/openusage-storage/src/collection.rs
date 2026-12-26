@@ -1,7 +1,5 @@
 //! Accept supported readings from one supervised collection as one durable outcome.
-use crate::activity::{
-    associate_in_transaction, require, require_profile, validate_association, write_error,
-};
+use crate::activity::{associate_in_transaction, require, require_profile, validate_association};
 use crate::{
     ActivityCommit, ActivityError, ActivityReading, ProfileBindingInput, QuotaCommit, QuotaReading,
     Storage, activity, quota,
@@ -14,7 +12,25 @@ pub struct CollectionCommit {
     pub activity: Option<ActivityCommit>,
 }
 
+pub struct ReadingTransaction<'a> {
+    pub(crate) connection: &'a rusqlite::Connection,
+}
+
 impl Storage {
+    pub fn with_reading_transaction<T, E: Copy>(
+        &mut self,
+        write_error: E,
+        accept: impl FnOnce(&ReadingTransaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| write_error)?;
+        let result = accept(&ReadingTransaction { connection: &tx })?;
+        tx.commit().map_err(|_| write_error)?;
+        Ok(result)
+    }
+
     /// The coordinator retains approval, request, generation and physical-home fences through COMMIT.
     /// A missing capability preserves its accepted state unless an approved reassociation clears it.
     pub fn accept_collection(
@@ -34,7 +50,6 @@ impl Storage {
         association: Option<ProfileBindingInput>,
         now_utc: &str,
     ) -> Result<CollectionCommit, ActivityError> {
-        crate::threshold_alerts::validate_now(now_utc)?;
         self.accept_collection_at(quota, activity, association, Some(now_utc))
     }
     fn accept_collection_at(
@@ -44,6 +59,23 @@ impl Storage {
         association: Option<ProfileBindingInput>,
         now_utc: Option<&str>,
     ) -> Result<CollectionCommit, ActivityError> {
+        self.with_reading_transaction(ActivityError::WriteFailed, |tx| {
+            tx.accept_collection_at(quota, activity, association, now_utc)
+        })
+    }
+}
+
+impl ReadingTransaction<'_> {
+    pub fn accept_collection_at(
+        &self,
+        quota: Option<QuotaReading>,
+        activity: Option<ActivityReading>,
+        association: Option<ProfileBindingInput>,
+        now_utc: Option<&str>,
+    ) -> Result<CollectionCommit, ActivityError> {
+        if let Some(now) = now_utc {
+            crate::threshold_alerts::validate_now(now)?;
+        }
         require(quota.is_some() || activity.is_some())?;
         if let Some(reading) = &quota {
             quota::validate_reading(reading)?;
@@ -78,27 +110,24 @@ impl Storage {
                     && input.observed_at_utc == *observed,
             )?;
         }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(write_error)?;
-        require_profile(&tx, &binding.profile_id, &binding.home_reference)?;
+        let tx = self.connection;
+        require_profile(tx, &binding.profile_id, &binding.home_reference)?;
         // Association clears current pointers, so both freshness fences must precede it.
         if let Some(q) = &quota {
-            quota::require_new(&tx, q)?;
+            quota::require_new(tx, q)?;
         }
         if let Some(a) = &activity {
-            activity::require_new_reading(&tx, a)?;
+            activity::require_new_reading(tx, a)?;
         }
         if let Some(input) = &association {
-            associate_in_transaction(&tx, input)?;
+            associate_in_transaction(tx, input)?;
         }
         let commit = CollectionCommit {
             quota: quota
-                .map(|reading| quota::accept_live_in_transaction(&tx, reading, now_utc))
+                .map(|reading| quota::accept_live_in_transaction(tx, reading, now_utc))
                 .transpose()?,
             activity: activity
-                .map(|reading| activity::accept_in_transaction(&tx, reading))
+                .map(|reading| activity::accept_in_transaction(tx, reading))
                 .transpose()?,
         };
         if let Some(now) = now_utc {
@@ -113,10 +142,9 @@ impl Storage {
                         .map(|a| a.collection_run_id.as_str())
                 })
                 .ok_or(ActivityError::InvalidInput)?;
-            crate::operational_alerts::accepted_success(&tx, run, now)
+            crate::operational_alerts::accepted_success(tx, run, now)
                 .map_err(|_| ActivityError::WriteFailed)?;
         }
-        tx.commit().map_err(write_error)?;
         Ok(commit)
     }
 }

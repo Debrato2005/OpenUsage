@@ -502,26 +502,28 @@ impl Workspace {
         reading.evidence = Some(super::reading_evidence::quota(&reading, &probe.quota));
         let now =
             restore::timestamp(SystemTime::now()).ok_or(CommandError::ProviderQuotaSaveFailed)?;
-        let saved = if probe.observed_monotonic.elapsed() < Duration::from_secs(600) {
-            storage.accept_live_quota(reading, input, &now)
-        } else {
-            storage.accept_quota(reading, input)
-        }
-        .map_err(save_error)?;
-        self.record_profile_identity(
-            openusage_storage::ProfileIdentityInput {
-                profile_id,
-                provider_group: "openai".into(),
-                source_label: "codex-app-server".into(),
-                source_level: "provisional".into(),
-                returned_email: Some(email),
-                verified_account_id: None,
-                activity_tokens: None,
-                updated_at: identity_observed,
-            },
-            true,
-        )?;
-        Ok(saved)
+        let live_now =
+            (probe.observed_monotonic.elapsed() < Duration::from_secs(600)).then_some(now.as_str());
+        storage.with_reading_transaction(CommandError::StorageUnavailable, |tx| {
+            let saved = tx
+                .accept_quota_at(reading, input, live_now)
+                .map_err(save_error)?;
+            super::identity::record_profile_identity(
+                tx,
+                openusage_storage::ProfileIdentityInput {
+                    profile_id,
+                    provider_group: "openai".into(),
+                    source_label: "codex-app-server".into(),
+                    source_level: "provisional".into(),
+                    returned_email: Some(email),
+                    verified_account_id: None,
+                    activity_tokens: None,
+                    updated_at: identity_observed,
+                },
+                true,
+            )?;
+            Ok(saved)
+        })
     }
 }
 

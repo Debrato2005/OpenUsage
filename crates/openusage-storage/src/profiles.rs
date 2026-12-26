@@ -291,13 +291,23 @@ impl Storage {
         expected_home_reference: &str,
         state: ProfileConnectionState,
     ) -> Result<ProfileSummary, ProfileError> {
+        self.with_reading_transaction(ProfileError::WriteFailed, |tx| {
+            tx.record_profile_connection(id, expected_home_reference, state)
+        })
+    }
+}
+
+impl crate::ReadingTransaction<'_> {
+    pub fn record_profile_connection(
+        &self,
+        id: &str,
+        expected_home_reference: &str,
+        state: ProfileConnectionState,
+    ) -> Result<ProfileSummary, ProfileError> {
         validate_uuid(id).map_err(|()| ProfileError::InvalidId)?;
         validate_uuid(expected_home_reference).map_err(|()| ProfileError::InvalidHomeReference)?;
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|_| ProfileError::WriteFailed)?;
-        let mut profile = profile_by_id(&transaction, id)?;
+        let transaction = self.connection;
+        let mut profile = profile_by_id(transaction, id)?;
         let home: String = transaction
             .query_row(
                 "SELECT approved_home_reference FROM profiles WHERE id = ?1",
@@ -326,12 +336,12 @@ impl Storage {
             ).map_err(|_| ProfileError::WriteFailed)?;
             profile.connection_state = state;
         }
-        transaction
-            .commit()
-            .map_err(|_| ProfileError::WriteFailed)?;
+
         Ok(profile)
     }
+}
 
+impl Storage {
     /// The caller must confirm provider logout for the held selected home first.
     pub fn record_profile_sign_out(&mut self, id: &str) -> Result<ProfileSummary, ProfileError> {
         validate_uuid(id).map_err(|()| ProfileError::InvalidId)?;

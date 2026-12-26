@@ -297,27 +297,28 @@ impl Workspace {
             .is_some_and(|observed| observed.elapsed() < Duration::from_secs(600));
         let now = restore::timestamp(SystemTime::now())
             .ok_or(CommandError::ProviderCollectionSaveFailed)?;
-        let saved = if fresh {
-            storage.accept_live_collection(quota, activity, input, &now)
-        } else {
-            storage.accept_collection(quota, activity, input)
-        }
-        .map(Some)
-        .map_err(save_error)?;
-        self.record_profile_identity(
-            openusage_storage::ProfileIdentityInput {
-                profile_id,
-                provider_group: "openai".into(),
-                source_label: "codex-app-server".into(),
-                source_level: "provisional".into(),
-                returned_email: Some(email),
-                verified_account_id: None,
-                activity_tokens,
-                updated_at: identity_observed,
-            },
-            !has_activity,
-        )?;
-        Ok(saved)
+        let live_now = (fresh).then_some(now.as_str());
+        storage.with_reading_transaction(CommandError::StorageUnavailable, |tx| {
+            let saved = tx
+                .accept_collection_at(quota, activity, input, live_now)
+                .map(Some)
+                .map_err(save_error)?;
+            super::identity::record_profile_identity(
+                tx,
+                openusage_storage::ProfileIdentityInput {
+                    profile_id,
+                    provider_group: "openai".into(),
+                    source_label: "codex-app-server".into(),
+                    source_level: "provisional".into(),
+                    returned_email: Some(email),
+                    verified_account_id: None,
+                    activity_tokens,
+                    updated_at: identity_observed,
+                },
+                !has_activity,
+            )?;
+            Ok(saved)
+        })
     }
 }
 fn save_error(error: ActivityError) -> CommandError {
