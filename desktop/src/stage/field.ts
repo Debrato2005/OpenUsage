@@ -22,6 +22,9 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] 
 const css = (c: Rgb, alpha = 1) => alpha >= 1 ? `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})` : `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${alpha})`;
 const same = (a: Paint, b: Paint) => a.ink === b.ink && a.b === b.b && a.split === b.split && a.at === b.at && a.edge === b.edge && a.hollow === b.hollow;
 const QUARTER = Math.PI / 2;
+/** WebKit keeps the pixels of a dropped canvas until it next collects garbage, and a board of keys is megabytes. */
+const empty = (canvas: HTMLCanvasElement) => { canvas.width = canvas.height = 0; };
+const discard = (cover: Element) => { cover.querySelectorAll('canvas').forEach(empty); cover.remove(); };
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function grouped<T>(list: T[], name: (item: T) => string) { const out = new Map<string, T[]>(); for (const item of list) { const own = out.get(name(item)); if (own) own.push(item); else out.set(name(item), [item]); } return out; }
 
@@ -114,7 +117,7 @@ export class Field {
     for (const key of this.keys) { const dx = key.x - x, dy = key.y - y, d = Math.hypot(dx, dy); if (d < reach) { const f = (1 - d / reach) ** 2 * 520 / (d + 6); key.vx += dx * f; key.vy += dy * f; key.rest = false; } }
     this.wake();
   }
-  destroy() { cancelAnimationFrame(this.frame); this.frame = 0; this.w = 0; this.dark?.replaceChildren(); }
+  destroy() { cancelAnimationFrame(this.frame); this.frame = 0; this.w = 0; empty(this.canvas); for (const cover of [...this.dark?.children ?? []]) discard(cover); }
 
   private chance() { this.seed = (this.seed * 1103515245 + 12345) & 0x7fffffff; return this.seed / 0x7fffffff; }
   private paintOf(t: Target): Paint { return { ink: t.ink, b: t.a ?? 1, ...(t.split ? { split: t.split.ink, at: t.split.at } : {}), ...(t.outline ? { edge: t.outline } : {}), ...(t.hollow ? { hollow: true } : {}) }; }
@@ -188,7 +191,7 @@ export class Field {
     if (!this.dark) return;
     const places = `${bed.length}:${bed.length ? JSON.stringify(bed) : ''}`;
     if (places === this.places) return;
-    this.places = places; this.laying?.cover.remove();
+    this.places = places; if (this.laying) discard(this.laying.cover);
     const cover = document.createElement('div'), next = this.sheet(this.canvas.width, this.canvas.height);
     cover.hidden = true; cover.append(next); this.dark.append(cover);
     this.laying = { bed, at: 0, cover, g: next.getContext('2d')!, wipe: wipe && this.dark.childElementCount > 1, since: now };
@@ -205,7 +208,7 @@ export class Field {
   }
   /** The new dark keys come in from left to right over the old ones. The page moves them and not the canvas, so the wipe costs no paint. */
   private reveal() {
-    const { cover, wipe } = this.laying!, old = [...this.dark!.children].filter(node => node !== cover), clear = () => { for (const node of old) node.remove(); delete cover.dataset.wipe; };
+    const { cover, wipe } = this.laying!, old = [...this.dark!.children].filter(node => node !== cover), clear = () => { for (const node of old) discard(node); delete cover.dataset.wipe; };
     this.laying = null; cover.hidden = false;
     if (!wipe) { clear(); return; }
     cover.dataset.wipe = '';
