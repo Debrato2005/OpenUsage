@@ -922,12 +922,23 @@ test('own rank keeps measured zero separate from no data and reveals no moderati
   const beta = (await join(e, 'gho_synthetic_token_beta_00001')).body.token;
   assert.equal((await sync(e, beta, [row('2026-11-08', 10)])).status, 200);
   const noData = await ownRank(e, alpha);
+  const publicBefore = await board(e);
+  assert.equal(publicBefore.status, 200);
+  assert.deepEqual(publicBefore.body.entries.map(entry => entry.login), ['beta']);
+  const measured = e.DB.raw.prepare(`SELECT total_tokens, estimated_value_micros FROM days
+    JOIN users ON users.id = days.user_id WHERE login = 'alpha' AND date = '2026-11-08'`);
+  assert.equal(measured.get(), undefined);
+  assert.equal(noData.status, 200);
   assert.equal(noData.body.entry, null);
   assert.equal(noData.body.totalParticipants, 1);
   assert.equal((await sync(e, alpha, [row('2026-11-08', 0, {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, estimatedValueMicros: 0,
   })])).status, 200);
-  assert.deepEqual((await ownRank(e, alpha)).body.entry, { rank: 2, login: 'alpha', totalTokens: 0, estimatedValueMicros: 0, activeDays: 1, lastActive: '2026-11-08' });
+  assert.deepEqual(measured.all().map(r => [r.total_tokens, r.estimated_value_micros]), [[0, 0]]);
+  assert.deepEqual(await ownRank(e, alpha), noData);
+  assert.deepEqual(await board(e), publicBefore);
+  assert.equal((await sync(e, alpha, [row('2026-11-08', 5)])).status, 200);
+  assert.deepEqual((await ownRank(e, alpha)).body.entry, { rank: 2, login: 'alpha', totalTokens: 5, estimatedValueMicros: 900, activeDays: 1, lastActive: '2026-11-08' });
   e.DB.raw.exec("UPDATE users SET hidden = 1 WHERE login = 'alpha'");
   assert.deepEqual(await ownRank(e, alpha), noData);
   e.DB.raw.exec("UPDATE users SET hidden = 0 WHERE login = 'alpha'");
