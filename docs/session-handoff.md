@@ -4,6 +4,17 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 07:35 IST · Both backend tracks running on Astra Medium.** Check these threads before any dispatch. Results go to `mcp:dfe54ee5-b8cf-40c8-a60d-640034aa2cfe`.
+
+| Track | Thread | Scope |
+|---|---|---|
+| Repair #5, Step 3 | `mcp:launch:efb98a99012fc4dbb194cfa895ae4985ba40ab1f37957d3dccecc8aa9475aa39` | Finishes the uncommitted test corrections on `correct-cache-27` from `274f0c28`. Then freeze without a second review and dispatch the product build. |
+| Investigation, compressed logs | `mcp:launch:1288efd6b66cdc1757c368e396e5432947e5359ceeaaf32aa4787d6fa110c23d` | Read-only regression plan at `0b0f6de8`, branch `compressed-coverage-27`. Next: tests, Opus review, repair, recheck. |
+
+- **Compressed-log review HOLD**, `39452f2f..0b0f6de8` (Astra `mcp:2adc96fb`). First failed review, not a Rule 8 case. Blockers: a later cumulative count is reported as a known day although its start is unknown (patch line 580). A missing-input gap is checked against the whole model, not its own event (`report.rs:243`). A damaged record can be missed, or can mark healthy later days incomplete (patch lines 399, 427). The patch also edits 17 upstream inline test initializers, which the test owner must resolve. Already included in Design at `21c3ca5b`.
+- **Scanner `.4`** (`7686a372`) builds on the held `.3`, so accepting its prices does not clear these findings.
+- **After #5 and the plan:** #7, then #8 test corrections on Astra Medium.
+
 **27 Dec, 07:33 IST · #6 verified on `main`, Opus reviews on hold.** This replaces the #6 and dispatch status below.
 
 - **#6 passed at `efc1f88a`** (Linux, synthetic private homes). 14 test binaries: 331 passed, 1 ignored, 0 failed, including all 10 frozen restore cases. Later commits up to `1aac8ca2` change documents only. Logs: `/tmp/ou-verify6b.lv0aVj`. Not covered: the rest of the desktop suite, and the combined tree with Design, where the revision mechanism still conflicts.
