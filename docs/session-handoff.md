@@ -4,6 +4,12 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 12:37 IST · Recovery.** Both Astra Medium workers started in separate clean worktrees. This supersedes the earlier restart instructions.
+
+- #11 Step 3 finished at `ab85fb45` (3 passes, 38 expected failures). Freeze that pre-freeze set under Rule 13. The same test owner on `correct-prices-27` (base and initial head `ab85fb45`) is correcting only the frozen price property in a separate SC-048 commit. Independent Opus sign-off required before re-freeze and build. The Antigravity cache check depends on #7.
+- #7 Step 3 finished at `54dfddcc` (8 passes, 4 expected failures). Ready for freeze. #8 Step 3 is running on `correct-timezones-27` (base and initial head `804620d8`). Astra owns the three pre-freeze timezone and repricing files including both #11 conflicts. Give #11 priority for heavy checks.
+- Claude reported signed out after OAuth refresh failed, despite the cached quota gate passing. Resume the existing #5 independent review after authentication returns, using the saved evidence in the queue. Scanner pricing follows. Do not repeat #11 Step 2. Keep SC-071/E and compressed-log holds.
+
 **27 Dec, 10:38 IST · #11 needs test corrections, #5 review launched.** This replaces the #11 and review order lines below.
 
 - **#11 Step 2: CHANGES_REQUIRED.** [Correction list](task-queue.md#current-model-prices). Astra Medium does Step 3 on `correct-prices-27` from `c7aa1bf5` when it returns at 12:21 IST, ahead of #7 and #8 because it is a launch fix. The same owner then prepares the separate SC-048 correction of `properties.rs:572-626`.
