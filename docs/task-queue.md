@@ -6,6 +6,8 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 ## Priority order
 
+**27 Dec, 06:59 IST · #6 integration check.** Linux Git merge simulation (`git merge-tree --write-tree --name-only`) of restore repair `ada64427` with local main `395e8019` was clean. With Design `5f2440ca` it conflicts in storage `checkpoint.rs`, `lib.rs`, `restore_state.rs` and `docs/srs-clarifications.md`. Reconcile one revision mechanism, preserving Design’s device-local exclusions and both sets of owner decisions. Recheck backup, genuine live writes, zero-row commits and restore on the combined tree. Frozen paths and diff whitespace passed against `7c518f9f`. These checks do not replace independent review.
+
 <a id="current-model-prices"></a>**27 Dec, 06:29 IST · #11 Current model prices and cache savings. Launch fix (owner, 27 December). OU-COST-001, OU-LOG-026, SC-053, AT-115.** Due Monday 28 December, morning. Three threads: tests, review, build.
 
 - **Cause.** Both offline price sources predate the current models. The table in `usage_evidence.rs:760` has five models, and it alone feeds cache savings. The pinned scanner (`86d6ccf6`, LiteLLM `1046716b`, 2 November) feeds the estimated value.

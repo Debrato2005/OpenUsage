@@ -4,6 +4,8 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 06:59 IST · #6 integration check.** Linux Git merge simulation (`git merge-tree --write-tree --name-only`) of restore repair `ada64427` with local main `395e8019` was clean. With Design `5f2440ca` it conflicts in storage `checkpoint.rs`, `lib.rs`, `restore_state.rs` and `docs/srs-clarifications.md`. Reconcile one revision mechanism, preserving Design’s device-local exclusions and both sets of owner decisions. Recheck backup, genuine live writes, zero-row commits and restore on the combined tree. Frozen paths and diff whitespace passed against `7c518f9f`. These checks do not replace independent review.
+
 **27 Dec, 06:57 IST · Account restriction overrides older entries.** Never dispatch any work to `antigravity_3` without explicit new owner approval. No Neon. Do not resume the quota-stopped Helium #5 and #6 threads there. Preserve the two uncommitted scanner test files on `correct-cache-27`. Astra Medium is back on #6 and #8. Check actual live status before dispatch. #11 price coverage is next in the investigation slot once #8 finishes, with Opus review ahead of #1–4.
 
 **27 Dec, 06:29 IST · New launch target and #11.** The owner moved the launch to [Monday 28 December, 17:00 IST](task-queue.md#priority-order), with agent work done that morning. [#11 Current model prices and cache savings](task-queue.md#current-model-prices) is a new launch fix. When Astra returns at 10:06 IST, the hourly run launches its Step 1 tests on Astra Medium, in a new worktree from local `main`, before it resumes the #8 review. #6 and #5 continue unchanged.
