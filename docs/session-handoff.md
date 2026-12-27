@@ -4,6 +4,12 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 05:45 IST · #6 still building.** All ten frozen cases passed per builder. Zero-row storage checks remain in progress. Only the existing builder owns #6 and its independent Step 5 dispatch. At integration test a no-row main commit together with attached deletes, genuine writes, new tables and project stripping against `7c518f9f`. The alternative `restore_state.rs:34` OR comparison is non-transitive. Preserve SC-071 pause and merge/push holds.
+
+**Investigation slot.** [Scanner cache after restore · Step 2 test review](t3-thread://v2/2c5a3bae-5d9d-4e35-acba-41d243fb859a/mcp:launch:c507bf623a9a43ed6986de34d55317a67e62cba9fb57ba2b39109b93bf621a38) verified running on Astra Medium, read-only isolated `review-cache-274f0c28`, Helium tests `ccba33ba..274f0c28`. Check test 12 workaround before freeze. Both Opus slots occupied at dispatch.
+
+**Settings HOLD.** Independent review `1fa2f4a1..e8033abc` on Design `7a8efff2` found seven renderer contract failures and a v33 collision with synthetic Node and SQLite checks. Route IPC coverage to existing Design ownership. Queue backup picker revalidation and list cap, populated export/restore and verifier coverage, delayed league/weather writes and saved alert delivery. [Findings and combined reruns](task-queue.md#priority-order). Frozen checks passed. Native behavior remains unverified. No separate #6 retry.
+
 **27 Dec, 05:40 IST · #10 read-only investigation finished.** Linux x86_64 at `7658df7f`. Source checks and synthetic Python ordering model passed. Overlapping Pause/Resume may allow a late scheduled reply before cleanup. No native reproduction, proven cross-account write or credential loss. [Reproduction plan](task-queue.md#priority-order) deferred while the investigation slot is reserved for independent Settings review (`1fa2f4a1..e8033abc`, included in `7a8efff2`). No #10 repair started.
 
 Keep #6 repair and independent review first. Queue Codex download progress and cancellation after #6 review and Show in folder, subject to current Design direction and Opus availability. Review both V24 commits `70fdbdce` and `500f7674` together before freezing upload coverage.
