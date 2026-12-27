@@ -4,10 +4,11 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**27 Dec, 12:37 IST · Recovery.** Both Astra Medium workers started in separate clean worktrees. This supersedes the earlier restart instructions.
+**27 Dec · Rule 13 freezes after Step 3.** Both Astra Medium workers remain active in separate worktrees. Keep #11 first for heavy checks.
 
-- #11 Step 3 finished at `ab85fb45` (3 passes, 38 expected failures). Freeze that pre-freeze set under Rule 13. The same test owner on `correct-prices-27` (base and initial head `ab85fb45`) is correcting only the frozen price property in a separate SC-048 commit. Independent Opus sign-off required before re-freeze and build. The Antigravity cache check depends on #7.
-- #7 Step 3 finished at `54dfddcc` (8 passes, 4 expected failures). Ready for freeze. #8 Step 3 is running on `correct-timezones-27` (base and initial head `804620d8`). Astra owns the three pre-freeze timezone and repricing files including both #11 conflicts. Give #11 priority for heavy checks.
+- **#7 discovery frozen at `54dfddcc`** on `correct-discovery-27`. Only the two discovery suites were added since `30e0611f`. Linux synthetic runs with the pinned scanner yielded 8 passes and 4 expected failures covering catalog registration, missing layouts and grouped source timestamps. All 62 isolated catalog cases passed. Without the scanner all six desktop tests failed as required. Queue Step 4 when a track frees up. Coordinate shared scanner and storage changes with #5 before integration.
+- **#11 current prices frozen at `ab85fb45`** on `correct-prices-27`. Only the three new CLI, storage and desktop suites since `2f24b08c` are covered. Linux synthetic results were 3 passes and 38 expected failures (30 storage, 7 desktop, 1 CLI). The final storage run used rustc with existing Cargo dependencies. The Antigravity cache check depends on #7. The same test owner is correcting the existing price property separately under SC-048 from `ab85fb45`. Require independent Opus approval before re-freezing that property and starting #11 implementation.
+- **#8 Step 3 in progress.** Astra Medium owns the three pre-freeze timezone and repricing files on `correct-timezones-27` from `804620d8`, including both #11 conflicts.
 - Claude reported signed out after OAuth refresh failed, despite the cached quota gate passing. Resume the existing #5 independent review after authentication returns, using the saved evidence in the queue. Scanner pricing follows. Do not repeat #11 Step 2. Keep SC-071/E and compressed-log holds.
 
 **27 Dec, 10:38 IST · #11 needs test corrections, #5 review launched.** This replaces the #11 and review order lines below.
