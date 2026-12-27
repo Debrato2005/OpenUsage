@@ -4,7 +4,15 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**Owner hold, 28 December.** Only Codex investigation and optimization may start. Both hourly checks and both pending Astra reset jobs are paused until the owner says resume. No product successors, recovery wakes or deadline dispatch. Preserve existing work. On release, reconcile live ownership and pending reviews before restoring automation. Revalidate expired reset jobs instead of replaying them. See [quota follow-up](task-queue.md#codex-quota-follow-up) and the [launch gate](engineering-practices.md#cost-and-size).
+**Owner hold, 28 December.** Only Codex investigation and optimization may start. Both hourly checks and both pending Astra reset jobs are paused until the owner says resume. No product successors, recovery wakes or deadline dispatch. Preserve existing work. On release, reconcile live ownership and pending reviews before restoring automation. Revalidate expired reset jobs instead of replaying them. See [quota follow-up](task-queue.md#codex-quota-follow-up) and the [launch gate](#launch-gate).
+
+### Launch gate
+
+Apply [Rule 12](engineering-practices.md#cost-and-size) at each handoff.
+
+- **Launch gate for every start or continuation, including scheduled recovery.** Read the top of [Next step](session-handoff.md#next-step) on local main first. An owner hold overrides deadlines, retries and automatic succession. Check current routing and live runs including queued, starting, waiting and delegated work. Count each occupied slot once. Match repair, step and head against active and completed work. Reuse existing evidence. If ownership is unclear, reconcile it before dispatch. The Claude gate in Rule 12 cannot measure Codex. Use current provider quota when available. Never infer a fresh allowance from a new thread, a reset timestamp or a missing reading.
+- **One dispatch per transition.** The designated worker owns a direct handoff. For coordinator-only actions or blocked handoffs transfer ownership once to Chain check. Never both start a successor and request that start from a coordinator. Recovery checks fill only unowned gaps. Group related probes that share a setup in one investigation and report all paths together. Preserve separate test, build and independent review roles.
+- **Bound routine reads.** Read the current checkpoint and routing, then look up the assigned IDs, dependencies and exact evidence. Keep dated reports in the archive. Pass the head, verdict, blockers and next action at a boundary. Start fresh at a completed boundary when the coordinator history is large. Do not repeatedly reload old conversations or restart a focused step for each probe.
 
 ### Slice 1 checkpoint before the hold
 

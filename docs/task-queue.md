@@ -4,9 +4,9 @@ The [five remaining slices](#five-remaining-slices) control dispatch from 27 Dec
 
 ## Codex quota follow-up
 
-Owner hold on product dispatch until explicit resume. Both hourly checks and both pending reset jobs are paused. The live handoff now excludes dated reports. Rule 12 assigns each transition once and groups related investigations.
+Owner hold on product dispatch until explicit resume. Both hourly checks and both pending reset jobs are paused. The live handoff now excludes dated reports. The handoff checklist assigns each transition once and groups related investigations.
 
-- Before restoring automation, reconcile active work, stale reset jobs and overlapping schedule prompts with the [launch gate](engineering-practices.md#cost-and-size). Preserve the primary and failover roles. Confirm one successor per transition across worker, hourly and reset paths.
+- Before restoring automation, reconcile active work, stale reset jobs and overlapping schedule prompts with the [launch gate](session-handoff.md#launch-gate). Preserve the primary and failover roles. Confirm one successor per transition across worker, hourly and reset paths.
 - The local Claude gate does not cover Codex. Live ownership checks are manual. Verify provider quota availability and whether concurrent launchers can reserve the same step atomically before claiming enforcement. Keep unknown readings unknown.
 - After authorized resumption compare similar repairs by quota change, cached and uncached input, output, interruptions, time and accepted integrated fixes. Keep reproduction, frozen checks, independent review and merged verification unchanged. Separate overlapping runs and report missing attribution. Do not publish personal usage.
 
