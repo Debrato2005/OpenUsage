@@ -65,6 +65,23 @@ fn override_folders(tool: &Tool) -> Option<Vec<PathBuf>> {
     }
 }
 
+pub(crate) fn scan_home() -> Option<PathBuf> {
+    let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os("OPENUSAGE_NATIVE_LOG_HOME")
+        .or_else(|| std::env::var_os(key))
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+}
+
+pub(crate) fn matching_override(tool: &Tool, folder: &Path) -> Option<PathBuf> {
+    if !honor_env_overrides(&scan_home()?) {
+        return None;
+    }
+    override_folders(tool)?.into_iter().find(|path| {
+        path.is_absolute() && path.canonicalize().is_ok_and(|resolved| resolved == folder)
+    })
+}
+
 fn marker_exists(marker: &Path, root: &Root) -> bool {
     match root.kind {
         MarkerKind::Directory => marker.is_dir(),
@@ -123,16 +140,17 @@ fn detect_tools(home: &Path, tools: impl Iterator<Item = &'static Tool>) -> Vec<
             continue;
         }
         if let Some(defaults) = tool.default_session_roots() {
-            for path in &defaults[1..] {
+            for path in defaults {
                 let folder = home.join(path);
-                if tool.uses_default_sessions(&folder) {
+                if tool.session_marker(&folder, Some(path)).is_file() {
                     push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
                 }
             }
+            continue;
         }
         for root in &tool.roots {
             let folder = home.join(&root.path);
-            if marker_exists(&tool.scan_marker(&folder, root), root) {
+            if marker_exists(&tool.override_marker(&folder, root), root) {
                 push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
             }
         }

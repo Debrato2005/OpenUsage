@@ -230,31 +230,6 @@ fn apply_local_log_caps(
     }
 }
 
-fn local_terms(provider: &str) -> &'static str {
-    match provider {
-        "Codex" => "https://openai.com/policies/terms-of-use/",
-        "Claude Code" => "https://www.anthropic.com/legal/consumer-terms",
-        "Gemini CLI" | "Antigravity" => "https://policies.google.com/terms",
-        "GitHub Copilot" => {
-            "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
-        }
-        "OpenCode" => "https://opencode.ai/docs/",
-        "Grok" => "https://x.ai/legal/terms-of-service",
-        "Kimi" => "https://platform.kimi.ai/docs/api/balance",
-        "Qwen" => "https://www.alibabacloud.com/help/en/legal/",
-        "Droid" => "https://factory.ai/terms",
-        "Amp" => "https://ampcode.com/terms",
-        "Codebuff" => "https://codebuff.com/terms",
-        "Hermes" => "https://github.com/NousResearch/hermes-agent",
-        "Pi" => "https://github.com/badlogic/pi-mono",
-        "Goose" => "https://block.github.io/goose/",
-        "Kilo" => "https://kilocode.ai/terms",
-        "OpenClaw" => "https://github.com/openclaw/openclaw",
-        "ZCode" => "https://docs.z.ai/legal-agreement/terms-of-service",
-        _ => "https://github.com/ccusage/ccusage/blob/main/LICENSE",
-    }
-}
-
 fn local_only_provider(provider_id: &str, name: &str) -> ProviderRecord {
     let caps = CapabilityMap {
         quota: no_quota(
@@ -1033,7 +1008,7 @@ pub fn capability_record() -> CapabilityRecord {
         apply_local_log_caps(
             &mut provider.capabilities,
             &adapter.id,
-            local_terms(&provider.name),
+            &tool.local_terms,
             provider_id != "codex",
         );
         provider.log_sources.push(tool.id.clone());

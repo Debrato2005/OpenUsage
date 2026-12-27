@@ -417,26 +417,54 @@ pub(super) fn run_roots(
         .iter()
         .map(|folder| folder.to_str().ok_or(ScanError::InvalidRequest))
         .collect::<Result<_, _>>()?;
-    let defaults = definition.default_session_roots().and_then(|paths| {
-        if !cfg!(unix) || roots.len() > paths.len() {
-            return None;
-        }
-        let mut sessions = Vec::new();
-        let mut has_default = false;
-        for root in &roots {
+    let home = request.empty_home.join("scan");
+    let mut links = std::collections::BTreeMap::new();
+    let mut overrides = Vec::new();
+    if definition.default_session_roots().is_some() {
+        for &root in &roots {
             let folder = Path::new(root);
-            let marker = definition.scan_marker(folder, &definition.roots[0]);
-            if !marker.is_file() {
-                return None;
+            let default = definition.session_root(folder);
+            let db = definition.session_marker(folder, default);
+            if let Some(path) = default {
+                if !db.is_file() {
+                    return Err(ScanError::InvalidRequest);
+                }
+                let target = home.join(path).join("sessions");
+                links.insert(target, db.parent().unwrap().to_owned());
+            } else {
+                // An empty override is valid, but the default layout alone
+                // cannot be passed through GOOSE_PATH_ROOT.
+                if !db.is_file() && folder.join("sessions/sessions.db").is_file() {
+                    return Err(ScanError::InvalidRequest);
+                }
+                overrides.push(root.to_owned());
             }
-            has_default |= marker == folder.join("sessions/sessions.db");
-            sessions.push(marker.parent()?.to_owned());
         }
-        has_default.then_some((paths, sessions))
-    });
+    } else {
+        for (index, &root) in roots.iter().enumerate() {
+            let folder = Path::new(root);
+            let spec = &definition.roots[0];
+            if definition.accepts_direct_marker()
+                && !folder.ends_with(&spec.marker)
+                && definition.scan_marker(folder, spec) == folder
+            {
+                // The scanner recognizes a direct override by its basename. Keep
+                // the link pinned to the granted target even if the alias moves.
+                let target = home.join(index.to_string()).join(&spec.marker);
+                let value = target.to_str().ok_or(ScanError::InvalidRequest)?;
+                if value.contains(',') || value.trim() != value {
+                    return Err(ScanError::InvalidRequest);
+                }
+                overrides.push(value.to_owned());
+                links.insert(target, folder.to_owned());
+            } else {
+                overrides.push(root.to_owned());
+            }
+        }
+    }
     if definition.root_mode == crate::tools::RootMode::Single
         && roots.len() != 1
-        && defaults.is_none()
+        && !overrides.is_empty()
     {
         return Err(ScanError::InvalidRequest);
     }
@@ -462,27 +490,31 @@ pub(super) fn run_roots(
         .current_dir(request.empty_home)
         .stdin(Stdio::null())
         .stderr(Stdio::null());
-    // Goose accepts only one override, with a different layout. Recreate
-    // its default search paths using only the granted sessions directories.
+    if !overrides.is_empty() {
+        command.env(variable, overrides.join(","));
+    }
+    if links.is_empty() {
+        return capture(command, request, cancellation);
+    }
+    #[cfg(not(unix))]
+    return Err(ScanError::Unavailable);
     #[cfg(unix)]
-    if let Some((paths, sessions)) = defaults {
-        let home = request.empty_home.join("scan");
+    {
         std::fs::create_dir(&home).map_err(|_| ScanError::Unavailable)?;
         let result = (|| {
-            for (source, path) in sessions.iter().zip(paths) {
-                let target = home.join(path);
-                std::fs::create_dir_all(&target).map_err(|_| ScanError::Unavailable)?;
-                std::os::unix::fs::symlink(source, target.join("sessions"))
+            for (target, source) in links {
+                std::fs::create_dir_all(target.parent().unwrap())
                     .map_err(|_| ScanError::Unavailable)?;
+                std::os::unix::fs::symlink(source, target).map_err(|_| ScanError::Unavailable)?;
             }
             command.env("HOME", &home);
             capture(command, request, cancellation)
         })();
-        std::fs::remove_dir_all(home).map_err(|_| ScanError::CleanupFailed)?;
-        return result;
+        let cleanup = std::fs::remove_dir_all(home);
+        let output = result?;
+        cleanup.map_err(|_| ScanError::CleanupFailed)?;
+        Ok(output)
     }
-    command.env(variable, roots.into_iter().collect::<Vec<_>>().join(","));
-    capture(command, request, cancellation)
 }
 
 #[derive(Clone, Eq, PartialEq, std::hash::Hash)]
