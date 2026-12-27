@@ -4,6 +4,10 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 16:19 IST · Both Astra Medium tracks verified running.** The grouped-read test assignment below continues. Independent read-only investigation on `investigate-saved-projects-27`, base and initial head `2e23c9db`, measures saved_projects with fixed granted output as unrelated history grows. No Cargo or shared writes. Verify any SQLite findings against the bundled engine before repair.
+
+Compressed scanner investigation complete at `c669420b`. See the [queue](task-queue.md#priority-order). Desktop execution and independent review remain open. Keep the review order and holds below.
+
 **27 Dec, 16:16 IST · Both Astra Medium starts verified.** Claude authentication remains deferred. Resume #5 independent review first after sign-in. Keep integration and publication on hold.
 
 - Repair track, SC-048 Step 1 on `test-range-v33-27`, base and initial head `2e23c9db`. Add storage coverage for fixed-output grouped reads after the [v33 measurement](task-queue.md#priority-order). Resolve any measurement gap and obtain independent Opus review before freeze. Give #5 heavy checks priority.
