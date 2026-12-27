@@ -4,6 +4,10 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 05:40 IST · #10 read-only investigation finished.** Linux x86_64 at `7658df7f`. Source checks and synthetic Python ordering model passed. Overlapping Pause/Resume may allow a late scheduled reply before cleanup. No native reproduction, proven cross-account write or credential loss. [Reproduction plan](task-queue.md#priority-order) deferred while the investigation slot is reserved for independent Settings review (`1fa2f4a1..e8033abc`, included in `7a8efff2`). No #10 repair started.
+
+Keep #6 repair and independent review first. Queue Codex download progress and cancellation after #6 review and Show in folder, subject to current Design direction and Opus availability. Review both V24 commits `70fdbdce` and `500f7674` together before freezing upload coverage.
+
 **27 Dec · Restore integration overlap (#6).** Design already includes `b6c07077` and `ee6f5305` from `p5-backend-gaps`. Both implementations change `restore_state.rs`. Compare no-row commits, genuine writes and attached-copy cleanup against the frozen checkpoint cases before accepting one implementation. Reconcile SC-071 revision tracking and recheck the combined result. Preserve the three migration payloads separately. With index v33 and estimates v34, the Settings branch's v33 must take the next free version (v35 if still free). Verify the actual sequence and backup, restore and export compatibility before merge.
 
 **27 Dec, 05:38 IST · Repairs and investigation together.** Keep #6 moving through product repair and independent review. In parallel Astra Medium `mcp:cf5af2e2-8c2c-4470-985b-0493d4f925dd` is investigating late provider responses after account changes, read-only at `7658df7f5b3375a748746eebab99df81505e330a`, branch `late-provider-evidence-27`. Exclude login cases already covered by #1. Check both tracks at each handoff. Astra fallback owns direct handoffs. Scheduled coordinators recover missed dispatches after checking live work. Verify launch results before recording running status.
