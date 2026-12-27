@@ -6,6 +6,15 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 ## Priority order
 
+**27 Dec · #5 scanner cache Step 2 HOLD, `ccba33ba..274f0c28`.** Before freeze, the original test owner must correct `desktop/src-tauri/tests/scanner_cache.rs` and its path table for V16/18/19/32 (OU-LOG-005/011/024/028, SC-059). Keep #6 separate.
+
+- At 1804–1829 and 1921–1995, restore or a file edit can cause the rebuild. Compare a warm unchanged hit with withdrawal and same-ID regrant on unchanged logs, including project consent, without restore or forced scan. Separately restore different contents with equal scan timestamps.
+- At 2038–2055 and 2110–2147, hold the later tool after the first result is staged, restore A, then release. Check both tools' stored totals, fingerprints, check records and next nonforced recovery. Detect earlier staged writes escaping through `local_logs.rs:960–968`. Allow an empty invalidated map and identify B explicitly.
+- At 1731–1747 keep `forget_private_sync` to isolate #6. Prove B persisted, assert successful removal and absence of disk state, demonstrate an unchanged same-worker hit before restore and reject false checks afterward.
+- At 1369–1378, 1433–1445 and 1574–1579 require retained totals, source time T1 and exact T1 rate for missing, replaced or unreadable inputs. Require a positive rebuilt rate at 1006. Assert the changed signal at 231–245. At 929 pad valid matching JSON beyond the size limit so parsing alone cannot reject it. Replace machine-specific paths at 50 and 88 with a repository-relative pinned scanner or documented environment variable.
+
+Rerun the complete synthetic baseline before freeze. Prior suite exit 101 (11 red, 6 green) predates isolated #12 exit 101 (10000 vs 35000). No combined rerun yet. Preserve Rule 8 and E holds.
+
 **Settings review hold, 27 Dec 05:44 IST**
 
 Independent Astra review of all 37 files in `1fa2f4a1..e8033abc`, included in Design `7a8efff2`. Frozen paths and whitespace passed. No inline bypass found in range. Require reviewed regression coverage and combined checks before integration.

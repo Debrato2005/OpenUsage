@@ -4,6 +4,10 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 05:47 IST · #5 Step 2 HOLD.** Astra reviewed all 2,325 added lines at `ccba33ba..274f0c28`. Linux status, whitespace and rustfmt passed. [Step 3 corrections](task-queue.md#priority-order) cover grant isolation, equal timestamps, delayed multi-tool writes, same-worker memory hits, failed reads, change signals, cache size and portable paths. Resume original test owner `mcp:ddd6c79b-f7ec-4867-b12c-48931f46586a` on `correct-cache-27` when `antigravity_2` quota returns. Rerun the full synthetic suite before freeze. No product dispatch or second pre-freeze review.
+
+**#6 remains the active repair.** The existing builder owns Step 5 dispatch. Both Opus slots were occupied. In the independent investigation slot, [Tool discovery and root coverage · Step 2 review](t3-thread://v2/2c5a3bae-5d9d-4e35-acba-41d243fb859a/mcp:launch:e24c9ec564d400d26f566146024b2f851aaadff81aeb5c45a087e211720ca796) started on Astra Medium, isolated `review-discovery-81e303ac`, reviewing Helium #7 tests `30e0611f..81e303ac` read-only. Preserve existing integration holds.
+
 **27 Dec, 05:45 IST · #6 still building.** All ten frozen cases passed per builder. Zero-row storage checks remain in progress. Only the existing builder owns #6 and its independent Step 5 dispatch. At integration test a no-row main commit together with attached deletes, genuine writes, new tables and project stripping against `7c518f9f`. The alternative `restore_state.rs:34` OR comparison is non-transitive. Preserve SC-071 pause and merge/push holds.
 
 **Investigation slot.** [Scanner cache after restore · Step 2 test review](t3-thread://v2/2c5a3bae-5d9d-4e35-acba-41d243fb859a/mcp:launch:c507bf623a9a43ed6986de34d55317a67e62cba9fb57ba2b39109b93bf621a38) verified running on Astra Medium, read-only isolated `review-cache-274f0c28`, Helium tests `ccba33ba..274f0c28`. Check test 12 workaround before freeze. Both Opus slots occupied at dispatch.
