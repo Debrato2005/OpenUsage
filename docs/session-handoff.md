@@ -4,7 +4,7 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**Owner hold, 28 December.** Only Codex investigation and optimization may start. Both hourly checks and both pending Astra reset jobs are paused until the owner says resume. No product successors, recovery wakes or deadline dispatch. Preserve existing work. On release, reconcile live ownership and pending reviews before restoring automation. Revalidate expired reset jobs instead of replaying them. See [quota follow-up](task-queue.md#codex-quota-follow-up) and the [launch gate](#launch-gate).
+**Owner resumed Slice 1, 28 December.** Run one assignment at a time with direct succession through the [steps](#steps-for-each-slice). Finish independent review and verified integration before advancing. If blocked, preserve the blocker and advance the next eligible Slice 1 item. Use Helium Medium Chain check for hourly recovery and routine coordination. Hand complex integration to Astra Medium. Leave both superseded reset jobs paused. Apply the [launch gate](#launch-gate) and keep Rule 8 holds.
 
 ### Briefs
 
@@ -33,9 +33,9 @@ Apply [Rule 12](engineering-practices.md#cost-and-size) at each handoff.
 
 **Active slice: 1 of 5 — Local data and recovery.** [Scope, order and exit checks](task-queue.md#five-remaining-slices). This supersedes all older dispatch instructions. Only advance when the coordinator records independent acceptance and passing integrated checks for this whole slice. The original SRS numbers and repair IDs are separate.
 
-**28 Dec 02:42 IST · Two-hour target for Slice 1.** At 04:42 IST assess integrated fixes and remaining release blockers against the existing acceptance checks. Focus on closing confirmed defects. Avoid speculative probes, extra scope and duplicate test runs. Keep the five-slice order and all mandatory checks. The deadline cannot establish acceptance.
+**28 Dec restart.** The owner resume supersedes the earlier deadline. Carry the sequential workflow through each handoff.
 
-- **Backup repair.** At 02:47 IST Astra stopped on quota before edits on `fix-backup-limit-28`. Helium High completed `finish-backup-limit-28` at `361fd896..5461da17` during the hold. Do not restart either job. After release check for an existing handoff before independent Astra Medium review and integration. The 07:07 IST wake is paused.
+- **Backup repair.** Step 5 independent Astra Medium review of Helium High’s `361fd896..5461da17` on `finish-backup-limit-28` is next. The coordinator received the build during the hold. Do not restart the superseded build. This path depends on Design. Compare ancestry and contracts before integration, preserve Design and avoid importing unrelated work. Next verify cache #5 integration, then discovery #7.
 - Helium High on `recheck-cache-28` approved all seven findings in `af1a4ea7..97e71209`. Verify integration before closing #5. Next repair is discovery #7.
 
 **28 Dec 02:14 IST · Two worker limit.** One repair or test owner and one independent review or investigation. Prioritize repairs and review over new probes. Settle completed Slice 1 threads while retaining worktrees, evidence and outstanding issues. Reopen original test owners when needed. Confirm live status, including replacement checkouts, before recovering interrupted tasks.
@@ -45,7 +45,7 @@ Apply [Rule 12](engineering-practices.md#cost-and-size) at each handoff.
 - **Tests and recovery.** Chooser Step 3 `ab654725` and v33 Step 3 `70b319c0` need corrected runtime baselines. Restore revisions Step 3 committed at `31762562` on `test-restore-revisions-27`. Verify corrected runtime baseline. Initializer evidence `bbbccc6a` approved separately. Reviews requested corrections to compressed cache `64313994` and Claude scanner `8ac4357a`. No compressed product approval. Preserve migration and Design integration holds.
 
 - **Backup list.** Step 2 requested proof that `361fd896` runs under umask 022 with explicit private permissions. Rebuilt that exact head. Setup passed and both overflow assertions reproduced on Linux synthetic data (exit 101, `/var/tmp/ou-cap.X51W4ctw/test.log`). No test changes needed to resolve that blocker. Retain optional hardening suggestions separately. Freeze at `361fd896`. Reuse the pinned setup. Verify the repair preserves the picked entry and caps the combined list with accurate truncation.
-- **Compressed evidence.** Helium High began independent review of scanner and desktop tests `0b0f6de8..c669420b` on `review-compressed-suites-28`. Astra Medium completed the read-only storage trace on `trace-counter-storage-28` at `c669420b`. See the [queue](task-queue.md#five-remaining-slices). Claude authentication remains blocked. Prior Linux synthetic baselines showed 1 pass and 13 failures for restore and 1 pass and 5 failures for compressed cache. Non-UTC damage flags propagated across files. Keep Rule 8 and publishing holds.
+- **Compressed evidence.** Independent review of scanner and desktop tests `0b0f6de8..c669420b` requested Step 3 corrections from the original test owner. Astra Medium completed the read-only storage trace on `trace-counter-storage-28` at `c669420b`. See the [queue](task-queue.md#five-remaining-slices). Claude authentication remains blocked. Prior Linux synthetic baselines showed 1 pass and 13 failures for restore and 1 pass and 5 failures for compressed cache. Non-UTC damage flags propagated across files. Keep Rule 8 and publishing holds.
 - **Later slices.** 2 accounts, consent and sync → 3 usage and cost accuracy → 4 performance and release engineering → 5 Claude UI and final acceptance. Preserve pending tests and worktrees, including `725829bc` (grouped range, 3 pass / 1 expected perf fail: 800→55,449 VM steps) and `b54ae67a` (saved projects, 196→48,076 bundled SQLCipher VM steps; exact/revoke/regrant passed) for 4. No dispatch into later slices.
 
 ### Earlier handoffs
