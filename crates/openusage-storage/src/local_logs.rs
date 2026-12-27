@@ -738,7 +738,7 @@ impl Storage {
             tx.execute(
                 "INSERT INTO log_sources(id,tool,folder,consent,created_at_utc,updated_at_utc)
                  VALUES(?1,?2,?3,?4,?5,?5)
-                 ON CONFLICT(tool,folder) DO UPDATE SET consent=excluded.consent,
+                 ON CONFLICT(tool,folder) DO UPDATE SET rowid=excluded.rowid, consent=excluded.consent,
                     updated_at_utc=excluded.updated_at_utc
                  WHERE ?6 AND log_sources.consent <> excluded.consent",
                 params![id, tool, folder, consent, now_utc, choice.is_some()],
@@ -760,14 +760,16 @@ impl Storage {
         }
     }
 
-    /// A consent change advances updated_at even when the saved observation stays in place.
-    pub fn granted_log_revisions(&self) -> Result<BTreeMap<String, String>> {
+    /// Each consent transition takes the fresh insert rowid, leaving the public UUID and
+    /// observation intact. Scans never change that rowid, even when the clock repeats.
+    /// A restore can renumber rows, so the desktop discards its cache before a restore.
+    pub fn granted_log_revisions(&self) -> Result<BTreeMap<String, (i64, Option<String>)>> {
         let mut statement = self
             .connection
-            .prepare("SELECT id,updated_at_utc FROM log_sources WHERE consent='granted'")
+            .prepare("SELECT id,rowid,last_scan_at_utc FROM log_sources WHERE consent='granted'")
             .map_err(|_| LocalLogError::ReadFailed)?;
         statement
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
             .and_then(|rows| rows.collect())
             .map_err(|_| LocalLogError::ReadFailed)
     }

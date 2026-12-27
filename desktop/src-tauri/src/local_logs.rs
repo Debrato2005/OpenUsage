@@ -344,6 +344,12 @@ pub(crate) fn unchanged_checks(workspace_dir: &Path) -> UnchangedChecks {
         .unwrap_or_default()
 }
 
+pub(crate) fn forget_checks(workspace_dir: &Path, ids: &[&str]) {
+    let mut checks = unchanged_checks(workspace_dir);
+    checks.retain(|id, _| !ids.contains(&id.as_str()));
+    save_private(&workspace_dir.join(CHECK_FILE), &checks);
+}
+
 /// When the last scan of this source finished, counting a check that found nothing new (SC-059).
 pub(crate) fn last_finished_scan(source: &LogSource, checks: &UnchangedChecks) -> Option<String> {
     let scan = source.last_scan_at_utc.as_ref()?;
@@ -372,9 +378,46 @@ impl FolderFingerprint {
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
+            hash.update(meta.dev().to_le_bytes());
             hash.update(meta.ino().to_le_bytes());
             hash.update(meta.ctime().to_le_bytes());
             hash.update(meta.ctime_nsec().to_le_bytes());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+            use windows_sys::Win32::Storage::FileSystem::{
+                FILE_BASIC_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES,
+                FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx,
+            };
+            let file = std::fs::OpenOptions::new()
+                .access_mode(FILE_READ_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(path)
+                .ok()?;
+            let mut basic = FILE_BASIC_INFO::default();
+            let mut id = FILE_ID_INFO::default();
+            // SAFETY: both buffers match the requested classes and the handle stays open.
+            unsafe {
+                if GetFileInformationByHandleEx(
+                    file.as_raw_handle(),
+                    FileBasicInfo,
+                    (&raw mut basic).cast(),
+                    size_of::<FILE_BASIC_INFO>() as u32,
+                ) == 0
+                    || GetFileInformationByHandleEx(
+                        file.as_raw_handle(),
+                        FileIdInfo,
+                        (&raw mut id).cast(),
+                        size_of::<FILE_ID_INFO>() as u32,
+                    ) == 0
+                {
+                    return None;
+                }
+            }
+            hash.update(id.VolumeSerialNumber.to_le_bytes());
+            hash.update(id.FileId.Identifier);
+            hash.update(basic.ChangeTime.to_le_bytes());
         }
         hash.update(path.as_os_str().as_encoded_bytes());
         // Mix the metadata with its own path before combining entries in directory-independent order.
@@ -461,15 +504,17 @@ fn inspect_group_paths(
     paths: &[&Path],
     check_readable: bool,
     mut allow_open: impl FnMut() -> bool,
-) -> (Option<FolderFingerprint>, bool, bool) {
+) -> Option<(Option<FolderFingerprint>, bool, bool)> {
     let mut out = FolderFingerprint::default();
     let mut incomplete = false;
     let mut complete_fp = true;
+    let mut unreadable_file = false;
+    let mut readable_file = false;
     let mut stack: Vec<(PathBuf, usize)> = Vec::new();
     let mut seen = 0usize;
     for path in paths {
         if !allow_open() {
-            return (None, false, true);
+            return None;
         }
         let Ok(meta) = std::fs::symlink_metadata(path) else {
             incomplete = true;
@@ -486,11 +531,14 @@ fn inspect_group_paths(
                 incomplete = true;
             } else if check_readable {
                 if !allow_open() {
-                    return (None, false, true);
+                    return None;
                 }
                 if unreadable(path) {
-                    return (None, true, true);
+                    incomplete = true;
+                    unreadable_file = true;
+                    continue;
                 }
+                readable_file = true;
             }
             if out.record(path, &meta).is_none() {
                 complete_fp = false;
@@ -499,7 +547,7 @@ fn inspect_group_paths(
     }
     while let Some((dir, depth)) = stack.pop() {
         if !allow_open() {
-            return (None, false, true);
+            return None;
         }
         let rd = match std::fs::read_dir(&dir) {
             Ok(rd) => rd,
@@ -525,7 +573,7 @@ fn inspect_group_paths(
                 continue;
             }
             if !allow_open() {
-                return (None, false, true);
+                return None;
             }
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 incomplete = true;
@@ -546,11 +594,14 @@ fn inspect_group_paths(
                     incomplete = true;
                 } else if check_readable {
                     if !allow_open() {
-                        return (None, false, true);
+                        return None;
                     }
                     if unreadable(&entry.path()) {
-                        return (None, true, true);
+                        incomplete = true;
+                        unreadable_file = true;
+                        continue;
                     }
+                    readable_file = true;
                 }
                 if out.record(&entry.path(), &meta).is_none() {
                     complete_fp = false;
@@ -558,18 +609,18 @@ fn inspect_group_paths(
             }
         }
     }
-    (
+    Some((
         (complete_fp && !incomplete).then_some(out),
         incomplete,
-        false,
-    )
+        unreadable_file && !readable_file,
+    ))
 }
 
 /// Fast metadata-only directory fingerprint. Never reads file contents or follows symlinks.
 /// Returns `None` if an error occurs or if the depth/entry cap is hit (so the caller scans).
 #[allow(dead_code)]
 fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
-    inspect_group_paths(paths, false, || true).0
+    inspect_group_paths(paths, false, || true)?.0
 }
 
 enum MetaRead {
@@ -772,12 +823,22 @@ fn read_codex_session_accounts_inner(
 
 struct ScanPass {
     generation: Arc<()>,
-    revisions: BTreeMap<String, String>,
+    revisions: BTreeMap<String, (i64, Option<String>)>,
 }
 
 impl ScanPass {
     fn current(&self, workspace: &Workspace) -> bool {
         Arc::ptr_eq(&self.generation, &workspace.scan_generation)
+    }
+
+    fn writer<'a>(
+        &self,
+        state: &'a mut Option<Workspace>,
+        sources: &[LogSource],
+        cancellation: &locallogs::ScanCancellation,
+    ) -> Option<&'a mut Workspace> {
+        let workspace = state.as_mut()?;
+        (self.permits(workspace, sources) && !cancellation.is_cancelled()).then_some(workspace)
     }
 
     fn permits(&self, workspace: &mut Workspace, sources: &[LogSource]) -> bool {
@@ -800,6 +861,7 @@ fn group_cache_key(
     scanner: &Scanner,
     project_grant: Option<String>,
     scan: &str,
+    pass: &ScanPass,
 ) -> String {
     let tool = &group.sources[0].tool;
     let mut parts = vec![
@@ -817,6 +879,9 @@ fn group_cache_key(
     // A read from before the choice has no projects, so it cannot stand for a read after it.
     parts.extend(project_grant);
     parts.extend(group.sources.iter().map(|source| source.id.clone()));
+    for source in &group.sources {
+        parts.push(pass.revisions[&source.id].0.to_string());
+    }
     parts.push(scan.to_owned());
     parts.join("\u{0}")
 }
@@ -830,7 +895,9 @@ fn scan_all_controlled(
     force: bool,
     cache: &mut FingerprintCache,
 ) -> Outcome {
-    scan_all_controlled_with_incomplete(workspace, scanner, cancellation, force, cache).0
+    scan_all_controlled_with_incomplete(workspace, scanner, cancellation, force, cache)
+        .0
+        .unwrap_or(Outcome::Locked)
 }
 
 fn scan_all_controlled_with_incomplete(
@@ -839,7 +906,7 @@ fn scan_all_controlled_with_incomplete(
     cancellation: &locallogs::ScanCancellation,
     force: bool,
     cache: &mut FingerprintCache,
-) -> (Outcome, Vec<String>, bool) {
+) -> (Option<Outcome>, Vec<String>, bool) {
     let detected = detect_user_home();
     let plan = workspace.lock().ok().and_then(|mut state| {
         let w = state.as_mut()?;
@@ -848,24 +915,30 @@ fn scan_all_controlled_with_incomplete(
             generation: w.scan_generation.clone(),
             revisions: w.local_logs_storage().ok()?.granted_log_revisions().ok()?,
         };
+        if !groups
+            .iter()
+            .flat_map(|group| &group.sources)
+            .all(|s| pass.revisions.contains_key(&s.id))
+        {
+            return None;
+        }
         Some((w.directory_path(), groups, pass))
     });
     let Some((ws_dir, groups, pass)) = plan else {
-        return (Outcome::Locked, Vec::new(), false);
+        return (Some(Outcome::Locked), Vec::new(), false);
     };
     cache.load_if_needed(&ws_dir);
     let mut checks = UnchangedChecks::new();
     let mut staged = Vec::new();
-    let (mut failed, mut failed_tools, mut incomplete_tools, mut at, mut skipped_at, mut changed) = (
+    let (mut failed, mut failed_tools, mut incomplete_tools, mut at, mut changed) = (
         false,
         Vec::<String>::new(),
         Vec::<String>::new(),
         None,
-        None::<String>,
         false,
     );
     let group_count = groups.len();
-    for (index, group) in groups.into_iter().enumerate() {
+    'groups: for (index, group) in groups.into_iter().enumerate() {
         if cancellation.is_cancelled() {
             break;
         }
@@ -912,7 +985,10 @@ fn scan_all_controlled_with_incomplete(
                 && let Ok(entries) = std::fs::read_dir(folder)
             {
                 for (index, entry) in entries.enumerate() {
-                    if index >= MAX_FINGERPRINT_ENTRIES || !check() {
+                    if !check() {
+                        continue 'groups;
+                    }
+                    if index >= MAX_FINGERPRINT_ENTRIES {
                         truncated = true;
                         break;
                     }
@@ -937,7 +1013,15 @@ fn scan_all_controlled_with_incomplete(
             continue;
         }
         let path_refs: Vec<&Path> = owned_paths.iter().map(PathBuf::as_path).collect();
-        let (fp, incomplete, aborted) = inspect_group_paths(&path_refs, true, &mut check);
+        let Some((fp, incomplete, none_readable)) =
+            inspect_group_paths(&path_refs, true, &mut check)
+        else {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            mark_invalid_folder(&mut failed, &mut failed_tools);
+            continue;
+        };
         let fp = fp.filter(|_| !truncated);
         if incomplete || truncated {
             let tool = &group.sources[0].tool;
@@ -945,11 +1029,7 @@ fn scan_all_controlled_with_incomplete(
                 incomplete_tools.push(tool.clone());
             }
         }
-        if aborted {
-            if cancellation.is_cancelled() {
-                break;
-            }
-            mark_invalid_folder(&mut failed, &mut failed_tools);
+        if none_readable {
             continue;
         }
         let project_grant = crate::projects::grant(workspace, &group.sources[0].tool);
@@ -966,12 +1046,13 @@ fn scan_all_controlled_with_incomplete(
             && group
                 .sources
                 .iter()
-                .all(|s| pass.revisions.get(&s.id) == s.last_scan_at_utc.as_ref())
+                .all(|s| pass.revisions[&s.id].1 == s.last_scan_at_utc)
             && cache.entries.get(&group_cache_key(
                 &group,
                 scanner,
                 project_grant.clone(),
                 &saved,
+                &pass,
             )) == Some(current)
         {
             let tool = &group.sources[0].tool;
@@ -983,14 +1064,9 @@ fn scan_all_controlled_with_incomplete(
                 continue;
             }
             if let Ok(mut state) = workspace.lock()
-                && let Some(w) = state.as_mut()
-                && pass.permits(w, &group.sources)
-                && !cancellation.is_cancelled()
+                && let Some(w) = pass.writer(&mut state, &group.sources, cancellation)
             {
                 let checked_at_utc = w.now_utc();
-                if skipped_at.as_ref().is_none_or(|prev| &saved > prev) {
-                    skipped_at = Some(saved);
-                }
                 for source in &group.sources {
                     if let Some(scan_at_utc) = source.last_scan_at_utc.clone() {
                         checks.insert(
@@ -1036,7 +1112,7 @@ fn scan_all_controlled_with_incomplete(
                 });
                 changed |= previous != cache.entries.len();
                 if complete && let Some(current) = fp {
-                    let key = group_cache_key(&group, scanner, project_grant, &scanned_at);
+                    let key = group_cache_key(&group, scanner, project_grant, &scanned_at, &pass);
                     staged.push((key, current, group.sources, grouped, scanned_at.clone()));
                     changed = true;
                 }
@@ -1061,15 +1137,7 @@ fn scan_all_controlled_with_incomplete(
         .as_mut()
         .filter(|w| pass.current(w) && !cancellation.is_cancelled())
     else {
-        return (
-            Outcome::Scanned {
-                failed: false,
-                failed_tools: Vec::new(),
-                at: None,
-            },
-            Vec::new(),
-            false,
-        );
+        return (None, Vec::new(), false);
     };
     if !checks.is_empty() || !staged.is_empty() {
         let live = w
@@ -1077,16 +1145,14 @@ fn scan_all_controlled_with_incomplete(
             .ok()
             .and_then(|storage| storage.granted_log_revisions().ok())
             .unwrap_or_default();
-        checks.retain(|id, check| live.get(id) == Some(&check.scan_at_utc));
+        checks.retain(|id, _| live.get(id) == pass.revisions.get(id));
         for (key, fingerprint, sources, grouped, scan) in staged {
             if sources.iter().all(|source| {
                 // Grouped reports update the tool scope, not the individual source timestamps.
-                let expected = if grouped {
-                    pass.revisions.get(&source.id)
-                } else {
-                    Some(&scan)
-                };
-                expected.is_some() && live.get(&source.id) == expected
+                let (grant, prior) = &pass.revisions[&source.id];
+                let expected = if grouped { prior.as_ref() } else { Some(&scan) };
+                live.get(&source.id)
+                    .is_some_and(|(current, at)| current == grant && at.as_ref() == expected)
             }) {
                 cache.entries.insert(key, fingerprint);
             }
@@ -1095,6 +1161,11 @@ fn scan_all_controlled_with_incomplete(
     if changed {
         cache.save();
     }
+    let skipped_at = checks
+        .values()
+        .map(|check| &check.scan_at_utc)
+        .max()
+        .cloned();
     let unchanged = !checks.is_empty();
     if unchanged {
         let mut saved = unchanged_checks(&ws_dir);
@@ -1104,11 +1175,11 @@ fn scan_all_controlled_with_incomplete(
     // A cache hit reuses the source observation, including its original timestamp.
     let at = if failed { at } else { at.or(skipped_at) };
     (
-        Outcome::Scanned {
+        Some(Outcome::Scanned {
             failed,
             failed_tools,
             at,
-        },
+        }),
         incomplete_tools,
         unchanged,
     )
@@ -1144,13 +1215,7 @@ fn scan_group(
     let projects =
         grant.map(|grant| crate::projects::from_sessions(grant, tool, &folders, &report.sessions));
     let mut state = workspace.lock().ok()?;
-    if cancellation.is_cancelled() {
-        return None;
-    }
-    let workspace = state.as_mut()?;
-    if !pass.permits(workspace, &group.sources) {
-        return None;
-    }
+    let workspace = pass.writer(&mut state, &group.sources, cancellation)?;
     let scanned_at = workspace.now_utc();
     match &projects {
         Some(projects) => workspace.save_grouped_log_reports_with_projects(
@@ -1268,10 +1333,7 @@ fn scan_source(
             return None;
         }
         let mut state = workspace.lock().ok()?;
-        if cancellation.is_cancelled() {
-            return None;
-        }
-        let workspace = state.as_mut()?;
+        let workspace = pass.writer(&mut state, std::slice::from_ref(source), cancellation)?;
         let scanned_at = workspace.now_utc();
         workspace
             .mark_log_source_scanned_with_observations(source, zone, &scanned_at, &observations)
@@ -1336,13 +1398,7 @@ fn scan_source(
         (std::collections::BTreeMap::new(), obs)
     };
     let mut state = workspace.lock().ok()?;
-    if cancellation.is_cancelled() {
-        return None;
-    }
-    let workspace = state.as_mut()?;
-    if !pass.permits(workspace, std::slice::from_ref(source)) {
-        return None;
-    }
+    let workspace = pass.writer(&mut state, std::slice::from_ref(source), cancellation)?;
     let scanned_at = workspace.now_utc();
     if observations.is_empty() && session_accounts.is_empty() && projects.is_none() {
         workspace
@@ -1893,35 +1949,40 @@ impl LocalLogWorker {
                     }
                     force
                 };
-                let (outcome, incomplete_tools, unchanged) =
-                    scanner
-                        .as_ref()
-                        .map_or((Outcome::Unavailable, Vec::new(), false), |scanner| {
-                            scan_all_controlled_with_incomplete(
-                                &workspace,
-                                scanner,
-                                &owned.stop,
-                                force,
-                                &mut fingerprints,
-                            )
-                        });
+                let (outcome, incomplete_tools, unchanged) = scanner.as_ref().map_or(
+                    (Some(Outcome::Unavailable), Vec::new(), false),
+                    |scanner| {
+                        scan_all_controlled_with_incomplete(
+                            &workspace,
+                            scanner,
+                            &owned.stop,
+                            force,
+                            &mut fingerprints,
+                        )
+                    },
+                );
                 let mut refresh_usage = None;
-                let available = !matches!(outcome, Outcome::Unavailable);
+                let available = !matches!(outcome, Some(Outcome::Unavailable));
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                 wait = match outcome {
-                    Outcome::Locked => {
+                    Some(Outcome::Locked) => {
                         guard.2.state = "idle";
                         LOCKED_RETRY
                     }
-                    Outcome::Unavailable => {
+                    None => {
+                        guard.2.state = if guard.3.is_empty() { "idle" } else { "failed" };
+                        refresh_usage = Some(false);
+                        SCAN_INTERVAL
+                    }
+                    Some(Outcome::Unavailable) => {
                         guard.2.state = "unavailable";
                         SCAN_INTERVAL
                     }
-                    Outcome::Scanned {
+                    Some(Outcome::Scanned {
                         failed,
                         failed_tools,
                         at,
-                    } => {
+                    }) => {
                         // A cache-only pass has no new totals, but it moves the end of the averages.
                         refresh_usage = Some(
                             force || unchanged || at.is_some() && at != guard.2.last_scan_at_utc,

@@ -77,9 +77,7 @@ impl Workspace {
                 ));
             }
         }
-        storage
-            .save_log_choices(&changes, now_utc)
-            .map_err(|_| CommandError::StorageUnavailable)
+        self.save_log_choices(&saved, &changes, now_utc)
     }
 
     pub(crate) fn replace_log_folders(
@@ -103,8 +101,32 @@ impl Workspace {
                 .filter(|d| d.tool == tool)
                 .map(|d| (tool, d.folder.as_str(), Some(LogConsent::Granted))),
         );
-        storage
-            .save_log_choices(&changes, now)
+        self.save_log_choices(&saved, &changes, now)
+    }
+
+    fn save_log_choices(
+        &mut self,
+        saved: &[LogSource],
+        changes: &[(&str, &str, Option<LogConsent>)],
+        now: &str,
+    ) -> Result<(), CommandError> {
+        let changed: Vec<_> = saved
+            .iter()
+            .filter(|source| {
+                changes.iter().any(|&(tool, folder, choice)| {
+                    source.tool == tool
+                        && source.folder == folder
+                        && choice.is_some_and(|c| c != source.consent)
+                })
+            })
+            .map(|source| source.id.as_str())
+            .collect();
+        if !changed.is_empty() {
+            self.scan_generation = Default::default();
+            crate::local_logs::forget_checks(&self.directory, &changed);
+        }
+        self.local_logs_storage()?
+            .save_log_choices(changes, now)
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
