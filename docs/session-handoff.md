@@ -4,6 +4,13 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 13:14 IST · #7 build and independent timeout investigation.** These assignments replace the worker status below.
+
+- Astra Medium owns #7 Step 4 on `build-discovery-27`, base and initial head `54dfddcc`. Repair catalog registration, missing discovery layouts and grouped timestamps under frozen coverage. Check shared contracts with #5 and #11 before integration. Independent Opus review required.
+- Astra Medium investigates the intermittent #5 Secret Service timeout read-only on `investigate-hygiene-27`, base and initial head `84529c8a`. Use existing synthetic evidence only. No Cargo or review verdict.
+- #8 Step 3 frozen at `cbbcb10a` under Rule 13. Only the three assigned tests changed since `804620d8`. Linux synthetic baseline 7 passed and 11 expected failures. Windows compilation remains open. Queue implementation after #7, respecting #11 priority when cleared.
+- #11 property correction `ab85fb45..e1cde584` awaits independent Opus SC-048 approval before refreeze or build. All 11 Linux synthetic properties passed. Claude OAuth failed again at 13:11 IST. Resume #5 review first when authentication returns. Preserve all integration and publishing holds.
+
 **27 Dec · Rule 13 freezes after Step 3.** Both Astra Medium workers remain active in separate worktrees. Keep #11 first for heavy checks.
 
 - **#7 discovery frozen at `54dfddcc`** on `correct-discovery-27`. Only the two discovery suites were added since `30e0611f`. Linux synthetic runs with the pinned scanner yielded 8 passes and 4 expected failures covering catalog registration, missing layouts and grouped source timestamps. All 62 isolated catalog cases passed. Without the scanner all six desktop tests failed as required. Queue Step 4 when a track frees up. Coordinate shared scanner and storage changes with #5 before integration.
