@@ -6,6 +6,15 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 ## Priority order
 
+**27 Dec · #7 discovery Step 2 HOLD, `30e0611f..81e303ac`.** The original test owner must correct the following before freeze (V1/V2/V4/V31, OU-LOG-001/021, OU-DES-011, AT-111/112).
+
+- In `desktop/src-tauri/tests/tool_discovery.rs:55,245,503,558,585,629,822,860`, unset both scanner variables and all five cases can pass without running. A stale child `--exact` filter can also exit successfully with zero tests. Require the pinned scanner for acceptance and prove each child completed its intended case.
+- At 217,236,681,699,722,750 check exact detected folders and actual product ingestion per isolated default and environment override, including all four raw controls (161, 173, 140, 162). Exercise synthetic HOME without a native override. Check Goose default `sessions` versus `GOOSE_PATH_ROOT/data/sessions` (`runner.rs:436–438`). Give the relative-path negative in `crates/openusage-locallogs/tests/discovery_roots.rs:157` an existing marker.
+- In `discovery_roots.rs:375,402,440`, skip symlinks before recursion. Replace the nine-ID threshold with a check for manual local-source enumeration and catalog growth. Deriving the eight local-only tools at `capabilities.rs:1072–1093` still leaves ten legitimate provider IDs, while splitting lists can evade the threshold.
+- In `tool_discovery.rs:480,543–550,901–919`, assert selected scope and exact tools, matching valid scan times across grouped and multi-root sources, and unequal contributions so duplicating A while dropping B fails. Trace missing timestamps through `local_periods.rs:837–855` and `local_logs.rs:883,2093`. OU-UI-031 covers refresh. Map V31 Overview to `tests/native/local-log-consent.mjs:120` and AT-112 withdrawal to `workspace/tests/consent_restart.rs:93,98` and #2.
+
+Rerun in isolated synthetic homes with pinned input and execution evidence. Prior seven green and three red cases predate these corrections.
+
 **27 Dec · #5 scanner cache Step 2 HOLD, `ccba33ba..274f0c28`.** Before freeze, the original test owner must correct `desktop/src-tauri/tests/scanner_cache.rs` and its path table for V16/18/19/32 (OU-LOG-005/011/024/028, SC-059). Keep #6 separate.
 
 - At 1804–1829 and 1921–1995, restore or a file edit can cause the rebuild. Compare a warm unchanged hit with withdrawal and same-ID regrant on unchanged logs, including project consent, without restore or forced scan. Separately restore different contents with equal scan timestamps.
