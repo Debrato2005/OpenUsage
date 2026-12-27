@@ -4,6 +4,8 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec · #5 awaiting Step 5, #7 assigned.** Astra finished #5 on `build-cache-27`, `6b7b9b36..84529c8a`. Linux synthetic scanner cache 20/20. The combined run hit a keyring timeout in slice6c_hygiene. The isolated rerun passed. Opus gate HOLD at 100%. Queue independent read-only #5 review after #11 and scanner pricing. Verify #5 with #6 after review before acceptance. Astra Medium takes over #7 Step 3 from exhausted Helium on clean `correct-discovery-27`, base and initial head `81e303acd004850a1e826e18b875a93a1c5c812d`. Correct only the two discovery tests per the queue and rerun with the pinned scanner before freeze. Compressed-log tests continue separately. #8 follows #7. SC-071/E stays paused.
+
 **27 Dec · #5 frozen under Rule 13.** Astra Medium owns Step 4 on `build-cache-27`, base and initial head `6b7b9b369f711996e0ce60fb8f5a70b7fe4dc879`. Repair stale reuse and writes across edits, scanner failures, consent and restore. The corrected Linux synthetic baseline has 14 failures and six passes. Keep #6 separate and verify both on integration. Opus must review the build before merge. SC-071/E stays paused.
 
 **Investigation.** The compressed-log plan confirmed all five findings. Astra Medium owns external regression tests on `compressed-tests-27`, base and initial head `0b0f6de8`. Keep scanner and desktop product code unchanged. Review before repair. Give #5 priority for heavy checks. Opus reviews remain queued in order, #11 then scanner pricing.
