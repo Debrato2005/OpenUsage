@@ -4,6 +4,12 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec · #8 build held and #5 diagnostic complete.** Astra Medium assignments in separate clean worktrees, superseding the active assignments below.
+
+- Repair #8, independent Step 1 test owner on `test-zone-history-27`, base and initial head `f3fb00cb`. Cover OU-LOG-010 migration and scanner attribution before resuming the build. Retaining overlapping days can give 440 instead of 330. Coordinate schema versions with Design v33 and scanner contracts with #5 and #7. Keep existing tests frozen. Require Opus review, scanner packaging and #11 checks before acceptance.
+- Investigation on `profile-design-backend-27`, base and head `2e23c9db`. Astra Medium measures the queue workloads read-only with private synthetic profiles. Leave the live Design checkout untouched. Give repair checks priority.
+- #5 Linux synthetic diagnostic at `84529c8a` reproduced a D-Bus activation race once in six runs. Waiting for service ownership first succeeded 12/12. Queue a separate test-owner fixture correction and independent SC-048 approval. Product deletion remains unverified. Claude sign-in deferred. Preserve review, integration and publication holds.
+
 **27 Dec, 16:02 IST · Backend performance authorized now.** Keep the current #8 repair. When the #5 diagnostic ends, use the investigation slot immediately for Astra Medium to profile the committed Design backend at `2e23c9db` in a clean separate checkout. Leave the owner's Design checkout and its nine CSS edits untouched. See the [queue](task-queue.md#priority-order). Keep advancing eligible non-UI work while Claude is signed out. Opus still owns UI work and independent review of Astra changes. Never substitute self-review.
 
 
