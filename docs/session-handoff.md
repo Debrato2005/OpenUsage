@@ -4,7 +4,7 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**27 Dec · Immediate dispatch.** On success, failure or blockage, send the evidence and exact next action to the Astra dispatch coordinator (`mcp:launch:c3fc337aa37b668e7aac76bf2d9968cf340f5c9f2c17b0c52f0e2bad34e4faa6`) with `t3_thread_send`, `mode: queue`, `freshContext: true`. Include “Execute the next eligible step now under main Rules 8 and 12–14, check both tracks, verify the start and pass this handoff instruction to each worker.” Verify delivery once. Hourly checks recover missed handoffs only. One-time recovery runs on 27 Dec at 10:31 IST (Opus reset reported for 10:30) and 12:35 IST (five-hour backup) check both pools. Recheck capacity and ownership before dispatch.
+**27 Dec · Immediate dispatch.** On success, failure or blockage, send the evidence and exact next action to the Astra dispatch coordinator (`mcp:launch:c3fc337aa37b668e7aac76bf2d9968cf340f5c9f2c17b0c52f0e2bad34e4faa6`) with `t3_thread_send`, `mode: queue`, `freshContext: true`. Include “Execute the next eligible step now under main Rules 8 and 12–14, check both tracks, verify the start and pass this handoff instruction to each worker.” Verify delivery once. Hourly checks recover missed handoffs only. One-time recovery runs on 27 Dec at 10:31 IST (Opus reset reported for 10:30) 12:35 IST (five-hour backup) and 16:35 IST (nine-hour backup) check both pools. Recheck capacity and ownership before dispatch.
 
 **27 Dec, 07:35 IST · Both backend tracks running on Astra Medium.** Check these threads before any dispatch. Results go to `mcp:launch:c3fc337aa37b668e7aac76bf2d9968cf340f5c9f2c17b0c52f0e2bad34e4faa6`.
 
