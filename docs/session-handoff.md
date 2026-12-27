@@ -4,6 +4,9 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 16:02 IST · Backend performance authorized now.** Keep the current #8 repair. When the #5 diagnostic ends, use the investigation slot immediately for Astra Medium to profile the committed Design backend at `2e23c9db` in a clean separate checkout. Leave the owner's Design checkout and its nine CSS edits untouched. See the [queue](task-queue.md#priority-order). Keep advancing eligible non-UI work while Claude is signed out. Opus still owns UI work and independent review of Astra changes. Never substitute self-review.
+
+
 **27 Dec, 16:01 IST · Continue backend work while Claude sign-in is deferred.** Astra Medium owns both tracks. On completion, failure or blockage, dispatch the next eligible task immediately. Check the live threads first.
 
 - #8 Step 4, `build-timezones-27`, frozen `cbbcb10a`, current head `f3fb00cb`. Linux synthetic coverage improved from 7 to 11 passes out of 18. Continue the two same-source timezone cases. Three cases require scanner packaging and two depend on #11. Verify the combined result separately before independent review.

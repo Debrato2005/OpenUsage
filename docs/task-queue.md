@@ -6,6 +6,11 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 ## Priority order
 
+**27 Dec, 16:02 IST · Backend performance.** Astra Medium owns non-UI work from Design. Measure startup, first Share Story, repeated navigation, scanning, grouped differences and granted project reads with synthetic profiles. Separate Rust, scanner, WebKit and graphics costs. The earlier 212–420 MB observation lacks a controlled PSS comparison. Use OU-NFR-017/018 and AT-52 for qualification. Compare cold and warm reads and preserve cancellation, consent, scope, missing values and exact totals. Check the existing date index and range queries before changing storage. Turn measured bottlenecks into focused regression coverage and reviewed product changes. Keep UI changes with Opus.
+
+Recheck backend findings against current Design before repair. Include the v33 upgrade and export contents, restore revision conflicts, account connection enabling a tool, file selection after lock, late weather and league responses, notification thresholds, and Codex download and file reveal behavior. Distinguish fixed work from remaining defects. Keep SC-071 on hold.
+
+
 **27 Dec, 14:13 IST · Discovery and Secret Service evidence.** #7 Step 4 on `build-discovery-27` at `54dfddcc..6331ad34` passed 129 Linux synthetic checks with one existing ignore. Frozen paths and whitespace passed. Independent Opus review, other platforms and combined #5/#11 checks remain open. #8 now owns the repair track.
 
 At #5 `84529c8a`, existing Linux synthetic evidence showed three fixture failures and one pass. The timeout preceded product deletion. The cause remains unknown. Isolate private Secret Service startup and readiness in a bounded diagnostic before attributing the failure to product code. Keep the frozen checks intact. Resume #5 independent review first after Claude authentication returns.
