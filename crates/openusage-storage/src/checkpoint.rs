@@ -106,8 +106,7 @@ impl Storage {
             transaction
                 .execute_batch("SELECT sqlcipher_export('openusage_checkpoint','main');")
                 .map_err(|_| CheckpointError::Unavailable)?;
-            transaction
-                .execute_batch("PRAGMA openusage_checkpoint.secure_delete=ON; DELETE FROM openusage_checkpoint.private_sync_parts; DELETE FROM openusage_checkpoint.private_sync_state; DELETE FROM openusage_checkpoint.sharing_receipts;")
+            crate::restore_state::strip_attached_copy(&self.revision_scope, &transaction, None)
                 .map_err(|_| CheckpointError::Unavailable)?;
             transaction
                 .pragma_update(Some("openusage_checkpoint"), "user_version", schema_version)

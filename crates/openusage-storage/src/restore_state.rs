@@ -1,7 +1,10 @@
 //! Read current counts, logical size, and an opaque change token from one database snapshot.
 
 use crate::{BackupContentSummary, CURRENT_SCHEMA_VERSION, Storage, StorageError};
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    sync::{Arc, Mutex, Weak},
+};
 
 /// Compare tokens only in Rust. Reopening storage always changes the token's scope.
 /// This detects application writes and commits from other SQLite connections, not hostile file edits.
@@ -26,6 +29,92 @@ impl PartialEq for StorageRevision {
 
 impl Eq for StorageRevision {}
 
+// SQLite counts rows across all attachments, even when the transaction rolls back.
+// Track attached-copy changes per revision scope without unsafe FFI or changing Storage's fields.
+static COPY_CHANGES: Mutex<Vec<(Weak<()>, u64)>> = Mutex::new(Vec::new());
+
+fn copy_changes(scope: &Arc<()>) -> u64 {
+    let mut entries = COPY_CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+    entries.retain(|(existing, _)| existing.strong_count() > 0);
+    if entries.is_empty() {
+        return 0;
+    }
+    let target = Arc::downgrade(scope);
+    entries
+        .iter()
+        .find(|(existing, _)| existing.ptr_eq(&target))
+        .map_or(0, |(_, count)| *count)
+}
+
+fn add_copy_changes(scope: &Arc<()>, delta: u64) {
+    let mut entries = COPY_CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+    entries.retain(|(existing, _)| existing.strong_count() > 0);
+    let target = Arc::downgrade(scope);
+    if let Some((_, count)) = entries
+        .iter_mut()
+        .find(|(existing, _)| existing.ptr_eq(&target))
+    {
+        *count = count.saturating_add(delta);
+    } else {
+        entries.push((target, delta));
+    }
+}
+
+fn live_changes(scope: &Arc<()>, connection: &rusqlite::Connection) -> rusqlite::Result<u64> {
+    connection
+        .total_changes()
+        .checked_sub(copy_changes(scope))
+        .ok_or_else(|| {
+            rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_INTERNAL),
+                None,
+            )
+        })
+}
+
+struct CopyChangeGuard<'a> {
+    scope: &'a Arc<()>,
+    connection: &'a rusqlite::Connection,
+    before: u64,
+}
+
+impl Drop for CopyChangeGuard<'_> {
+    fn drop(&mut self) {
+        let delta = self.connection.total_changes().saturating_sub(self.before);
+        if delta > 0 {
+            add_copy_changes(self.scope, delta);
+        }
+    }
+}
+
+pub(super) fn strip_attached_copy(
+    scope: &Arc<()>,
+    connection: &rusqlite::Connection,
+    names: Option<crate::projects::CopiedNames>,
+) -> rusqlite::Result<()> {
+    let schema = if names.is_some() {
+        "openusage_backup"
+    } else {
+        "openusage_checkpoint"
+    };
+    let _guard = CopyChangeGuard {
+        scope,
+        connection,
+        before: connection.total_changes(),
+    };
+    connection
+        .execute_batch(&format!(
+            "PRAGMA {schema}.secure_delete=ON;
+         DELETE FROM {schema}.private_sync_parts;
+         DELETE FROM {schema}.private_sync_state;
+         DELETE FROM {schema}.sharing_receipts;"
+        ))
+        .and_then(|()| match names {
+            Some(names) => crate::projects::strip_copy(connection, schema, names),
+            None => Ok(()),
+        })
+}
+
 impl StorageRevision {
     pub(crate) fn matches(
         &self,
@@ -36,7 +125,7 @@ impl StorageRevision {
             && self.data_version
                 == connection
                     .pragma_query_value(Some("main"), "data_version", |r| r.get::<_, u32>(0))?
-            && self.total_changes == connection.total_changes()
+            && self.total_changes == live_changes(scope, connection)?
             && self.schema_cookie
                 == connection
                     .pragma_query_value(Some("main"), "schema_version", |r| r.get::<_, u32>(0))?
@@ -113,7 +202,8 @@ impl Storage {
             .checked_mul(page_size)
             .filter(|bytes| *bytes > 0)
             .ok_or(StorageError::ReadFailed)?;
-        let total_changes = transaction.total_changes();
+        let total_changes = live_changes(&self.revision_scope, &transaction)
+            .map_err(|_| StorageError::ReadFailed)?;
         transaction.commit().map_err(|_| StorageError::ReadFailed)?;
         Ok(RestoreState {
             revision: StorageRevision {
