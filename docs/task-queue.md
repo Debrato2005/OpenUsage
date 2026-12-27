@@ -18,7 +18,9 @@ The [five remaining slices](#five-remaining-slices) control dispatch from 27 Dec
 
 ### 1. Local data and recovery
 
-**28 Dec 02:07 IST.** #5 repair resumed from the refrozen fixture. #7 shared-root coverage and fix approved separately, original registration and timestamps require changes. Check the combined head before further repair. Chooser, v33 and restore need Step 3 corrections by their test owners. Backup list frozen at `361fd896` after private setup verification. Initializer review started. See the [active assignments](session-handoff.md#next-step).
+**28 Dec 02:15 IST.** Chooser and v33 Step 3 corrections at `ab654725` and `70b319c0` need runtime baselines. Restore Step 3 resumed. Independent review approved only initializer isolation evidence `bbbccc6a`. Compressed cache `64313994` and Claude scanner `8ac4357a` need test-owner corrections before freeze. Review of `0b0f6de8..c669420b` started.
+
+The read-only Linux trace at `c669420b` found daily output and cache writes lack presence flags. Desktop constructs known values at `desktop/src-tauri/src/local_logs.rs:1701`. Session output loses presence before Rust ingestion. Check absent versus explicit zero through both routes under frozen coverage. No new runtime results. See the [handoff](session-handoff.md#next-step).
 
 **27 Dec 22:24 IST · Linux synthetic evidence.** #7 discovery fix `6331ad34..9261c703` returned both tools once for shared roots. Separate test branch `6331ad34..ed02e509` reproduced both shared-root failures before and passed all three cases after. Independent reviews pending. #6 restore revisions `2e23c9db..64f14c48` reported 13 failures and one pass, including stale previews after cleanup. Chooser `25e14773` had 14 failures. Backup list `361fd896` returned 101 entries without truncation. Review before freeze. The pinned .3 Claude probe reproduced whitespace and escaped-key undercount. Keep compressed cache coverage and missing-counter investigation separate per the live handoff.
 
