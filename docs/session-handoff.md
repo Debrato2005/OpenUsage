@@ -4,13 +4,12 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**27 Dec · #8 awaiting Step 2 and #5 fixture correction assigned.** These assignments supersede earlier entries.
+**27 Dec, 16:13 IST · Scanner coverage and v33 investigation running.** Astra Medium owns both tracks. Claude OAuth refresh failed again. Resume #5 independent review first after sign-in. Keep integration and publication on hold.
 
 - #8 Step 1 on `test-zone-history-27`, `f3fb00cb..c31f2e8b`. Queue independent Opus high review of zone_migration and zone_history before freeze or build. Linux synthetic binaries ran directly after Cargo hit missing desktop/dist. Migration 2 passed and 2 failed, desktop 13 failed. Wrong dates and relabelled unknown zones reproduced. The 440 total was a hypothetical retention error. Review same-date splits, mixed-zone Combined refusal, legacy overlap and scanner identity. Coordinate Design v33, #5, #7, scanner packaging and #11 before acceptance.
-- #5 SC-048 test owner, Astra Medium on `correct-hygiene-bus-27`, base and initial head `84529c8a`. Correct only private Linux service readiness in slice6c_hygiene.rs. Require explicit daemon ownership before ReadAlias, preserve deadlines and deletion checks. Independent Opus approval required before refreeze.
+- #5 SC-048 correction on `correct-hygiene-bus-27`, `84529c8a..af1a4ea7`, awaits independent Opus high approval before refreeze and Step 5. Only slice6c_hygiene.rs changed. See the [queue](task-queue.md#priority-order).
+- Scanner Step 1 on `test-scanner-json-27`, base and initial head `7172822c`. Check L-1f11ar and cover missing daily and session release-pin cases. Require independent Opus review before freeze. Coordinate #5, #8 and #11 packaging and cache verification.
 - Investigation on `range-v33-27`, base and initial head `2e23c9db`. Astra Medium repeats the [one-day read measurements](task-queue.md#priority-order) read-only with a clean isolated v33 storage build. Give #5 heavy checks priority. Leave live Design untouched.
-- Claude JSON undercount confirmed on main scanner in `trace-claude-json-27` at `12b4ae14`. Queue release regression coverage after #5, independent review and combined scanner packaging. Keep #8 and #11 dependencies.
-- #5 Linux synthetic diagnostic at `84529c8a` reproduced a D-Bus activation race once in six runs. Waiting for service ownership first succeeded 12/12. Product deletion remains unverified. Claude sign-in deferred. Preserve review, integration and publication holds.
 
 **27 Dec, 16:02 IST · Backend performance authorized now.** Keep the current #8 repair. When the #5 diagnostic ends, use the investigation slot immediately for Astra Medium to profile the committed Design backend at `2e23c9db` in a clean separate checkout. Leave the owner's Design checkout and its nine CSS edits untouched. See the [queue](task-queue.md#priority-order). Keep advancing eligible non-UI work while Claude is signed out. Opus still owns UI work and independent review of Astra changes. Never substitute self-review.
 
