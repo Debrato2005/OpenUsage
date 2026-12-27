@@ -279,6 +279,7 @@ pub struct Workspace {
     protection: KeyProtection,
     local_deletion_pending: bool,
     restore_preview: RestoreCache,
+    pub(crate) scan_generation: std::sync::Arc<()>,
     profile_removal: Option<profile_removal::PreparedRemoval>,
     provider: ProviderCoordinator,
     activity_sessions: std::collections::BTreeMap<String, (String, Option<std::time::Instant>)>,
@@ -349,6 +350,7 @@ impl Workspace {
             monitoring: monitoring::RuntimeMonitoring::new(provider.start_gate())?,
             connections: connections::Connections::default(),
             restore_preview,
+            scan_generation: Default::default(),
             profile_removal: None,
             provider,
             activity_sessions: Default::default(),
@@ -926,6 +928,15 @@ impl Workspace {
         // accounts under stale grants and a failed restore leaves MCP disabled (OU-DATA-027, OU-PORT-002).
         crate::mcp_settings::clear_grants(&self.directory)?;
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        // Invalidate before either database swap, including a crash before apply returns.
+        self.scan_generation = Default::default();
+        for name in crate::local_logs::SCANNER_FILES {
+            match std::fs::remove_file(self.directory.join(name)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err(CommandError::StorageUnavailable),
+            }
+        }
         let applied = restore::apply(storage, &self.directory, prepared)?;
         // Restored descriptive connection states never restore runtime monitoring permission.
         self.monitoring.reset_after_restore();

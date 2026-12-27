@@ -760,6 +760,18 @@ impl Storage {
         }
     }
 
+    /// A consent change advances updated_at even when the saved observation stays in place.
+    pub fn granted_log_revisions(&self) -> Result<BTreeMap<String, String>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id,updated_at_utc FROM log_sources WHERE consent='granted'")
+            .map_err(|_| LocalLogError::ReadFailed)?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .and_then(|rows| rows.collect())
+            .map_err(|_| LocalLogError::ReadFailed)
+    }
+
     /// All sources, ordered by tool and folder.
     pub fn log_sources(&self) -> Result<Vec<LogSource>> {
         let mut statement = self
