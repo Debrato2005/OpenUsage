@@ -4,6 +4,8 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 06:57 IST · Account restriction overrides older entries.** Never dispatch any work to `antigravity_3` without explicit new owner approval. No Neon. Do not resume the quota-stopped Helium #5 and #6 threads there. Preserve the two uncommitted scanner test files on `correct-cache-27`. Astra Medium is back on #6 and #8. Check actual live status before dispatch. #11 price coverage is next in the investigation slot once #8 finishes, with Opus review ahead of #1–4.
+
 **27 Dec, 06:29 IST · New launch target and #11.** The owner moved the launch to [Monday 28 December, 17:00 IST](task-queue.md#priority-order), with agent work done that morning. [#11 Current model prices and cache savings](task-queue.md#current-model-prices) is a new launch fix. When Astra returns at 10:06 IST, the hourly run launches its Step 1 tests on Astra Medium, in a new worktree from local `main`, before it resumes the #8 review. #6 and #5 continue unchanged.
 
 **27 Dec, 06:20 IST · #10 finished, #5 Step 3 dispatched.** #10 is [reachable by trace, low priority](task-queue.md#priority-order) and queued after #8. The second track now takes the #5 scanner cache test corrections: Helium `xhigh` on `antigravity_3`, a new thread in `correct-cache-27` from `274f0c28`, because the original thread's account is capped until 2 January. This replaces the 19:35 IST wait for #5 below. #7 follows it. #6 stays the active repair, and both share the heavy lock.
