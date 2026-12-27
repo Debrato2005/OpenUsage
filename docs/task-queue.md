@@ -6,6 +6,12 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 ## Priority order
 
+**27 Dec · Linux synthetic profiling at Design `2e23c9db`.** The main scanner `86d6ccf6` returned 4,700 tokens for a compact Claude record and zero with spaces after colons in both daily and session output. Spaces after commas alone preserved 4,700. Verify field sensitivity and application impact. Design scanner `3f8e2677` was unavailable.
+
+A debug v32 artifact of uncertain provenance showed a one-day granted project read growing from 0.246 to 25.545 ms warm median and 41,533 to 7,338,433 cumulative allocated bytes over 12 to 4,800 saved days after rescanning one day. The output stayed at one day and one session. Storage local_periods.rs:902 hydrates all differences before local_usage_read.rs:397 filters. Repeat with verified v33 storage before a scoped query change. Cover excluded and unplaced differences, missing values, exact totals and grants. Preserve the existing date index.
+
+Software WebKit with synthetic IPC took 375 ms on first Story open and 70 ms on reopen. Content PSS rose from 278 to 378 MiB with 26 canvases. Leave thumbnail work to Design. Native startup, graphics attribution and release qualification remain open. The desktop build failed with stale dependencies.
+
 **27 Dec, 16:02 IST · Backend performance.** Astra Medium owns non-UI work from Design. Measure startup, first Share Story, repeated navigation, scanning, grouped differences and granted project reads with synthetic profiles. Separate Rust, scanner, WebKit and graphics costs. The earlier 212–420 MB observation lacks a controlled PSS comparison. Use OU-NFR-017/018 and AT-52 for qualification. Compare cold and warm reads and preserve cancellation, consent, scope, missing values and exact totals. Check the existing date index and range queries before changing storage. Turn measured bottlenecks into focused regression coverage and reviewed product changes. Keep UI changes with Opus.
 
 Recheck backend findings against current Design before repair. Include the v33 upgrade and export contents, restore revision conflicts, account connection enabling a tool, file selection after lock, late weather and league responses, notification thresholds, and Codex download and file reveal behavior. Distinguish fixed work from remaining defects. Keep SC-071 on hold.
