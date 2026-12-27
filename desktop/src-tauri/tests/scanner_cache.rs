@@ -20,7 +20,7 @@ use openusage_desktop::{
     service::Memory,
     workspace::{StorageState, Workspace},
 };
-use openusage_storage::{LogConsent, ProjectName, SavedNames, Storage};
+use openusage_storage::{LogConsent, LogSource, ProjectName, SavedNames, Storage};
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -47,7 +47,6 @@ const T3: &str = "2026-12-19T16:00:00.000Z";
 const T4: &str = "2026-12-19T17:00:00.000Z";
 const T5: &str = "2026-12-19T18:00:00.000Z";
 const T6: &str = "2026-12-19T19:00:00.000Z";
-const DEFAULT_MAIN_CCUSAGE: &str = "/home/debrato/Projects/OpenUsage/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu";
 const DEVICE_ID: &str = "88888888-8888-4888-8888-888888888809";
 const SYNC_TOKEN: &str = "ou1.809.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -85,10 +84,13 @@ fn require_non_root() {
 fn pinned_ccusage() -> PathBuf {
     let path = env::var_os("OPENUSAGE_NATIVE_CCUSAGE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAIN_CCUSAGE));
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("binaries/openusage-ccusage-x86_64-unknown-linux-gnu")
+        });
     assert!(
         path.is_file(),
-        "pinned ccusage binary missing at {}",
+        "pinned ccusage binary missing at {} (set OPENUSAGE_NATIVE_CCUSAGE or provision desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu)",
         path.display()
     );
     let expected = openusage_locallogs::pinned_sha256_here().expect("platform has pinned ccusage");
@@ -199,7 +201,10 @@ fn register_scan_listener() -> mpsc::Receiver<bool> {
     rx
 }
 
-fn open_service(start_immediately: bool) -> (WorkspaceService, mpsc::Receiver<bool>) {
+fn open_service_at(
+    dir: PathBuf,
+    start_immediately: bool,
+) -> (WorkspaceService, mpsc::Receiver<bool>) {
     let rx = register_scan_listener();
     let memory = if start_immediately {
         Memory::default()
@@ -209,7 +214,7 @@ fn open_service(start_immediately: bool) -> (WorkspaceService, mpsc::Receiver<bo
         memory
     };
     let svc = WorkspaceService::start(memory, false);
-    let mut ws = Workspace::with_services(ws_dir(), svc.1.clone(), svc.2.clone()).unwrap();
+    let mut ws = Workspace::with_services(dir, svc.1.clone(), svc.2.clone()).unwrap();
     let state = ws
         .bootstrap_with_key(|| Ok(Some(Zeroizing::new(KEY))))
         .storage;
@@ -222,13 +227,22 @@ fn open_service(start_immediately: bool) -> (WorkspaceService, mpsc::Receiver<bo
     (svc, rx)
 }
 
-fn setup_workspace_db(home: &Path) {
-    let ws = home.join("workspace");
+fn open_service(start_immediately: bool) -> (WorkspaceService, mpsc::Receiver<bool>) {
+    open_service_at(ws_dir(), start_immediately)
+}
+
+fn setup_workspace_db_at(ws: &Path) {
+    fs::create_dir_all(ws).unwrap();
+    fs::set_permissions(ws, fs::Permissions::from_mode(0o700)).unwrap();
     let storage = Storage::create(&ws.join("openusage.db"), &KEY).unwrap();
     drop(storage);
 }
 
-fn wait_scan_done(svc: &WorkspaceService, rx: &mpsc::Receiver<bool>) {
+fn setup_workspace_db(home: &Path) {
+    setup_workspace_db_at(&home.join("workspace"));
+}
+
+fn wait_scan_done(svc: &WorkspaceService, rx: &mpsc::Receiver<bool>) -> bool {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let remain = deadline.saturating_duration_since(Instant::now());
@@ -237,18 +251,21 @@ fn wait_scan_done(svc: &WorkspaceService, rx: &mpsc::Receiver<bool>) {
             "timed out waiting for scan worker: {:?}",
             local_logs::load_local_logs(Some(&json!({})), svc)
         );
-        let _ = rx
+        let changed = rx
             .recv_timeout(remain)
             .expect("scan worker did not emit completion");
         if logs_view(svc)["scan"]["state"] != "running" {
-            return;
+            return changed;
         }
     }
 }
 
 fn force_scan(svc: &WorkspaceService, rx: &mpsc::Receiver<bool>) {
     local_logs::scan_local_logs(Some(&json!({})), svc).unwrap();
-    wait_scan_done(svc, rx);
+    assert!(
+        wait_scan_done(svc, rx),
+        "forced scan must emit changed=true"
+    );
 }
 
 fn logs_view(svc: &WorkspaceService) -> Value {
@@ -489,30 +506,98 @@ fn source_id(tool: &str) -> String {
         .id
 }
 
-fn single_fingerprint(ws_dir: &Path, tool: &str) -> Value {
-    let map = read_json_file(&ws_dir.join(FINGERPRINT_FILE));
-    let obj = map.as_object().unwrap();
+fn source_row(ws_dir: &Path, tool: &str, folder: &Path) -> LogSource {
+    let storage = Storage::open(&ws_dir.join("openusage.db"), &KEY).unwrap();
+    let want = folder.to_str().unwrap();
+    storage
+        .log_sources()
+        .unwrap()
+        .into_iter()
+        .find(|s| s.tool == tool && s.folder == want)
+        .unwrap_or_else(|| panic!("missing source for {tool} at {want}"))
+}
+
+fn source_updated_at_utc(ws_dir: &Path, sid: &str) -> String {
+    let conn = rusqlite::Connection::open(ws_dir.join("openusage.db")).unwrap();
+    let hex: String = KEY.iter().map(|b| format!("{b:02x}")).collect();
+    conn.pragma_update(None, "key", format!("x'{hex}'"))
+        .unwrap();
+    conn.query_row(
+        "SELECT updated_at_utc FROM log_sources WHERE id = ?1",
+        [sid],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+fn source_total(ws_dir: &Path, sid: &str) -> u64 {
+    let storage = Storage::open(&ws_dir.join("openusage.db"), &KEY).unwrap();
+    storage
+        .local_usage_days(DAY, DAY)
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.log_source_id == sid)
+        .map(|row| row.counts.total_tokens)
+        .sum()
+}
+
+fn fingerprint_for_folder(ws_dir: &Path, tool: &str, folder: &Path) -> Option<Value> {
+    let path = ws_dir.join(FINGERPRINT_FILE);
+    if !path.try_exists().unwrap() {
+        return None;
+    }
+    let map = read_json_file(&path);
+    let obj = map.as_object().expect("fingerprint map");
+    let prefix = format!("{tool}\0");
+    let want = folder.to_str().unwrap();
+    let mut matches = obj
+        .iter()
+        .filter(|(k, _)| k.starts_with(&prefix) && k.split('\0').any(|part| part == want))
+        .map(|(_, v)| v);
+    let fp = matches.next()?;
+    assert!(
+        fp.is_object() && matches.all(|v| v == fp),
+        "ambiguous {tool} fingerprints: {map}"
+    );
+    Some(fp.clone())
+}
+
+fn single_fingerprint_opt(ws_dir: &Path, tool: &str) -> Option<Value> {
+    let path = ws_dir.join(FINGERPRINT_FILE);
+    if !path.try_exists().unwrap() {
+        return None;
+    }
+    let map = read_json_file(&path);
+    let obj = map.as_object().expect("fingerprint map");
     obj.iter()
         .find(|(k, _)| k.starts_with(&format!("{tool}\0")))
         .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| panic!("missing fingerprint for {tool}: {map}"))
+}
+
+fn single_fingerprint(ws_dir: &Path, tool: &str) -> Value {
+    single_fingerprint_opt(ws_dir, tool)
+        .unwrap_or_else(|| panic!("missing fingerprint for {tool} in {}", ws_dir.display()))
 }
 
 fn read_checks(ws_dir: &Path) -> Value {
     let path = ws_dir.join(CHECK_FILE);
-    if !path.exists() {
+    if !path.try_exists().unwrap() {
         Value::Null
     } else {
         read_json_file(&path)
     }
 }
 
-fn assert_no_check_for(ws_dir: &Path, source: &str, scan_at: &str, checked_at: &str) {
+fn check_for_source(ws_dir: &Path, source: &str) -> Option<Value> {
     let checks = read_checks(ws_dir);
-    if let Some(entry) = checks.get(source) {
+    checks.get(source).cloned()
+}
+
+fn assert_no_check_for(ws_dir: &Path, source: &str, scan_at: &str, checked_at: &str) {
+    if let Some(entry) = check_for_source(ws_dir, source) {
         assert!(
             !(entry["scan_at_utc"] == scan_at && entry["checked_at_utc"] == checked_at),
-            "log-checks.v1.json falsely confirmed scan {scan_at} unchanged at {checked_at}: {checks}"
+            "log-checks.v1.json falsely confirmed scan {scan_at} unchanged at {checked_at}: {entry}"
         );
     }
 }
@@ -625,7 +710,7 @@ fn trigger_wake_claim(root: &Path, svc: &WorkspaceService, case: &str) {
 fn same_width_edit_on_older_file_must_rescan() {
     if let Some(phase) = in_phase() {
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        assert!(wait_scan_done(&svc, &rx));
         let usage = usage_view(&svc);
         let status = tool_status(&svc);
         let entry = tool_entry(&status, "claude");
@@ -704,7 +789,7 @@ fn same_width_edit_on_older_file_must_rescan() {
 fn same_width_decrease_on_older_file_must_record_logs_gone() {
     if let Some(phase) = in_phase() {
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        assert!(wait_scan_done(&svc, &rx));
         let usage = usage_view(&svc);
         if phase == "scan1" {
             assert_eq!(usage_total(&usage, "claude").as_deref(), Some("60"));
@@ -778,7 +863,7 @@ fn fingerprint_change_and_manual_recovery_controls() {
         match phase.as_str() {
             "scan1" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("50")
@@ -799,7 +884,7 @@ fn fingerprint_change_and_manual_recovery_controls() {
             }
             "size_and_mtime_change" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("420")
@@ -812,7 +897,7 @@ fn fingerprint_change_and_manual_recovery_controls() {
             }
             "delete_logs_gone" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 let usage = usage_view(&svc);
                 assert_eq!(usage_total(&usage, "claude").as_deref(), Some("420"));
                 assert!(usage_logs_gone(&usage, "claude"));
@@ -827,7 +912,7 @@ fn fingerprint_change_and_manual_recovery_controls() {
             }
             "corrupt_cache" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("420")
@@ -836,11 +921,22 @@ fn fingerprint_change_and_manual_recovery_controls() {
                     tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
                     T5
                 );
+                let fp_bytes = fs::read(ws_dir().join(FINGERPRINT_FILE)).unwrap();
+                let parsed: Value = serde_json::from_slice(&fp_bytes).unwrap();
+                assert!(
+                    parsed
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .any(|k| k.starts_with("claude\0")),
+                    "expected matching claude entry after corrupt_cache rebuild: {parsed}"
+                );
+                fs::write(phase_root().join("valid-fp.json"), &fp_bytes).unwrap();
                 assert!(svc.quit());
             }
             "oversized_cache" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("420")
@@ -849,6 +945,7 @@ fn fingerprint_change_and_manual_recovery_controls() {
                     tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
                     T6
                 );
+                assert_no_check_for(&ws_dir(), &source_id("claude"), T5, T6);
                 assert!(svc.quit());
             }
             other => panic!("unexpected phase {other}"),
@@ -924,11 +1021,14 @@ fn fingerprint_change_and_manual_recovery_controls() {
             web_origin: None,
         },
     );
-    fs::write(
-        home.join("workspace").join(FINGERPRINT_FILE),
-        vec![b' '; 256 * 1024 + 1],
-    )
-    .unwrap();
+    let mut padded = fs::read(root.join("valid-fp.json")).unwrap();
+    let expected_parsed: Value = serde_json::from_slice(&padded).unwrap();
+    assert!(padded.len() <= 256 * 1024);
+    padded.resize(256 * 1024 + 1, b' ');
+    let reparsed: Value =
+        serde_json::from_slice(&padded).expect("padded oversized cache must remain valid JSON");
+    assert_eq!(reparsed, expected_parsed);
+    fs::write(home.join("workspace").join(FINGERPRINT_FILE), &padded).unwrap();
     run_phase(
         "oversized_cache",
         &PhaseEnv {
@@ -951,7 +1051,7 @@ fn restore_archive_a_with_b_logs_must_rebuild_on_non_forced_pass() {
         match phase.as_str() {
             "scan_a" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("10000")
@@ -967,7 +1067,7 @@ fn restore_archive_a_with_b_logs_must_rebuild_on_non_forced_pass() {
             }
             "scan_b" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("35000")
@@ -997,7 +1097,7 @@ fn restore_archive_a_with_b_logs_must_rebuild_on_non_forced_pass() {
             }
             "post_restore_non_forced" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 let usage = usage_view(&svc);
                 let status = tool_status(&svc);
                 let sid = source_id("claude");
@@ -1012,6 +1112,13 @@ fn restore_archive_a_with_b_logs_must_rebuild_on_non_forced_pass() {
                     usage_total(&usage, "claude").as_deref(),
                     Some("35000"),
                     "OU-LOG-024/028: non-forced pass after restoring A must rebuild B's 35000 logs"
+                );
+                let rebuilt_rate = expected_rate(35_000, "2026-12-18T00:00:00.000Z", T4);
+                assert_ne!(rebuilt_rate, "0.0");
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(rebuilt_rate.as_str()),
+                    "SC-059: rebuilt B totals at T4 must report exact positive rate {rebuilt_rate}"
                 );
                 assert_eq!(tool_entry(&status, "claude")["lastScanAtUtc"], T4);
                 assert!(svc.quit());
@@ -1079,7 +1186,7 @@ fn restore_archive_manual_recovery_and_legitimate_unchanged_check_control() {
         match phase.as_str() {
             "scan_a" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("10000")
@@ -1090,7 +1197,7 @@ fn restore_archive_manual_recovery_and_legitimate_unchanged_check_control() {
             }
             "unchanged_warm" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
                     T1
@@ -1110,7 +1217,7 @@ fn restore_archive_manual_recovery_and_legitimate_unchanged_check_control() {
             }
             "scan_b" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("35000")
@@ -1208,13 +1315,13 @@ fn restore_checkpoint_with_newer_logs_must_rebuild_on_non_forced_pass() {
         match phase.as_str() {
             "scan_a" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 create_backup(&svc, "archive_a.name");
                 assert!(svc.quit());
             }
             "scan_b" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("35000")
@@ -1234,7 +1341,7 @@ fn restore_checkpoint_with_newer_logs_must_rebuild_on_non_forced_pass() {
             }
             "scan_c" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("45000")
@@ -1261,7 +1368,7 @@ fn restore_checkpoint_with_newer_logs_must_rebuild_on_non_forced_pass() {
             }
             "post_checkpoint_non_forced" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 let sid = source_id("claude");
                 assert_no_check_for(&ws_dir(), &sid, T2, T5);
                 assert_eq!(
@@ -1350,6 +1457,134 @@ fn restore_checkpoint_with_newer_logs_must_rebuild_on_non_forced_pass() {
 }
 
 // ---------------------------------------------------------------------------
+// 6b. Restore different contents with equal scan timestamps (RED on ccba33ba)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn restore_different_contents_with_equal_scan_timestamp_must_rebuild() {
+    if let Some(phase) = in_phase() {
+        match phase.as_str() {
+            "scan_a" => {
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                assert_eq!(
+                    usage_total(&usage_view(&svc), "claude").as_deref(),
+                    Some("10000")
+                );
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T1
+                );
+                create_backup(&svc, "archive_a.name");
+                assert!(svc.quit());
+            }
+            "scan_b_same_ts" => {
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                assert_eq!(
+                    usage_total(&usage_view(&svc), "claude").as_deref(),
+                    Some("35000")
+                );
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T1
+                );
+                assert!(svc.quit());
+            }
+            "restore_a_same_ts" => {
+                let (svc, _rx) = open_service(false);
+                restore_archive(&svc, "archive_a.name");
+                assert_eq!(
+                    usage_total(&usage_view(&svc), "claude").as_deref(),
+                    Some("10000")
+                );
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T1
+                );
+                assert!(svc.quit());
+            }
+            "post_restore_non_forced" => {
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                let usage = usage_view(&svc);
+                let status = tool_status(&svc);
+                let sid = source_id("claude");
+                assert_no_check_for(&ws_dir(), &sid, T1, T2);
+                let stale_rate = expected_rate(10_000, "2026-12-18T00:00:00.000Z", T2);
+                assert_ne!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(stale_rate.as_str()),
+                    "SC-059: equal-timestamp restore must not advance stale A freshness ({stale_rate})"
+                );
+                assert_eq!(
+                    usage_total(&usage, "claude").as_deref(),
+                    Some("35000"),
+                    "OU-LOG-024/028: restoring different content with equal last_scan_at_utc must rebuild B's 35000"
+                );
+                let rebuilt_rate = expected_rate(35_000, "2026-12-18T00:00:00.000Z", T2);
+                assert_ne!(rebuilt_rate, "0.0");
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(rebuilt_rate.as_str())
+                );
+                assert_eq!(tool_entry(&status, "claude")["lastScanAtUtc"], T2);
+                assert!(svc.quit());
+            }
+            other => panic!("unexpected phase {other}"),
+        }
+        return;
+    }
+
+    let (_tmp, root) = new_private_root();
+    let scanner = pinned_ccusage();
+    let home = root.join("home");
+    setup_workspace_db(&home);
+    write_claude_session(&home, "-synthetic-alpha", "a.jsonl", 1, 10_000);
+    run_phase(
+        "scan_a",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T1),
+            scanner: &scanner,
+            fixture: None,
+            web_origin: None,
+        },
+    );
+    write_claude_session(&home, "-synthetic-alpha", "b.jsonl", 2, 25_000);
+    run_phase(
+        "scan_b_same_ts",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T1),
+            scanner: &scanner,
+            fixture: None,
+            web_origin: None,
+        },
+    );
+    run_phase(
+        "restore_a_same_ts",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T1),
+            scanner: &scanner,
+            fixture: None,
+            web_origin: None,
+        },
+    );
+    run_phase(
+        "post_restore_non_forced",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T2),
+            scanner: &scanner,
+            fixture: None,
+            web_origin: None,
+        },
+    );
+}
+
+// ---------------------------------------------------------------------------
 // 7. Warm cache with missing scanner executable (RED on ccba33ba)
 // ---------------------------------------------------------------------------
 
@@ -1357,8 +1592,9 @@ fn restore_checkpoint_with_newer_logs_must_rebuild_on_non_forced_pass() {
 fn warm_cache_missing_scanner_must_report_failure() {
     if let Some(phase) = in_phase() {
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        let changed = wait_scan_done(&svc, &rx);
         if phase == "warm" {
+            assert!(changed);
             assert_eq!(
                 usage_total(&usage_view(&svc), "claude").as_deref(),
                 Some("10000")
@@ -1368,7 +1604,23 @@ fn warm_cache_missing_scanner_must_report_failure() {
             let sid = source_id("claude");
             assert_no_check_for(&ws_dir(), &sid, T1, T2);
             let status = tool_status(&svc);
+            let usage = usage_view(&svc);
             let logs = logs_view(&svc);
+            assert_eq!(
+                usage_total(&usage, "claude").as_deref(),
+                Some("10000"),
+                "OU-LOG-011/028: missing scanner must retain saved total"
+            );
+            assert_eq!(
+                tool_entry(&status, "claude")["lastScanAtUtc"].as_str(),
+                Some(T1),
+                "SC-059: missing scanner must retain source scan time T1"
+            );
+            assert_eq!(
+                rate_for(&usage, "claude").as_deref(),
+                Some(expected_rate(10_000, "2026-12-18T00:00:00.000Z", T1).as_str()),
+                "SC-059: missing scanner must keep exact T1 token rate"
+            );
             assert_eq!(
                 status["failedTools"],
                 json!(["claude"]),
@@ -1376,6 +1628,10 @@ fn warm_cache_missing_scanner_must_report_failure() {
             );
             assert_eq!(tool_entry(&status, "claude")["scanFailed"], true);
             assert_eq!(logs["scan"]["state"], "failed");
+            assert!(
+                !changed,
+                "failed non-forced scan with no new observation must emit changed=false"
+            );
         }
         assert!(svc.quit());
         return;
@@ -1418,8 +1674,9 @@ fn warm_cache_missing_scanner_must_report_failure() {
 fn warm_cache_replaced_scanner_must_fail_without_advancing_freshness() {
     if let Some(phase) = in_phase() {
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        let changed = wait_scan_done(&svc, &rx);
         if phase == "warm" {
+            assert!(changed);
             assert_eq!(
                 usage_total(&usage_view(&svc), "claude").as_deref(),
                 Some("10000")
@@ -1438,11 +1695,31 @@ fn warm_cache_replaced_scanner_must_fail_without_advancing_freshness() {
                 "OU-LOG-005/SC-059: replaced scanner must not advance tokenRates freshness to {T2}"
             );
             assert_eq!(
+                usage_total(&usage, "claude").as_deref(),
+                Some("10000"),
+                "OU-LOG-011/028: replaced scanner must retain saved total"
+            );
+            assert_eq!(
+                tool_entry(&status, "claude")["lastScanAtUtc"].as_str(),
+                Some(T1),
+                "SC-059: replaced scanner must retain source scan time T1"
+            );
+            assert_eq!(
+                rate_for(&usage, "claude").as_deref(),
+                Some(expected_rate(10_000, "2026-12-18T00:00:00.000Z", T1).as_str()),
+                "SC-059: replaced scanner must keep exact T1 token rate"
+            );
+            assert_eq!(
                 status["failedTools"],
                 json!(["claude"]),
                 "OU-LOG-005/028: warm cache with replaced scanner must report failure: {status}"
             );
+            assert_eq!(tool_entry(&status, "claude")["scanFailed"], true);
             assert_eq!(logs_view(&svc)["scan"]["state"], "failed");
+            assert!(
+                !changed,
+                "failed non-forced scan with no new observation must emit changed=false"
+            );
         }
         assert!(svc.quit());
         return;
@@ -1488,7 +1765,7 @@ fn forced_launch_rejects_replaced_scanner_control() {
     if let Some(phase) = in_phase() {
         if phase == "warm" {
             let (svc, rx) = open_service(true);
-            wait_scan_done(&svc, &rx);
+            assert!(wait_scan_done(&svc, &rx));
             assert_eq!(
                 usage_total(&usage_view(&svc), "claude").as_deref(),
                 Some("10000")
@@ -1562,13 +1839,12 @@ fn forced_launch_rejects_replaced_scanner_control() {
 fn warm_cache_unreadable_file_must_mark_incomplete_without_advancing_check() {
     if let Some(phase) = in_phase() {
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        let changed = wait_scan_done(&svc, &rx);
         let status = tool_status(&svc);
+        let usage = usage_view(&svc);
         if phase == "warm" {
-            assert_eq!(
-                usage_total(&usage_view(&svc), "claude").as_deref(),
-                Some("10000")
-            );
+            assert!(changed);
+            assert_eq!(usage_total(&usage, "claude").as_deref(), Some("10000"));
             assert_ne!(tool_entry(&status, "claude")["incomplete"], true);
         } else {
             assert_eq!(
@@ -1577,6 +1853,25 @@ fn warm_cache_unreadable_file_must_mark_incomplete_without_advancing_check() {
                 "OU-LOG-027: unreadable file must mark tool incomplete"
             );
             assert_no_check_for(&ws_dir(), &source_id("claude"), T1, T2);
+            assert_eq!(
+                usage_total(&usage, "claude").as_deref(),
+                Some("10000"),
+                "OU-LOG-011/027: unreadable file must retain saved total"
+            );
+            assert_eq!(
+                tool_entry(&status, "claude")["lastScanAtUtc"].as_str(),
+                Some(T1),
+                "SC-059: unreadable file must retain source scan time T1"
+            );
+            assert_eq!(
+                rate_for(&usage, "claude").as_deref(),
+                Some(expected_rate(10_000, "2026-12-18T00:00:00.000Z", T1).as_str()),
+                "SC-059: unreadable file must keep exact T1 token rate"
+            );
+            assert!(
+                !changed,
+                "failed non-forced scan on unreadable file with no new observation must emit changed=false"
+            );
         }
         assert!(svc.quit());
         return;
@@ -1623,10 +1918,11 @@ fn warm_cache_unreadable_file_must_mark_incomplete_without_advancing_check() {
 fn unreadable_directory_and_compressed_archive_controls() {
     if let Some(phase) = in_phase() {
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        let changed = wait_scan_done(&svc, &rx);
         let status = tool_status(&svc);
         match phase.as_str() {
             "warm" => {
+                assert!(changed);
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("10000")
@@ -1634,7 +1930,19 @@ fn unreadable_directory_and_compressed_archive_controls() {
                 assert_ne!(tool_entry(&status, "claude")["incomplete"], true);
             }
             "unreadable_dir" => {
-                assert_eq!(tool_entry(&status, "claude")["incomplete"], true);
+                let entry = tool_entry(&status, "claude");
+                assert_eq!(entry["incomplete"], true);
+                let at = entry["lastScanAtUtc"].as_str().unwrap();
+                assert!(matches!(at, T1 | T2));
+                assert_eq!(
+                    changed,
+                    at == T2,
+                    "only a finished directory scan moves the rate"
+                );
+                assert_eq!(
+                    rate_for(&usage_view(&svc), "claude"),
+                    Some(expected_rate(10_000, "2026-12-18T00:00:00.000Z", at))
+                );
                 assert_no_check_for(&ws_dir(), &source_id("claude"), T1, T2);
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
@@ -1642,6 +1950,7 @@ fn unreadable_directory_and_compressed_archive_controls() {
                 );
             }
             "compressed_archive" => {
+                assert!(changed);
                 assert_eq!(tool_entry(&status, "claude")["incomplete"], true);
             }
             other => panic!("unexpected phase {other}"),
@@ -1707,29 +2016,79 @@ fn in_memory_cache_reuse_after_disk_cache_removed_and_restore() {
         let root = phase_root();
         let home = phase_home();
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        assert!(wait_scan_done(&svc, &rx));
         assert_eq!(
             usage_total(&usage_view(&svc), "claude").as_deref(),
             Some("10000")
         );
+        let sid = source_id("claude");
+        let a_scan_at = tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let fp_a = single_fingerprint_opt(&ws_dir(), "claude")
+            .expect("A fingerprint must persist on disk");
         create_backup(&svc, "archive_a.name");
 
         // Advance logs to B and wake the same live worker (force = false) so its in-memory cache holds B.
         write_claude_session(&home, "-synthetic-alpha", "b.jsonl", 2, 25_000);
         trigger_wake_claim(&root, &svc, "valid");
-        wait_scan_done(&svc, &rx);
+        assert!(wait_scan_done(&svc, &rx));
         assert_eq!(
             usage_total(&usage_view(&svc), "claude").as_deref(),
             Some("35000")
         );
+        assert_eq!(
+            source_total(&ws_dir(), &sid),
+            35_000,
+            "B total must persist in SQLite before testing same-worker cache reuse"
+        );
+        let fp_b = single_fingerprint_opt(&ws_dir(), "claude")
+            .expect("B fingerprint must persist on disk");
+        assert_ne!(fp_b, fp_a, "B fingerprint must differ from A fingerprint");
+        let b_scan_at = tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            b_scan_at > a_scan_at,
+            "B scan timestamp must advance past A scan timestamp"
+        );
 
-        // Remove disk cache files and restore A on the same live worker, then re-enable sync so
-        // native_sync_tick delivers a genuine non-forced scanner.wake() pass.
+        assert!(check_for_source(&ws_dir(), &sid).is_none());
+        trigger_wake_claim(&root, &svc, "valid after restart");
+        assert!(
+            wait_scan_done(&svc, &rx),
+            "unchanged same-worker hit must emit changed=true per SC-059"
+        );
+        assert_eq!(
+            usage_total(&usage_view(&svc), "claude").as_deref(),
+            Some("35000")
+        );
+        assert_eq!(
+            tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"].as_str(),
+            Some(b_scan_at.as_str()),
+            "same-worker hit must reuse B scan timestamp without rescanning"
+        );
+        let check_b = check_for_source(&ws_dir(), &sid)
+            .expect("same-worker unchanged hit must persist log-checks.v1.json");
+        assert_eq!(check_b["scan_at_utc"].as_str(), Some(b_scan_at.as_str()));
+        assert!(
+            check_b["checked_at_utc"].as_str().unwrap() >= b_scan_at.as_str(),
+            "same-worker check must not predate B scan: {check_b}"
+        );
+
         // Forget private_sync_state solely around restore_archive to bypass the separate
-        // checkpoint.rs:109-111 / restore_state.rs:36 StaleRestorePreview bug (logged in
+        // checkpoint.rs:109-111 / restore_state.rs:36 StaleRestorePreview bug (#6, logged in
         // scanner_cache_paths.md).
-        let _ = fs::remove_file(ws_dir().join(FINGERPRINT_FILE));
-        let _ = fs::remove_file(ws_dir().join(CHECK_FILE));
+        let fp_path = ws_dir().join(FINGERPRINT_FILE);
+        let check_path = ws_dir().join(CHECK_FILE);
+        assert!(fp_path.is_file());
+        fs::remove_file(&fp_path).unwrap();
+        assert!(!fp_path.try_exists().unwrap());
+        assert!(check_path.is_file());
+        fs::remove_file(&check_path).unwrap();
+        assert!(!check_path.try_exists().unwrap());
         {
             let mut storage = Storage::open(&ws_dir().join("openusage.db"), &KEY).unwrap();
             let id = Uuid::parse_str(DEVICE_ID).unwrap();
@@ -1740,14 +2099,33 @@ fn in_memory_cache_reuse_after_disk_cache_removed_and_restore() {
             usage_total(&usage_view(&svc), "claude").as_deref(),
             Some("10000")
         );
+        assert_eq!(
+            tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"].as_str(),
+            Some(a_scan_at.as_str())
+        );
         enroll_sync_keys(&root, &env::var("OPENUSAGE_NATIVE_WEB_ORIGIN").unwrap());
-        trigger_wake_claim(&root, &svc, "valid after restart");
-        wait_scan_done(&svc, &rx);
+        trigger_wake_claim(&root, &svc, "valid");
+        assert!(wait_scan_done(&svc, &rx));
 
+        if let Some(entry) = check_for_source(&ws_dir(), &sid) {
+            assert_ne!(
+                entry["scan_at_utc"].as_str(),
+                Some(a_scan_at.as_str()),
+                "log-checks.v1.json falsely confirmed restored A unchanged after live worker wake: {entry}"
+            );
+        }
         assert_eq!(
             usage_total(&usage_view(&svc), "claude").as_deref(),
             Some("35000"),
             "OU-LOG-024/028: live LocalLogWorker must not reuse stale in-memory FingerprintCache after disk cache removal and restore A"
+        );
+        let after_at = tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            after_at > a_scan_at,
+            "post-restore wake must advance lastScanAtUtc past {a_scan_at}, got {after_at}"
         );
         assert!(svc.quit());
         return;
@@ -1773,57 +2151,107 @@ fn in_memory_cache_reuse_after_disk_cache_removed_and_restore() {
 }
 
 // ---------------------------------------------------------------------------
-// 13. Grant/re-grant without forced pass reuses stale fingerprint (RED)
+// 13. Same-ID withdrawal & regrant on unchanged logs without force (RED)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn grant_regrant_without_force_must_not_reuse_stale_fingerprint() {
     if let Some(phase) = in_phase() {
+        let folder = phase_home().join(".claude");
         match phase.as_str() {
-            "scan_a" => {
+            "scan1" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
-                    Some("10000")
-                );
-                create_backup(&svc, "archive_a.name");
-                assert!(svc.quit());
-            }
-            "scan_b" => {
-                let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
-                assert_eq!(
-                    usage_total(&usage_view(&svc), "claude").as_deref(),
-                    Some("35000")
-                );
-                assert!(svc.quit());
-            }
-            "restore_and_regrant" => {
-                let (svc, _rx) = open_service(false);
-                restore_archive(&svc, "archive_a.name");
-                assert!(svc.quit());
-                let folder = phase_home().join(".claude").to_string_lossy().into_owned();
-                let mut storage = Storage::open(&ws_dir().join("openusage.db"), &KEY).unwrap();
-                storage
-                    .save_log_choices(&[("claude", &folder, Some(LogConsent::Withdrawn))], T3)
-                    .unwrap();
-                storage
-                    .save_log_choices(&[("claude", &folder, Some(LogConsent::Granted))], T4)
-                    .unwrap();
-            }
-            "post_regrant_non_forced" => {
-                let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
-                assert_no_check_for(&ws_dir(), &source_id("claude"), T1, T5);
-                assert_eq!(
-                    usage_total(&usage_view(&svc), "claude").as_deref(),
-                    Some("35000"),
-                    "OU-LOG-028: non-forced pass after new grant generation must rebuild instead of reusing prior fingerprint"
+                    Some("50")
                 );
                 assert_eq!(
                     tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
-                    T5
+                    T1
+                );
+                let row = source_row(&ws_dir(), "claude", &folder);
+                let updated_at_utc = source_updated_at_utc(&ws_dir(), &row.id);
+                let fp1 = single_fingerprint(&ws_dir(), "claude");
+                fs::write(
+                    phase_root().join("before.json"),
+                    json!({
+                        "id": row.id,
+                        "updated_at_utc": updated_at_utc,
+                        "fp": fp1,
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+                assert!(svc.quit());
+            }
+            "warm_hit" => {
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
+                let usage = usage_view(&svc);
+                assert_eq!(usage_total(&usage, "claude").as_deref(), Some("50"));
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T1
+                );
+                let check = check_for_source(&ws_dir(), sid)
+                    .expect("warm unchanged pass must write log-checks.v1.json");
+                assert_eq!(check["scan_at_utc"], T1);
+                assert_eq!(check["checked_at_utc"], T2);
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(expected_rate(50, "2026-12-18T00:00:00.000Z", T2).as_str())
+                );
+                assert!(svc.quit());
+            }
+            "regrant_log_non_forced" => {
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
+                let updated_before = before["updated_at_utc"].as_str().unwrap();
+                let fp1 = &before["fp"];
+                let folder_str = folder.to_str().unwrap();
+                let mut storage = Storage::open(&ws_dir().join("openusage.db"), &KEY).unwrap();
+                storage
+                    .save_log_choices(&[("claude", folder_str, Some(LogConsent::Withdrawn))], T3)
+                    .unwrap();
+                let withdrawn = source_row(&ws_dir(), "claude", &folder);
+                assert_eq!(withdrawn.id, sid);
+                assert_eq!(withdrawn.consent, LogConsent::Withdrawn);
+                storage
+                    .save_log_choices(&[("claude", folder_str, Some(LogConsent::Granted))], T4)
+                    .unwrap();
+                drop(storage);
+                let row = source_row(&ws_dir(), "claude", &folder);
+                let updated_after = source_updated_at_utc(&ws_dir(), &row.id);
+                assert_eq!(row.id, sid, "regrant must keep the same log_sources.id");
+                assert_eq!(row.consent, LogConsent::Granted);
+                assert_eq!(updated_after, T4);
+                assert_ne!(updated_after, updated_before);
+                assert_eq!(row.last_scan_at_utc.as_deref(), Some(T1));
+                assert_eq!(
+                    single_fingerprint(&ws_dir(), "claude"),
+                    *fp1,
+                    "logs and cached fingerprint must be unchanged before non-forced pass"
+                );
+            }
+            "post_regrant_non_forced" => {
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                assert_no_check_for(&ws_dir(), sid, T1, T5);
+                let usage = usage_view(&svc);
+                assert_eq!(usage_total(&usage, "claude").as_deref(), Some("50"));
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T5,
+                    "OU-LOG-028: non-forced pass after same-ID withdraw/regrant on unchanged logs must rebuild instead of reusing warm cache"
+                );
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(expected_rate(50, "2026-12-18T00:00:00.000Z", T5).as_str())
                 );
                 assert!(svc.quit());
             }
@@ -1836,9 +2264,12 @@ fn grant_regrant_without_force_must_not_reuse_stale_fingerprint() {
     let scanner = pinned_ccusage();
     let home = root.join("home");
     setup_workspace_db(&home);
-    write_claude_session(&home, "-synthetic-alpha", "a.jsonl", 1, 10_000);
+    let a = write_claude_session(&home, "-synthetic-alpha", "a.jsonl", 1, 10);
+    let b = write_claude_session(&home, "-synthetic-alpha", "b.jsonl", 2, 40);
+    set_mtime(&a, 1_000_000_000, 0);
+    set_mtime(&b, 1_000_000_200, 0);
     run_phase(
-        "scan_a",
+        "scan1",
         &PhaseEnv {
             root: &root,
             clock: Some(T1),
@@ -1847,9 +2278,8 @@ fn grant_regrant_without_force_must_not_reuse_stale_fingerprint() {
             web_origin: None,
         },
     );
-    write_claude_session(&home, "-synthetic-alpha", "b.jsonl", 2, 25_000);
     run_phase(
-        "scan_b",
+        "warm_hit",
         &PhaseEnv {
             root: &root,
             clock: Some(T2),
@@ -1859,7 +2289,7 @@ fn grant_regrant_without_force_must_not_reuse_stale_fingerprint() {
         },
     );
     run_phase(
-        "restore_and_regrant",
+        "regrant_log_non_forced",
         &PhaseEnv {
             root: &root,
             clock: Some(T3),
@@ -1881,45 +2311,88 @@ fn grant_regrant_without_force_must_not_reuse_stale_fingerprint() {
 }
 
 // ---------------------------------------------------------------------------
-// 14. Consent queue force & project_grant cache key controls (GREEN)
+// 14. Consent queue force & project consent cache key controls (GREEN)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn project_switch_grant_and_consent_queue_force_controls() {
     if let Some(phase) = in_phase() {
+        let folder = phase_home().join(".claude");
         match phase.as_str() {
             "scan1" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 assert_eq!(
                     usage_total(&usage_view(&svc), "claude").as_deref(),
                     Some("50")
                 );
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T1
+                );
+                let row = source_row(&ws_dir(), "claude", &folder);
+                let fp1 = single_fingerprint(&ws_dir(), "claude");
+                fs::write(
+                    phase_root().join("before.json"),
+                    json!({ "id": row.id, "fp": fp1 }).to_string(),
+                )
+                .unwrap();
+                assert!(svc.quit());
+            }
+            "warm_hit" => {
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                let usage = usage_view(&svc);
+                assert_eq!(usage_total(&usage, "claude").as_deref(), Some("50"));
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T1
+                );
+                let check = check_for_source(&ws_dir(), sid)
+                    .expect("warm unchanged pass must write log-checks.v1.json");
+                assert_eq!(check["scan_at_utc"], T1);
+                assert_eq!(check["checked_at_utc"], T2);
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(expected_rate(50, "2026-12-18T00:00:00.000Z", T2).as_str())
+                );
                 assert!(svc.quit());
             }
             "consent_regrant_forces" => {
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
                 let (svc, rx) = open_service(false);
                 local_logs::save_local_log_consent(
                     Some(&json!({"tools": [], "withdrawn": ["claude"]})),
                     &svc,
                 )
                 .unwrap();
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 local_logs::save_local_log_consent(Some(&json!({"tools": ["claude"]})), &svc)
                     .unwrap();
-                wait_scan_done(&svc, &rx);
-                assert_eq!(
-                    usage_total(&usage_view(&svc), "claude").as_deref(),
-                    Some("60")
-                );
+                assert!(wait_scan_done(&svc, &rx));
+                assert_eq!(source_row(&ws_dir(), "claude", &folder).id, sid);
+                assert_no_check_for(&ws_dir(), sid, T1, T3);
+                let usage = usage_view(&svc);
+                assert_eq!(usage_total(&usage, "claude").as_deref(), Some("50"));
                 assert_eq!(
                     tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
-                    T2
+                    T3
+                );
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(expected_rate(50, "2026-12-18T00:00:00.000Z", T3).as_str())
                 );
                 assert!(svc.quit());
             }
             "project_grant_key_miss" => {
-                {
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
+                let fp1 = &before["fp"];
+                assert_eq!(single_fingerprint(&ws_dir(), "claude"), *fp1);
+                let grant1 = {
                     let mut storage = Storage::open(&ws_dir().join("openusage.db"), &KEY).unwrap();
                     storage
                         .grant_projects(
@@ -1931,19 +2404,103 @@ fn project_switch_grant_and_consent_queue_force_controls() {
                                     alias: "alpha".into(),
                                 })
                             },
-                            T3,
+                            T4,
                         )
                         .unwrap();
-                }
+                    storage
+                        .project_consents()
+                        .unwrap()
+                        .remove("claude")
+                        .unwrap()
+                };
+                fs::write(phase_root().join("grant1.id"), &grant1).unwrap();
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
-                assert_eq!(
-                    usage_total(&usage_view(&svc), "claude").as_deref(),
-                    Some("70")
-                );
+                assert!(wait_scan_done(&svc, &rx));
+                assert_eq!(source_row(&ws_dir(), "claude", &folder).id, sid);
+                assert_no_check_for(&ws_dir(), sid, T3, T4);
+                let usage = usage_view(&svc);
+                assert_eq!(usage_total(&usage, "claude").as_deref(), Some("50"));
                 assert_eq!(
                     tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
-                    T3
+                    T4
+                );
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(expected_rate(50, "2026-12-18T00:00:00.000Z", T4).as_str())
+                );
+                let storage = Storage::open(&ws_dir().join("openusage.db"), &KEY).unwrap();
+                let saved = storage
+                    .saved_projects(
+                        (DAY, DAY),
+                        ("2026-12-18T00:00:00.000Z", "2026-12-19T23:59:59.999Z"),
+                    )
+                    .unwrap();
+                assert!(
+                    !saved.projects.is_empty(),
+                    "project grant rebuild on unchanged logs must save project rows"
+                );
+                assert!(svc.quit());
+            }
+            "project_warm_hit" => {
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                let row = source_row(&ws_dir(), "claude", &folder);
+                assert_eq!(row.id, sid);
+                assert_eq!(row.last_scan_at_utc.as_deref(), Some(T4));
+                let check = check_for_source(&ws_dir(), sid).unwrap();
+                assert_eq!(check["scan_at_utc"], T4);
+                assert_eq!(check["checked_at_utc"], T5);
+                assert_eq!(
+                    usage_total(&usage_view(&svc), "claude").as_deref(),
+                    Some("50")
+                );
+                assert!(svc.quit());
+            }
+            "project_regrant_key_miss" => {
+                let before = read_json_file(&phase_root().join("before.json"));
+                let sid = before["id"].as_str().unwrap();
+                let fp1 = &before["fp"];
+                let grant1 = fs::read_to_string(phase_root().join("grant1.id")).unwrap();
+                assert_eq!(single_fingerprint(&ws_dir(), "claude"), *fp1);
+                let grant2 = {
+                    let mut storage = Storage::open(&ws_dir().join("openusage.db"), &KEY).unwrap();
+                    storage.revoke_projects("claude").unwrap();
+                    assert!(!storage.project_consents().unwrap().contains_key("claude"));
+                    storage
+                        .grant_projects(
+                            "claude",
+                            Some(SavedNames::Keep),
+                            &|raw| {
+                                Some(ProjectName {
+                                    id: openusage_locallogs::sha256_hex(raw.as_bytes()),
+                                    alias: "alpha".into(),
+                                })
+                            },
+                            T6,
+                        )
+                        .unwrap();
+                    storage
+                        .project_consents()
+                        .unwrap()
+                        .remove("claude")
+                        .unwrap()
+                };
+                assert_ne!(grant2, grant1);
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                assert_eq!(source_row(&ws_dir(), "claude", &folder).id, sid);
+                assert_no_check_for(&ws_dir(), sid, T4, T6);
+                let usage = usage_view(&svc);
+                assert_eq!(usage_total(&usage, "claude").as_deref(), Some("50"));
+                assert_eq!(
+                    tool_entry(&tool_status(&svc), "claude")["lastScanAtUtc"],
+                    T6
+                );
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(expected_rate(50, "2026-12-18T00:00:00.000Z", T6).as_str())
                 );
                 assert!(svc.quit());
             }
@@ -1971,13 +2528,8 @@ fn project_switch_grant_and_consent_queue_force_controls() {
             web_origin: None,
         },
     );
-    let edited_20 = fs::read_to_string(&a)
-        .unwrap()
-        .replace("\"input_tokens\":10", "\"input_tokens\":20");
-    fs::write(&a, edited_20).unwrap();
-    set_mtime(&a, 1_000_000_100, 0);
     run_phase(
-        "consent_regrant_forces",
+        "warm_hit",
         &PhaseEnv {
             root: &root,
             clock: Some(T2),
@@ -1986,16 +2538,41 @@ fn project_switch_grant_and_consent_queue_force_controls() {
             web_origin: None,
         },
     );
-    let edited_30 = fs::read_to_string(&a)
-        .unwrap()
-        .replace("\"input_tokens\":20", "\"input_tokens\":30");
-    fs::write(&a, edited_30).unwrap();
-    set_mtime(&a, 1_000_000_150, 0);
+    run_phase(
+        "consent_regrant_forces",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T3),
+            scanner: &scanner,
+            fixture: None,
+            web_origin: None,
+        },
+    );
     run_phase(
         "project_grant_key_miss",
         &PhaseEnv {
             root: &root,
-            clock: Some(T3),
+            clock: Some(T4),
+            scanner: &scanner,
+            fixture: None,
+            web_origin: None,
+        },
+    );
+    run_phase(
+        "project_warm_hit",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T5),
+            scanner: &scanner,
+            fixture: None,
+            web_origin: None,
+        },
+    );
+    run_phase(
+        "project_regrant_key_miss",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T6),
             scanner: &scanner,
             fixture: None,
             web_origin: None,
@@ -2012,7 +2589,7 @@ fn delayed_pre_restore_scan_must_not_repopulate_restored_cache() {
     if let Some(phase) = in_phase() {
         if phase == "scan_a" {
             let (svc, rx) = open_service(true);
-            wait_scan_done(&svc, &rx);
+            assert!(wait_scan_done(&svc, &rx));
             assert_eq!(
                 usage_total(&usage_view(&svc), "claude").as_deref(),
                 Some("10000")
@@ -2024,6 +2601,21 @@ fn delayed_pre_restore_scan_must_not_repopulate_restored_cache() {
             let fp_a = single_fingerprint(&ws_dir(), "claude");
             fs::write(phase_root().join("fp_a.json"), fp_a.to_string()).unwrap();
             create_backup(&svc, "archive_a.name");
+            assert!(svc.quit());
+        } else if phase == "capture_b" {
+            let dir = phase_home().join("workspace_b");
+            setup_workspace_db_at(&dir);
+            let (svc, rx) = open_service_at(dir.clone(), true);
+            assert!(wait_scan_done(&svc, &rx));
+            assert_eq!(
+                usage_total(&usage_view(&svc), "claude").as_deref(),
+                Some("35000")
+            );
+            fs::write(
+                phase_root().join("fp_b.json"),
+                single_fingerprint(&dir, "claude").to_string(),
+            )
+            .unwrap();
             assert!(svc.quit());
         } else {
             let claude_dir = phase_home().join(".claude");
@@ -2040,15 +2632,23 @@ fn delayed_pre_restore_scan_must_not_repopulate_restored_cache() {
                 usage_total(&usage_view(&svc), "claude").as_deref(),
                 Some("10000")
             );
-            let _ = fs::remove_file(ws_dir().join(FINGERPRINT_FILE));
+            let path = ws_dir().join(FINGERPRINT_FILE);
+            if path.try_exists().unwrap() {
+                fs::remove_file(path).unwrap();
+            }
 
             // Release the held pre-restore scan and let it finish.
             fs::write(&release, b"go").unwrap();
             wait_scan_done(&svc, &rx);
 
-            let fp_path = ws_dir().join(FINGERPRINT_FILE);
-            let repopulated_with_b =
-                fp_path.exists() && single_fingerprint(&ws_dir(), "claude") != fp_a;
+            let fp_b = read_json_file(&phase_root().join("fp_b.json"));
+            assert_ne!(fp_b, fp_a);
+            let after = single_fingerprint_opt(&ws_dir(), "claude");
+            let repopulated_with_b = after.as_ref() == Some(&fp_b);
+            assert!(
+                after.is_none() || after.as_ref() == Some(&fp_a) || repopulated_with_b,
+                "unrecognized fingerprint: {after:?}"
+            );
             let total_after = usage_total(&usage_view(&svc), "claude");
             assert!(
                 !repopulated_with_b && total_after.as_deref() == Some("10000"),
@@ -2086,6 +2686,16 @@ fn delayed_pre_restore_scan_must_not_repopulate_restored_cache() {
     );
 
     write_claude_session(&home, "-synthetic-alpha", "b.jsonl", 2, 25_000);
+    run_phase(
+        "capture_b",
+        &PhaseEnv {
+            root: &root,
+            clock: Some(T2),
+            scanner: &real,
+            fixture: Some(&fixture),
+            web_origin: None,
+        },
+    );
     fs::write(claude_dir.join("synthetic-scanner-mode"), "hold").unwrap();
     run_phase(
         "delayed_restore_race",
@@ -2100,28 +2710,278 @@ fn delayed_pre_restore_scan_must_not_repopulate_restored_cache() {
 }
 
 // ---------------------------------------------------------------------------
+// A Linux write lease blocks the Codex scan's open, without changing the log
+// or scanner. Keep SIGIO in a child so it cannot interrupt the desktop worker.
+fn hold_codex(
+    path: &Path,
+) -> (
+    ChildGuard,
+    impl Iterator<Item = std::io::Result<String>> + use<>,
+) {
+    let mut child = ChildGuard(
+        Command::new("/usr/bin/python3")
+            .args([
+                "-I",
+                "-c",
+                r#"
+import fcntl, signal, sys
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGIO})
+with open(sys.argv[1], "r+b") as log:
+    fcntl.fcntl(log, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+    print("ready", flush=True)
+    if signal.sigtimedwait({signal.SIGIO}, 30) is None:
+        raise TimeoutError("Codex did not open the leased log")
+    print("held", flush=True)
+    sys.stdin.read()
+    fcntl.fcntl(log, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+"#,
+            ])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut lines = BufReader::new(child.0.stdout.take().unwrap()).lines();
+    assert_eq!(lines.next().unwrap().unwrap(), "ready");
+    (child, lines)
+}
+
+#[test]
+fn delayed_pre_restore_scan_must_not_flush_staged_fingerprint() {
+    staged_restore(false);
+}
+
+#[test]
+fn delayed_pre_restore_scan_must_not_flush_staged_check() {
+    staged_restore(true);
+}
+
+fn staged_restore(hit: bool) {
+    const B_LOG: &str = "rollout-2026-12-18T12-00-00-60000000-0000-4000-8000-000000000002.jsonl";
+    if let Some(phase) = in_phase() {
+        let home = phase_home();
+        let tools = [
+            ("claude", home.join(".claude"), 10_000, 35_000),
+            ("codex", home.join(".codex"), 4_000, 11_000),
+        ];
+        let ws = ws_dir();
+        let state = |dir: &Path| {
+            let mut result = json!({});
+            for (tool, folder, _, _) in &tools {
+                let row = source_row(dir, tool, folder);
+                result[*tool] = json!({
+                    "id": row.id,
+                    "total": source_total(dir, &row.id),
+                    "at": row.last_scan_at_utc,
+                    "fp": fingerprint_for_folder(dir, tool, folder),
+                    "check": check_for_source(dir, &row.id),
+                });
+            }
+            result
+        };
+        let save =
+            |name: &str, value: Value| fs::write(home.join(name), value.to_string()).unwrap();
+        match phase.as_str() {
+            "scan_a" | "capture_b" => {
+                let a = phase == "scan_a";
+                let dir = if a { ws } else { home.join("workspace_b") };
+                if !a {
+                    setup_workspace_db_at(&dir);
+                }
+                let (svc, rx) = open_service_at(dir.clone(), true);
+                assert!(wait_scan_done(&svc, &rx));
+                let snapshot = state(&dir);
+                for (tool, _, old, new) in tools {
+                    assert_eq!(snapshot[tool]["total"], if a { old } else { new });
+                    assert_eq!(snapshot[tool]["at"], if a { T1 } else { T2 });
+                    assert!(snapshot[tool]["fp"].is_object());
+                    assert!(snapshot[tool]["check"].is_null());
+                }
+                save(&phase, snapshot);
+                if a {
+                    create_backup(&svc, "archive_a.name");
+                }
+                assert!(svc.quit());
+            }
+            "warm_claude" => {
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                let warm = state(&ws);
+                assert_eq!(warm["claude"]["total"], 35_000);
+                assert_eq!(warm["claude"]["at"], T2);
+                assert_eq!(warm["codex"]["total"], 4_000);
+                assert!(svc.quit());
+            }
+            "race" => {
+                let a = read_json_file(&home.join("scan_a"));
+                let b = read_json_file(&home.join("capture_b"));
+                for (tool, ..) in &tools {
+                    assert_ne!(a[*tool]["fp"], b[*tool]["fp"]);
+                }
+                let (mut lease, mut lines) =
+                    hold_codex(&home.join(".codex/sessions/2026/12/18").join(B_LOG));
+                let (svc, rx) = open_service(true);
+                assert_eq!(lines.next().unwrap().unwrap(), "held");
+                let staged = state(&ws);
+                assert_eq!(staged["claude"]["total"], 35_000);
+                assert_eq!(staged["claude"]["at"], if hit { T2 } else { T3 });
+                assert_eq!(
+                    staged["claude"]["fp"],
+                    (if hit { &b } else { &a })["claude"]["fp"]
+                );
+                assert!(staged["claude"]["check"].is_null());
+                assert_eq!(staged["codex"]["total"], 4_000);
+                assert_eq!(staged["codex"]["at"], T1);
+                if !hit {
+                    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+                }
+                restore_archive(&svc, "archive_a.name");
+                let restored = state(&ws);
+                for (tool, _, old, _) in &tools {
+                    assert_eq!(restored[*tool]["total"], *old);
+                    assert_eq!(restored[*tool]["at"], T1);
+                    assert_eq!(restored[*tool]["id"], a[*tool]["id"]);
+                }
+                assert!(rx.try_recv().is_err());
+                drop(lease.0.stdin.take());
+                assert!(lease.0.wait().unwrap().success());
+                let _ = wait_scan_done(&svc, &rx);
+                save("released", state(&ws));
+                assert!(svc.quit());
+            }
+            "recover" => {
+                let (svc, rx) = open_service(true);
+                assert!(wait_scan_done(&svc, &rx));
+                let usage = usage_view(&svc);
+                let mut recovered = state(&ws);
+                for (tool, ..) in tools {
+                    recovered[tool]["shown"] = json!(usage_total(&usage, tool));
+                    recovered[tool]["rate"] = json!(rate_for(&usage, tool));
+                }
+                save("recovered", recovered);
+                assert!(svc.quit());
+            }
+            _ => panic!("unexpected phase {phase}"),
+        }
+        return;
+    }
+    let (_tmp, root) = new_private_root();
+    let scanner = pinned_ccusage();
+    let home = root.join("home");
+    setup_workspace_db(&home);
+    let run = |phase, clock| {
+        run_phase(
+            phase,
+            &PhaseEnv {
+                root: &root,
+                clock: Some(clock),
+                scanner: &scanner,
+                fixture: None,
+                web_origin: None,
+            },
+        )
+    };
+    write_claude_session(&home, "-synthetic-alpha", "a.jsonl", 1, 10_000);
+    write_codex_session(
+        &home,
+        "rollout-2026-12-18T12-00-00-60000000-0000-4000-8000-000000000001.jsonl",
+        1,
+        4_000,
+    );
+    run("scan_a", T1);
+    write_claude_session(&home, "-synthetic-alpha", "b.jsonl", 2, 25_000);
+    if hit {
+        run("warm_claude", T2);
+    }
+    write_codex_session(&home, B_LOG, 2, 7_000);
+    run("capture_b", T2);
+    run("race", T3);
+    run("recover", T4);
+    let a = read_json_file(&home.join("scan_a"));
+    let b = read_json_file(&home.join("capture_b"));
+    let released = read_json_file(&home.join("released"));
+    let recovered = read_json_file(&home.join("recovered"));
+    let mut errors = Vec::new();
+    for (tool, total) in [("claude", 35_000), ("codex", 11_000)] {
+        let after = &released[tool];
+        let next = &recovered[tool];
+        if after["id"] != a[tool]["id"] || after["total"] != a[tool]["total"] || after["at"] != T1 {
+            errors.push(format!("{tool} restored DB overwritten"));
+        }
+        if after["fp"] == b[tool]["fp"] || (!after["fp"].is_null() && after["fp"] != a[tool]["fp"])
+        {
+            errors.push(format!("{tool} stale fingerprint escaped"));
+        }
+        if !after["check"].is_null()
+            && !(hit
+                && tool == "codex"
+                && after["check"]["scan_at_utc"] == T1
+                && after["check"]["checked_at_utc"] == T2)
+        {
+            errors.push(format!("{tool} staged check escaped"));
+        }
+        if next["id"] != a[tool]["id"]
+            || next["total"] != total as u64
+            || next["at"] != T4
+            || next["fp"] != b[tool]["fp"]
+            || (!next["check"].is_null() && next["check"] != after["check"])
+            || next["shown"] != total.to_string()
+            || next["rate"] != expected_rate(total, "2026-12-18T00:00:00.000Z", T4)
+        {
+            errors.push(format!("{tool} non-forced recovery failed"));
+        }
+    }
+    assert!(
+        errors.is_empty(),
+        "{errors:?}\nreleased={released}\nrecovered={recovered}"
+    );
+}
+
 // 16. Multi-tool restore leaves changed Claude stale with false check (RED)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn multi_tool_restore_must_rebuild_changed_tool_without_false_check() {
     if let Some(phase) = in_phase() {
+        let claude_root = phase_home().join(".claude").canonicalize().unwrap();
+        let codex_root = phase_home().join(".codex").canonicalize().unwrap();
         match phase.as_str() {
             "scan_a" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 let usage = usage_view(&svc);
                 assert_eq!(usage_total(&usage, "claude").as_deref(), Some("10000"));
                 assert_eq!(usage_total(&usage, "codex").as_deref(), Some("4600"));
+                let fp_a_claude = fingerprint_for_folder(&ws_dir(), "claude", &claude_root)
+                    .expect("claude A fingerprint must exist");
+                let fp_a_codex = fingerprint_for_folder(&ws_dir(), "codex", &codex_root)
+                    .expect("codex A fingerprint must exist");
+                fs::write(
+                    phase_root().join("fps_a.json"),
+                    json!({ "claude": fp_a_claude, "codex": fp_a_codex }).to_string(),
+                )
+                .unwrap();
                 create_backup(&svc, "archive_a.name");
                 assert!(svc.quit());
             }
             "scan_b" => {
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 let usage = usage_view(&svc);
                 assert_eq!(usage_total(&usage, "claude").as_deref(), Some("35000"));
                 assert_eq!(usage_total(&usage, "codex").as_deref(), Some("4600"));
+                let fp_b_claude = fingerprint_for_folder(&ws_dir(), "claude", &claude_root)
+                    .expect("claude B fingerprint must exist");
+                fs::write(
+                    phase_root().join("fp_b_claude.json"),
+                    fp_b_claude.to_string(),
+                )
+                .unwrap();
+                let codex_check = check_for_source(&ws_dir(), &source_id("codex"))
+                    .expect("unchanged codex in scan_b must record valid check");
+                assert_eq!(codex_check["scan_at_utc"], T1);
+                assert_eq!(codex_check["checked_at_utc"], T2);
                 assert!(svc.quit());
             }
             "restore_a" => {
@@ -2130,14 +2990,22 @@ fn multi_tool_restore_must_rebuild_changed_tool_without_false_check() {
                 let usage = usage_view(&svc);
                 assert_eq!(usage_total(&usage, "claude").as_deref(), Some("10000"));
                 assert_eq!(usage_total(&usage, "codex").as_deref(), Some("4600"));
+                let status = tool_status(&svc);
+                assert_eq!(tool_entry(&status, "claude")["lastScanAtUtc"], T1);
+                assert_eq!(tool_entry(&status, "codex")["lastScanAtUtc"], T1);
                 assert!(svc.quit());
             }
             "post_restore_non_forced" => {
+                let fps_a = read_json_file(&phase_root().join("fps_a.json"));
+                let fp_b_claude: Value = read_json_file(&phase_root().join("fp_b_claude.json"));
                 let (svc, rx) = open_service(true);
-                wait_scan_done(&svc, &rx);
+                assert!(wait_scan_done(&svc, &rx));
                 let usage = usage_view(&svc);
                 let status = tool_status(&svc);
-                assert_no_check_for(&ws_dir(), &source_id("claude"), T1, T4);
+                let sid_claude = source_id("claude");
+                let sid_codex = source_id("codex");
+                assert_no_check_for(&ws_dir(), &sid_claude, T1, T4);
+                assert_no_check_for(&ws_dir(), &sid_codex, T1, T4);
                 assert_eq!(
                     usage_total(&usage, "claude").as_deref(),
                     Some("35000"),
@@ -2145,6 +3013,29 @@ fn multi_tool_restore_must_rebuild_changed_tool_without_false_check() {
                 );
                 assert_eq!(usage_total(&usage, "codex").as_deref(), Some("4600"));
                 assert_eq!(tool_entry(&status, "claude")["lastScanAtUtc"], T4);
+                assert_eq!(tool_entry(&status, "codex")["lastScanAtUtc"], T4);
+                assert_eq!(
+                    fingerprint_for_folder(&ws_dir(), "claude", &claude_root).as_ref(),
+                    Some(&fp_b_claude),
+                    "claude fingerprint after recovery must match B"
+                );
+                assert_eq!(
+                    fingerprint_for_folder(&ws_dir(), "codex", &codex_root).as_ref(),
+                    Some(&fps_a["codex"]),
+                    "codex fingerprint after recovery must match A"
+                );
+                let claude_rate = expected_rate(35_000, "2026-12-18T00:00:00.000Z", T4);
+                assert_ne!(claude_rate, "0.0");
+                assert_eq!(
+                    rate_for(&usage, "claude").as_deref(),
+                    Some(claude_rate.as_str())
+                );
+                let codex_rate = expected_rate(4_600, "2026-12-18T00:00:00.000Z", T4);
+                assert_ne!(codex_rate, "0.0");
+                assert_eq!(
+                    rate_for(&usage, "codex").as_deref(),
+                    Some(codex_rate.as_str())
+                );
                 assert!(svc.quit());
             }
             other => panic!("unexpected phase {other}"),
@@ -2214,7 +3105,7 @@ fn multi_tool_restore_must_rebuild_changed_tool_without_false_check() {
 fn multi_tool_failure_isolation_control() {
     if let Some(phase) = in_phase() {
         let (svc, rx) = open_service(true);
-        wait_scan_done(&svc, &rx);
+        assert!(wait_scan_done(&svc, &rx));
         let usage = usage_view(&svc);
         let status = tool_status(&svc);
         if phase == "scan1" {
