@@ -17,6 +17,10 @@
 //! | `crates/openusage-locallogs/src/capabilities.rs` (hardcoded 18 local-log tool entries) | none enforcing catalog derivation | `discovery_roots.rs::v4_no_hardcoded_local_log_tool_lists_outside_catalog` (expected RED) |
 //! | `crates/openusage-board/src/protocol.rs:13` & `website/leaderboard/src/worker.mjs:10` | `tests/tools/test_release_qualification.py::test_v4_tool_allowlists_come_from_the_catalog` (now derive from `tools.json`) | `discovery_roots.rs::v4_no_hardcoded_local_log_tool_lists_outside_catalog` |
 //! | `desktop/src-tauri/src/projects.rs:17` & `desktop/src/local-tools.ts:4-11` | none | Diagnostic inventory in `discovery_roots.rs::v4_no_hardcoded_local_log_tool_lists_outside_catalog` |
+//! | Ordinary HOME → detect → scan_daily_roots / scan_grouped | catalog_discovery.rs marker checks | v2_isolated_catalog_ingestion (each default and override), v2_scanner_supported_roots_missing_from_catalog (four raw controls, including Goose sessions vs GOOSE_PATH_ROOT/data/sessions) |
+//! | V31 Overview and AT-112 withdrawal | tests/native/local-log-consent.mjs:120, workspace/tests/consent_restart.rs:93,98 and repair #2 | v1_all_18_tools_auto_discover_and_ingest_without_consent_click checks first launch and restart |
+//! | Grouped persistence → fingerprint → status | local_periods.rs:837–855 inserts scan roots without stamping log_sources, local_logs.rs:883,2093 consumes those stamps. OU-UI-031 concerns refresh. | v1_grouped_tools_report_last_scan_at_utc_after_auto_scan checks every saved source including two distinct Antigravity roots |
+//! | Capability registration when tools.json grows | provider records may name provider IDs | discovery_roots.rs::v4_capabilities_follow_catalog_growth |
 //!
 //! Keep separate from paused `SC-071` (Rule 8 hold unchanged).
 #![cfg(all(unix, feature = "native-test"))]
@@ -42,7 +46,7 @@ use std::{
 };
 
 const CHILD_ENV: &str = "OU_TOOL_DISCOVERY_CHILD";
-const BIN_ENV: &str = "OU_TOOL_DISCOVERY_BIN";
+
 const HOME_ENV: &str = "OU_TOOL_DISCOVERY_HOME";
 const DATA_ENV: &str = "OU_TOOL_DISCOVERY_DATA";
 const RANGE_SINCE: &str = "2026-05-01";
@@ -52,9 +56,10 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/openusage-locallogs/tests/fixtures")
 }
 
-fn pinned_binary() -> Option<PathBuf> {
-    let raw =
-        env::var_os("OPENUSAGE_NATIVE_CCUSAGE").or_else(|| env::var_os("OPENUSAGE_CCUSAGE_BIN"))?;
+fn pinned_binary() -> PathBuf {
+    let raw = env::var_os("OPENUSAGE_NATIVE_CCUSAGE")
+        .or_else(|| env::var_os("OPENUSAGE_CCUSAGE_BIN"))
+        .expect("acceptance requires OPENUSAGE_NATIVE_CCUSAGE or OPENUSAGE_CCUSAGE_BIN");
     let path = PathBuf::from(raw);
     assert!(
         path.is_absolute(),
@@ -67,7 +72,7 @@ fn pinned_binary() -> Option<PathBuf> {
         expected,
         "OPENUSAGE_NATIVE_CCUSAGE does not match pinned digest"
     );
-    Some(path)
+    path
 }
 
 fn private_tempdir() -> tempfile::TempDir {
@@ -123,7 +128,14 @@ fn write_antigravity_db(path: &Path, response_id: &str) {
     )
     .unwrap();
     let mut usage = Vec::new();
-    usage.extend(pb_num(2, 100));
+    usage.extend(pb_num(
+        2,
+        if response_id == "response-b" {
+            157
+        } else {
+            100
+        },
+    ));
     usage.extend(pb_num(3, 25));
     usage.extend(pb_num(4, 5));
     usage.extend(pb_num(5, 10));
@@ -220,7 +232,24 @@ fn populate_all_18_default_home(home: &Path) {
     }
 }
 
-fn run_desktop_child(test_name: &str, binary: &Path, home: &Path, data: &Path) {
+fn complete_child() {
+    println!("OU_COMPLETED:{}", thread::current().name().unwrap());
+}
+
+fn check_child(test_name: &str, output: std::process::Output) {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success()
+            && stdout
+                .lines()
+                .any(|l| l == format!("OU_COMPLETED:{test_name}")),
+        "{test_name} did not complete: {stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    eprintln!("completed {test_name}: {stdout}");
+}
+
+fn run_desktop_child(test_name: &str, binary: &Path, home: &Path, data: &Path, expected: u64) {
     let bus_dir = private_tempdir();
     let no_bus = format!("unix:path={}/no-bus", bus_dir.path().display());
     let output = Command::new(env::current_exe().unwrap())
@@ -236,18 +265,13 @@ fn run_desktop_child(test_name: &str, binary: &Path, home: &Path, data: &Path) {
         .env("OPENUSAGE_NATIVE_LOG_HOME", home)
         .env("OPENUSAGE_NATIVE_CCUSAGE", binary)
         .env(CHILD_ENV, "1")
-        .env(BIN_ENV, binary)
+        .env("OU_AG_EXPECTED", expected.to_string())
         .env(HOME_ENV, home)
         .env(DATA_ENV, data)
         .args(["--exact", test_name, "--nocapture"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "child failed for {test_name}:\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    check_child(test_name, output);
 }
 
 fn wait_for_auto_scan(service: &WorkspaceService, deadline: Duration) -> (Value, Value) {
@@ -324,11 +348,36 @@ fn run_pinned_raw_daily(binary: &Path, empty_home: &Path, env_pairs: &[(&str, &s
 }
 
 fn scan_antigravity(binary: &Path, folders: &[&Path]) -> u64 {
+    scan_product(binary, "antigravity", folders)
+}
+
+fn scan_product(binary: &Path, tool: &str, folders: &[&Path]) -> u64 {
+    // The production runner rejects simultaneous requests within one process.
+    static SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = SCAN.lock().unwrap();
     let empty = private_tempdir();
+    if matches!(tool, "claude" | "codex") {
+        let request = openusage_locallogs::ScanRequest {
+            binary,
+            expected_sha256: pinned_sha256_here().unwrap(),
+            tool,
+            folder: folders[0],
+            empty_home: empty.path(),
+            timezone: "UTC",
+            since: None,
+            timeout: Duration::from_secs(60),
+            max_output: DEFAULT_MAX_OUTPUT,
+        };
+        return openusage_locallogs::scan_daily_roots(&request, folders)
+            .unwrap()
+            .iter()
+            .map(|r| r.total_tokens)
+            .sum();
+    }
     let result = scan_grouped(&GroupedScanRequest {
         binary,
         expected_sha256: pinned_sha256_here().unwrap(),
-        tool: "antigravity",
+        tool,
         folders,
         empty_home: empty.path(),
         timezone: "UTC",
@@ -340,7 +389,7 @@ fn scan_antigravity(binary: &Path, folders: &[&Path]) -> u64 {
 }
 
 fn tool_totals_map(view: &Value) -> BTreeMap<String, u128> {
-    view["tools"]
+    let totals: BTreeMap<_, _> = view["tools"]
         .as_array()
         .unwrap()
         .iter()
@@ -353,7 +402,13 @@ fn tool_totals_map(view: &Value) -> BTreeMap<String, u128> {
                 .unwrap();
             (id, total)
         })
-        .collect()
+        .collect();
+    assert_eq!(
+        totals.len(),
+        view["tools"].as_array().unwrap().len(),
+        "duplicate tool rows"
+    );
+    totals
 }
 
 /// `V1` / `V31` / `OU-LOG-001`: A brand-new workspace launched on a private `0700` synthetic home
@@ -433,6 +488,7 @@ fn v1_all_18_tools_auto_discover_and_ingest_without_consent_click() {
         let combined =
             serde_json::to_value(load_local_usage(Some(&range_req), &service).unwrap()).unwrap();
         assert_eq!(combined["available"].as_bool(), Some(true));
+        assert_eq!(combined["scope"], "combined");
         let got = tool_totals_map(&combined);
         assert_eq!(
             got, expected,
@@ -477,7 +533,9 @@ fn v1_all_18_tools_auto_discover_and_ingest_without_consent_click() {
                 .unwrap(),
             )
             .unwrap();
+            assert_eq!(single["scope"], scope_id.as_str());
             let single_map = tool_totals_map(&single);
+            assert_eq!(single_map.len(), 1);
             assert_eq!(
                 single_map.get(tool).copied(),
                 Some(*expected_total),
@@ -495,15 +553,14 @@ fn v1_all_18_tools_auto_discover_and_ingest_without_consent_click() {
         assert_eq!(after["consentRequired"].as_bool(), Some(false));
         let persisted =
             serde_json::to_value(load_local_usage(Some(&range_req), &reopened).unwrap()).unwrap();
+        assert_eq!(persisted["scope"], "combined");
         assert_eq!(tool_totals_map(&persisted), expected);
         assert!(reopened.quit(), "reopened service must quit cleanly");
+        complete_child();
         return;
     }
 
-    let Some(binary) = pinned_binary() else {
-        eprintln!("OPENUSAGE_NATIVE_CCUSAGE is not set; skipping pinned scanner test");
-        return;
-    };
+    let binary = pinned_binary();
     let root = private_tempdir();
     let home = root.path().join("home");
     let data = root.path().join("app-data");
@@ -516,15 +573,11 @@ fn v1_all_18_tools_auto_discover_and_ingest_without_consent_click() {
         &binary,
         &home,
         &data,
+        0,
     );
 }
 
-/// `V1` / `OU-UI-031` / `SC-059` (expected RED): After a successful automatic scan,
-/// `load_local_log_tool_status` (`desktop/src-tauri/src/local_logs.rs:2093-2098`) must report
-/// `lastScanAtUtc` for grouped/agent tools, not only legacy `claude`/`codex`. Currently
-/// `save_grouped_local_scan_with_projects` (`crates/openusage-storage/src/local_periods.rs:713`)
-/// leaves `log_sources.last_scan_at_utc` as `NULL`, which also prevents fingerprint cache hits
-/// (`local_logs.rs:880-885`) for all 16 grouped tools.
+/// A single tool-level maximum must not hide a missing timestamp on a sibling root.
 #[test]
 fn v1_grouped_tools_report_last_scan_at_utc_after_auto_scan() {
     if env::var_os(CHILD_ENV).is_some() {
@@ -534,46 +587,89 @@ fn v1_grouped_tools_report_last_scan_at_utc_after_auto_scan() {
             serde_json::to_value(service.run(&data, Operation::Start, |_| {}).unwrap()).unwrap();
         assert_eq!(bootstrap["storage"].as_str(), Some("ready"));
         assert_eq!(bootstrap["keyProtection"].as_str(), Some("key_file"));
-        let (logs, status) = wait_for_auto_scan(&service, Duration::from_secs(60));
+        let (logs, status) = wait_for_auto_scan(&service, Duration::from_secs(180));
         assert!(logs["scan"]["lastScanAtUtc"].is_string());
         assert_eq!(
             status["failedTools"].as_array().unwrap(),
             &Vec::<Value>::new()
         );
-        let ag_entry = status["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["tool"] == "antigravity")
-            .unwrap_or_else(|| panic!("antigravity missing from status: {status}"));
-        assert!(
-            ag_entry["lastScanAtUtc"].is_string(),
-            "grouped tool antigravity must report lastScanAtUtc after completed scan (scan={}): status={status}",
-            logs["scan"]
-        );
         assert!(service.quit());
+        let workspace = data.join("workspace");
+        let key = openusage_keys::load_file_key(&workspace).unwrap().unwrap();
+        let db = openusage_storage::Storage::open_read_only(&workspace.join("openusage.db"), &key)
+            .unwrap();
+        let sources = db.log_sources().unwrap();
+        let home = PathBuf::from(env::var_os(HOME_ENV).unwrap());
+        let expected: BTreeSet<_> = detect(&home)
+            .into_iter()
+            .map(|d| (d.tool.to_owned(), d.folder))
+            .collect();
+        assert_eq!(expected.len(), 19);
+        assert_eq!(sources.len(), expected.len());
+        assert_eq!(
+            sources
+                .iter()
+                .map(|s| (s.tool.clone(), s.folder.clone()))
+                .collect::<BTreeSet<_>>(),
+            expected
+        );
+        let entries = status["tools"].as_array().unwrap();
+        assert_eq!(entries.len(), 18);
+        let finish = logs["scan"]["lastScanAtUtc"]
+            .as_str()
+            .unwrap()
+            .parse::<jiff::Timestamp>()
+            .unwrap();
+        let scopes = db.local_tool_scopes().unwrap();
+        assert_eq!(scopes.len(), 16);
+        let mut missing = Vec::new();
+        let mut latest = None;
+        for source in sources {
+            let entry = entries.iter().find(|e| e["tool"] == source.tool).unwrap();
+            let stamp = source.last_scan_at_utc.as_deref();
+            let observed = if matches!(source.tool.as_str(), "claude" | "codex") {
+                stamp
+            } else {
+                let scan = &scopes
+                    .iter()
+                    .find(|s| s.tool == source.tool)
+                    .unwrap()
+                    .latest_scan;
+                assert!(scan.source_ids.contains(&source.id));
+                scan.observed_at_utc.parse::<jiff::Timestamp>().unwrap();
+                Some(scan.observed_at_utc.as_str())
+            };
+            if stamp.is_none() || stamp != observed || stamp != entry["lastScanAtUtc"].as_str() {
+                missing.push((source.tool, source.folder));
+                continue;
+            }
+            let stamp = stamp.unwrap().parse::<jiff::Timestamp>().unwrap();
+            latest = latest.max(Some(stamp));
+        }
+        assert!(
+            missing.is_empty(),
+            "missing or mismatched source/status timestamps: {missing:?}"
+        );
+        assert_eq!(latest, Some(finish));
+        complete_child();
         return;
     }
 
-    let Some(binary) = pinned_binary() else {
-        eprintln!("OPENUSAGE_NATIVE_CCUSAGE is not set; skipping pinned scanner test");
-        return;
-    };
+    let binary = pinned_binary();
     let root = private_tempdir();
     let home = root.path().join("home");
-    let data = root.path().join("app-data");
-    fs::create_dir_all(&home).unwrap();
-    fs::create_dir_all(&data).unwrap();
-    fs::set_permissions(&data, fs::Permissions::from_mode(0o700)).unwrap();
+    let data = private_tempdir();
+    populate_all_18_default_home(&home);
     write_antigravity_db(
-        &home.join(".gemini/antigravity/conversations/session-a.db"),
-        "response-a",
+        &home.join(".gemini/antigravity-ide/conversations/session-b.db"),
+        "response-b",
     );
     run_desktop_child(
         "v1_grouped_tools_report_last_scan_at_utc_after_auto_scan",
         &binary,
         &home,
-        &data,
+        data.path(),
+        0,
     );
 }
 
@@ -582,10 +678,7 @@ fn v1_grouped_tools_report_last_scan_at_utc_after_auto_scan() {
 /// scanner.
 #[test]
 fn v2_antigravity_all_six_roots_detect_and_ingest_alone() {
-    let Some(binary) = pinned_binary() else {
-        eprintln!("OPENUSAGE_NATIVE_CCUSAGE is not set; skipping pinned scanner test");
-        return;
-    };
+    let binary = pinned_binary();
     let antigravity = catalog_tool("antigravity").unwrap();
     assert_eq!(antigravity.roots.len(), 6);
     for root_spec in &antigravity.roots {
@@ -612,153 +705,170 @@ fn v2_antigravity_all_six_roots_detect_and_ingest_alone() {
     }
 }
 
-/// `V2` / `OU-LOG-021` / `AT-111` (expected RED): Four layouts read by the pinned `ccusage`
-/// binary with non-zero tokens are not detected by `openusage_locallogs::detect` because
-/// `tools.json` / `detect.rs` do not model them yet.
+fn isolated_child() -> bool {
+    if env::var_os(CHILD_ENV).is_none() {
+        return false;
+    }
+    assert!(env::var_os("OPENUSAGE_NATIVE_LOG_HOME").is_none());
+    let home = PathBuf::from(env::var_os("HOME").unwrap());
+    let folder = PathBuf::from(env::var_os("OU_FOLDER").unwrap())
+        .canonicalize()
+        .unwrap();
+    let tool = env::var("OU_TOOL").unwrap();
+    let expected = env::var("OU_TOTAL").unwrap().parse::<u64>().unwrap();
+    let binary = pinned_binary();
+    let found = detect(&home);
+    // Exercise the runner even if discovery is broken, so a detection-only fix
+    // cannot hide a mismatch between default and override layouts.
+    let resolved = found
+        .first()
+        .map(|row| Path::new(&row.folder))
+        .unwrap_or(&folder);
+    let total = scan_product(&binary, &tool, &[resolved]);
+    println!("{tool} detected={found:?} product={total} expected={expected}");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].tool, tool);
+    assert_eq!(Path::new(&found[0].folder), folder);
+    assert_eq!(total, expected);
+    complete_child();
+    true
+}
+
+fn isolated_case(
+    home: &Path,
+    tool: &str,
+    folder: &Path,
+    variable: Option<(&str, &Path)>,
+    expected: u64,
+    raw: bool,
+) -> Result<(), String> {
+    let binary = pinned_binary();
+    let current = thread::current();
+    let name = current.name().unwrap();
+    let mut child = Command::new(env::current_exe().unwrap());
+    child
+        .env_clear()
+        .current_dir(home)
+        .env("HOME", home)
+        .env("TZ", "UTC")
+        .env("OPENUSAGE_NATIVE_CCUSAGE", &binary)
+        .env(CHILD_ENV, "1")
+        .env("OU_FOLDER", folder)
+        .env("OU_TOOL", tool)
+        .env("OU_TOTAL", expected.to_string())
+        .args(["--exact", name, "--nocapture"]);
+    let mut overrides = Vec::new();
+    if let Some((key, value)) = variable {
+        child.env(key, value);
+        overrides.push((key, value.to_str().unwrap()));
+    }
+    let control = raw.then(|| run_pinned_raw_daily(&binary, home, &overrides));
+    let output = child.output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let evidence = format!("{tool} {folder:?} {variable:?} raw={control:?} {stdout}");
+    eprintln!("{evidence}");
+    if !output.status.success()
+        || !stdout.lines().any(|l| l == format!("OU_COMPLETED:{name}"))
+        || control.is_some_and(|n| n != expected)
+    {
+        return Err(format!(
+            "{evidence} {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn v2_isolated_catalog_ingestion() {
+    if isolated_child() {
+        return;
+    }
+    let inputs = remaining_inputs();
+    let totals = expected_all_18_totals();
+    let mut gaps = Vec::new();
+    for tool in enabled_tools() {
+        for root in &tool.roots {
+            for custom in [false, true] {
+                let home = private_tempdir();
+                let folder = home.path().join(if custom { "custom" } else { &root.path });
+                match tool.id.as_str() {
+                    "claude" => copy_tree(&fixtures_dir().join("home/.claude"), &folder),
+                    "codex" => copy_tree(&fixtures_dir().join("codex"), &folder),
+                    "opencode" if root.marker == "opencode.db" => {
+                        let mut fixture = inputs["kilo"].clone();
+                        let db = fixture["databases"]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("kilo.db")
+                            .unwrap();
+                        fixture["databases"]["opencode.db"] = db;
+                        populate_agent_fixture(&folder, &fixture);
+                    }
+                    id => populate_agent_fixture(&folder, &inputs[id]),
+                }
+                assert!(folder.join(&root.marker).exists());
+                let variable =
+                    custom.then(|| (tool.folder_variable.as_deref().unwrap(), folder.as_path()));
+                if let Err(gap) = isolated_case(
+                    home.path(),
+                    &tool.id,
+                    &folder,
+                    variable,
+                    totals[&tool.id].try_into().unwrap(),
+                    custom && tool.id == "goose",
+                ) {
+                    gaps.push(gap);
+                }
+            }
+        }
+    }
+    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+}
+
 #[test]
 fn v2_scanner_supported_roots_missing_from_catalog() {
-    if env::var_os(CHILD_ENV).is_some() {
-        let target = PathBuf::from(env::var_os(HOME_ENV).unwrap());
-        let rows: Vec<(String, String)> = detect(&target)
-            .into_iter()
-            .map(|d| (d.tool.to_owned(), d.folder))
-            .collect();
-        println!("OU_DETECT_JSON:{}", serde_json::to_string(&rows).unwrap());
+    if isolated_child() {
         return;
     }
-    let Some(binary) = pinned_binary() else {
-        eprintln!("OPENUSAGE_NATIVE_CCUSAGE is not set; skipping pinned scanner test");
-        return;
-    };
     let inputs = remaining_inputs();
-    let detect_with_env = |home: &Path, extra: &[(&str, &str)]| -> Vec<(String, String)> {
-        let mut cmd = Command::new(env::current_exe().unwrap());
-        cmd.env_clear()
-            .env("HOME", home)
-            .env("TZ", "UTC")
-            .env(CHILD_ENV, "1")
-            .env(HOME_ENV, home)
-            .args([
-                "--exact",
-                "v2_scanner_supported_roots_missing_from_catalog",
-                "--nocapture",
-            ]);
-        for (k, v) in extra {
-            cmd.env(k, v);
-        }
-        let output = cmd.output().unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let line = stdout
-            .lines()
-            .find_map(|l| l.strip_prefix("OU_DETECT_JSON:"))
-            .unwrap();
-        serde_json::from_str(line).unwrap()
-    };
-
     let mut gaps = Vec::new();
-
-    // 1. Goose default layout: pinned scanner reads `.local/share/goose/sessions/sessions.db`
-    //    when GOOSE_PATH_ROOT is unset, while tools.json only checks `data/sessions/sessions.db`.
-    {
-        let dir = private_tempdir();
-        let home = dir.path().join("home");
-        let db = home.join(".local/share/goose/sessions/sessions.db");
-        fs::create_dir_all(db.parent().unwrap()).unwrap();
-        let conn = rusqlite::Connection::open(&db).unwrap();
-        conn.execute_batch(
-            inputs["goose"]["databases"]["data/sessions/sessions.db"]["sql"]
-                .as_str()
-                .unwrap(),
-        )
-        .unwrap();
-        let scanned = run_pinned_raw_daily(&binary, &home, &[]);
-        assert_eq!(
-            scanned, 161,
-            "scanner reads goose default sessions/sessions.db"
-        );
-        let found = detect_with_env(&home, &[]);
-        if !found.iter().any(|(t, _)| t == "goose") {
-            gaps.push(format!(
-                "goose default layout .local/share/goose/sessions/sessions.db (scanner={scanned}, detect={found:?})"
-            ));
+    for (tool, relative, key, expected) in [
+        ("goose", ".local/share/goose", None, 161),
+        ("opencode", "xdg/opencode", Some("XDG_DATA_HOME"), 173),
+        (
+            "antigravity",
+            "direct/conversations",
+            Some("ANTIGRAVITY_DATA_DIR"),
+            140,
+        ),
+        ("codebuff", "cb/projects", Some("CODEBUFF_DATA_DIR"), 162),
+    ] {
+        let home = private_tempdir();
+        let folder = home.path().join(relative);
+        let base = match tool {
+            "antigravity" | "codebuff" => folder.parent().unwrap(),
+            _ => &folder,
+        };
+        populate_agent_fixture(base, &inputs[tool]);
+        if tool == "goose" {
+            fs::rename(folder.join("data/sessions"), folder.join("sessions")).unwrap();
+        }
+        let variable = key.map(|k| {
+            (
+                k,
+                if tool == "opencode" {
+                    folder.parent().unwrap()
+                } else {
+                    folder.as_path()
+                },
+            )
+        });
+        if let Err(gap) = isolated_case(home.path(), tool, &folder, variable, expected, true) {
+            gaps.push(gap);
         }
     }
-
-    // 2. OpenCode XDG_DATA_HOME: pinned scanner reads `$XDG_DATA_HOME/opencode`.
-    {
-        let dir = private_tempdir();
-        let home = dir.path().join("home");
-        let xdg = dir.path().join("xdg");
-        fs::create_dir_all(&home).unwrap();
-        populate_agent_fixture(&xdg.join("opencode"), &inputs["opencode"]);
-        let scanned =
-            run_pinned_raw_daily(&binary, &home, &[("XDG_DATA_HOME", xdg.to_str().unwrap())]);
-        assert_eq!(scanned, 173, "scanner reads opencode via XDG_DATA_HOME");
-        let found = detect_with_env(&home, &[("XDG_DATA_HOME", xdg.to_str().unwrap())]);
-        if !found.iter().any(|(t, _)| t == "opencode") {
-            gaps.push(format!(
-                "opencode XDG_DATA_HOME (scanner={scanned}, detect={found:?})"
-            ));
-        }
-    }
-
-    // 3. Antigravity override naming `conversations` directory directly.
-    {
-        let dir = private_tempdir();
-        let home = dir.path().join("home");
-        let empty = dir.path().join("empty");
-        let conv = dir.path().join("direct/conversations");
-        fs::create_dir_all(&home).unwrap();
-        fs::create_dir_all(&empty).unwrap();
-        write_antigravity_db(&conv.join("session-a.db"), "response-a");
-        let conv_str = conv.to_str().unwrap();
-        let scanned = run_pinned_raw_daily(&binary, &empty, &[("ANTIGRAVITY_DATA_DIR", conv_str)]);
-        assert_eq!(
-            scanned, 140,
-            "scanner reads direct Antigravity conversations dir"
-        );
-        let found = detect_with_env(&home, &[("ANTIGRAVITY_DATA_DIR", conv_str)]);
-        if !found.iter().any(|(t, _)| t == "antigravity") {
-            gaps.push(format!(
-                "antigravity direct conversations override (scanner={scanned}, detect={found:?})"
-            ));
-        }
-    }
-
-    // 4. Codebuff override naming `projects` directory directly.
-    {
-        let dir = private_tempdir();
-        let home = dir.path().join("home");
-        let empty = dir.path().join("empty");
-        let projects = dir.path().join("cb/projects");
-        fs::create_dir_all(&home).unwrap();
-        fs::create_dir_all(&empty).unwrap();
-        let dest = projects.join("project-z/chats/chat-z/chat-messages.json");
-        fs::create_dir_all(dest.parent().unwrap()).unwrap();
-        let payload =
-            &inputs["codebuff"]["files"]["projects/project-z/chats/chat-z/chat-messages.json"];
-        fs::write(
-            dest,
-            format!("{}\n", serde_json::to_string(payload).unwrap()),
-        )
-        .unwrap();
-        let projects_str = projects.to_str().unwrap();
-        let scanned = run_pinned_raw_daily(&binary, &empty, &[("CODEBUFF_DATA_DIR", projects_str)]);
-        assert_eq!(scanned, 162, "scanner reads direct Codebuff projects dir");
-        let found = detect_with_env(&home, &[("CODEBUFF_DATA_DIR", projects_str)]);
-        if !found.iter().any(|(t, _)| t == "codebuff") {
-            gaps.push(format!(
-                "codebuff direct projects override (scanner={scanned}, detect={found:?})"
-            ));
-        }
-    }
-
-    assert!(
-        gaps.is_empty(),
-        "OU-LOG-021 / V2: scanner-supported layouts missed by detect():\n  {}",
-        gaps.join("\n  ")
-    );
+    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 
 /// `AT-111/112` / `OU-DUP-008`: Symlink overlap across the 6 Antigravity roots must neither
@@ -809,20 +919,20 @@ fn antigravity_symlink_overlap_across_six_roots_dedupes_and_preserves_records() 
             .unwrap(),
         )
         .unwrap();
+        assert_eq!(usage["scope"], "grouped:antigravity");
         let map = tool_totals_map(&usage);
+        assert_eq!(map.len(), 1);
         assert_eq!(
             map.get("antigravity").copied(),
             Some(expected_total),
             "desktop antigravity total mismatch: {usage}"
         );
         assert!(service.quit());
+        complete_child();
         return;
     }
 
-    let Some(binary) = pinned_binary() else {
-        eprintln!("OPENUSAGE_NATIVE_CCUSAGE is not set; skipping pinned scanner test");
-        return;
-    };
+    let binary = pinned_binary();
     let roots: Vec<&str> = catalog_tool("antigravity")
         .unwrap()
         .roots
@@ -833,35 +943,12 @@ fn antigravity_symlink_overlap_across_six_roots_dedupes_and_preserves_records() 
 
     let run_desktop_ag = |home: &Path, expected_total: u64| {
         let data_dir = private_tempdir();
-        let bus_dir = private_tempdir();
-        let no_bus = format!("unix:path={}/no-bus", bus_dir.path().display());
-        let output = Command::new(env::current_exe().unwrap())
-            .env_clear()
-            .current_dir(home)
-            .env("HOME", home)
-            .env("TZ", "UTC")
-            .env("XDG_RUNTIME_DIR", bus_dir.path())
-            .env("DBUS_SESSION_BUS_ADDRESS", &no_bus)
-            .env("XDG_DATA_HOME", bus_dir.path().join("data"))
-            .env("XDG_CONFIG_HOME", bus_dir.path().join("config"))
-            .env("XDG_CACHE_HOME", bus_dir.path().join("cache"))
-            .env("OPENUSAGE_NATIVE_LOG_HOME", home)
-            .env("OPENUSAGE_NATIVE_CCUSAGE", &binary)
-            .env(CHILD_ENV, "1")
-            .env(DATA_ENV, data_dir.path())
-            .env("OU_AG_EXPECTED", expected_total.to_string())
-            .args([
-                "--exact",
-                "antigravity_symlink_overlap_across_six_roots_dedupes_and_preserves_records",
-                "--nocapture",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "desktop antigravity child failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+        run_desktop_child(
+            "antigravity_symlink_overlap_across_six_roots_dedupes_and_preserves_records",
+            &binary,
+            home,
+            data_dir.path(),
+            expected_total,
         );
     };
 
@@ -913,10 +1000,10 @@ fn antigravity_symlink_overlap_across_six_roots_dedupes_and_preserves_records() 
         let folder_paths: Vec<&Path> = found.iter().map(|d| Path::new(&d.folder)).collect();
         assert_eq!(
             scan_antigravity(&binary, &folder_paths),
-            280,
+            337,
             "symlinked conversations/ subdirs must neither double-count session-a nor drop session-b"
         );
-        run_desktop_ag(&home, 280);
+        run_desktop_ag(&home, 337);
     }
 
     // Case C: Sibling real `conversations/alias.db` symlinked to primary `session-a.db`.

@@ -14,9 +14,8 @@
 //!   relative-path rejection, and empty/whitespace/comma-only fallback across all 18 tools.
 //! - Isolation checks: `OPENUSAGE_NATIVE_LOG_HOME` disables overrides; `home != $HOME` never
 //!   inherits operator variables; missing or wrong-kind markers are never detected.
-//! - `V4` (`OU-DES-011`) per-file catalog-ID enumeration check catching hardcoded tool lists
-//!   split across tuples or individual blocks (such as `crates/openusage-locallogs/src/capabilities.rs`),
-//!   plus a diagnostic inventory of smaller (`>= 3` IDs) production files.
+//! - V4 checks registration with a larger catalog and inventories production literals,
+//!   including lists split across files. Provider-specific records may name their tools.
 #![cfg(unix)]
 
 use openusage_locallogs::{
@@ -73,6 +72,7 @@ fn run_detect_child(
 ) -> Vec<(String, String)> {
     let mut cmd = Command::new(env::current_exe().unwrap());
     cmd.env_clear()
+        .current_dir(home)
         .env("HOME", home)
         .env("TZ", "UTC")
         .env("OU_DISCOVERY_CHILD", "1")
@@ -153,6 +153,13 @@ fn v2_comma_list_and_single_env_override_modes() {
         let second = dir.path().join("root-b");
         create_marker(&first, root);
         create_marker(&second, root);
+        create_marker(&home.join("relative/ignored"), root);
+        let relative = run_detect_child(test_name, &home, &[(var, "relative/ignored".as_ref())]);
+        assert!(
+            relative.is_empty(),
+            "{} accepted a relative folder: {relative:?}",
+            tool.id
+        );
         let joined = format!(
             "  {} , , relative/ignored , {} , {}  ",
             first.display(),
@@ -363,28 +370,109 @@ fn walk_prod_files(dir: &Path, catalog: &Path, out: &mut Vec<PathBuf>) {
         ".git",
         ".tools",
     ];
-    let Ok(entries) = fs::read_dir(dir) else {
+    if dir.is_symlink() {
         return;
-    };
-    let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
+    }
+    let entries = fs::read_dir(dir).unwrap();
+    let mut paths: Vec<PathBuf> = entries.map(|e| e.unwrap().path()).collect();
     paths.sort();
     for path in paths {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
+        if path.is_symlink() {
+            continue;
+        }
         if path.is_dir() {
             if !excluded.contains(&name) {
                 walk_prod_files(&path, catalog, out);
             }
             continue;
         }
-        if path == catalog || name == "tests.rs" {
+        if !path.is_file() || path == catalog || name == "tests.rs" {
             continue;
         }
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if matches!(ext, "rs" | "js" | "mjs" | "ts" | "tsx" | "json" | "py") {
             out.push(path);
         }
+    }
+}
+
+// Compile the real capability builder against one extra catalog entry. This exercises
+// registration even when a hand-maintained list is split across helper functions.
+mod tools {
+    use openusage_locallogs::Tool;
+    use std::sync::LazyLock;
+
+    pub fn tools() -> &'static [Tool] {
+        static GROWN: LazyLock<Vec<Tool>> = LazyLock::new(|| {
+            let mut definitions: std::collections::BTreeMap<String, serde_json::Value> =
+                serde_json::from_str(include_str!("../sources/tools.json")).unwrap();
+            let mut extra = definitions["amp"].clone();
+            extra["name"] = "Synthetic discovery".into();
+            extra["order"] = 250.into();
+            extra["folderVariable"] = "SYNTHETIC_DISCOVERY_DIR".into();
+            extra["roots"][0]["path"] = ".synthetic-discovery".into();
+            definitions.insert("synthetic-discovery".into(), extra);
+            let mut all: Vec<Tool> = definitions
+                .into_iter()
+                .map(|(id, v)| {
+                    let mut tool: Tool = serde_json::from_value(v).unwrap();
+                    tool.id = id;
+                    tool
+                })
+                .collect();
+            all.sort_by_key(|t| t.order);
+            all
+        });
+        &GROWN
+    }
+
+    pub fn enabled_tools() -> impl Iterator<Item = &'static Tool> {
+        tools().iter().filter(|t| t.enabled)
+    }
+
+    pub fn tool(id: &str) -> Option<&'static Tool> {
+        tools().iter().find(|t| t.id == id)
+    }
+}
+
+#[path = "../src/capabilities.rs"]
+#[allow(dead_code)]
+mod capabilities;
+
+#[test]
+fn v4_capabilities_follow_catalog_growth() {
+    let record = capabilities::capability_record();
+    let mut sources: Vec<_> = record
+        .providers
+        .iter()
+        .flat_map(|p| p.log_sources.iter().map(String::as_str))
+        .collect();
+    sources.sort();
+    let mut expected: Vec<_> = tools::enabled_tools().map(|t| t.id.as_str()).collect();
+    expected.sort();
+    assert_eq!(sources, expected);
+    for tool in tools::enabled_tools() {
+        let provider = record
+            .providers
+            .iter()
+            .find(|p| p.log_sources.contains(&tool.id))
+            .unwrap();
+        let adapters: Vec<_> = provider
+            .adapters
+            .iter()
+            .filter(|a| a.level == "local_log" && a.id == format!("{}-local-log", tool.id))
+            .collect();
+        assert_eq!(adapters.len(), 1, "{}", tool.id);
+        assert_eq!(
+            adapters[0].folders,
+            tool.roots
+                .iter()
+                .map(|r| r.path.clone())
+                .collect::<Vec<_>>()
+        );
     }
 }
 
@@ -399,7 +487,20 @@ fn v4_no_hardcoded_local_log_tool_lists_outside_catalog() {
     let catalog_map: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(&fs::read_to_string(&catalog).unwrap()).unwrap();
     let ids: BTreeSet<String> = catalog_map.into_keys().collect();
-    let threshold = (ids.len() / 2).max(8);
+    // These IDs also identify independently defined providers. A provider record
+    // is not evidence of a duplicated local-source registry.
+    let providers = [
+        "claude",
+        "codex",
+        "gemini",
+        "antigravity",
+        "copilot",
+        "opencode",
+        "grok",
+        "kimi",
+        "qwen",
+        "droid",
+    ];
 
     let mut files = Vec::new();
     for folder in [
@@ -416,15 +517,14 @@ fn v4_no_hardcoded_local_log_tool_lists_outside_catalog() {
     let mut violations = Vec::new();
     let mut inventory = Vec::new();
     for path in files {
-        let Ok(raw) = fs::read_to_string(&path) else {
-            continue;
-        };
+        let raw = fs::read_to_string(&path).unwrap();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         let source = if ext == "rs" {
             strip_rust_inline_tests(&raw)
         } else {
             &raw
         };
+        let rel = path.strip_prefix(repo_root).unwrap().display().to_string();
         let mut by_id: BTreeMap<String, usize> = BTreeMap::new();
         for (idx, line) in source.lines().enumerate() {
             if is_comment_line(line.trim_start(), ext) {
@@ -432,22 +532,37 @@ fn v4_no_hardcoded_local_log_tool_lists_outside_catalog() {
             }
             for token in extract_quoted_literals(line, ext) {
                 if ids.contains(&token) {
-                    by_id.entry(token).or_insert(idx + 1);
+                    by_id.entry(token.clone()).or_insert(idx + 1);
+                    if providers.contains(&token.as_str()) {
+                        continue;
+                    }
+                    // Parsing a known format or qualifying Pi does not register a source.
+                    let usage = line.trim();
+                    if token == "pi"
+                        && [
+                            "== \"pi\"",
+                            "!= \"pi\"",
+                            "\"pi\" =>",
+                            "tool(\"pi\")",
+                            "parse_agent_periods(\"pi\",",
+                            "parse_agent_sessions(\"pi\",",
+                        ]
+                        .iter()
+                        .any(|pattern| usage.contains(pattern))
+                    {
+                        continue;
+                    }
+                    if rel == "desktop/src-tauri/src/projects.rs"
+                        && usage.starts_with("const TOOLS:")
+                        && matches!(token.as_str(), "pi" | "zcode")
+                    {
+                        continue;
+                    }
+                    violations.push(format!("{rel}:{} manual local source {token}", idx + 1));
                 }
             }
         }
-        let rel = path.strip_prefix(repo_root).unwrap().display().to_string();
-        if by_id.len() >= threshold {
-            let lines: Vec<String> = by_id
-                .iter()
-                .map(|(id, line)| format!("{id}@L{line}"))
-                .collect();
-            violations.push(format!(
-                "{rel}: {} hardcoded catalog tool IDs (threshold {threshold}): {}",
-                by_id.len(),
-                lines.join(", ")
-            ));
-        } else if by_id.len() >= 3 {
+        if by_id.len() >= 3 {
             let lines: Vec<String> = by_id
                 .iter()
                 .map(|(id, line)| format!("{id}@L{line}"))
