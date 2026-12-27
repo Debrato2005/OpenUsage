@@ -4,6 +4,16 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**Active slice: 1 of 5 — Local data and recovery.** [Scope, order and exit checks](task-queue.md#five-remaining-slices). This supersedes all older dispatch instructions. Only advance when the coordinator records independent acceptance and passing integrated checks for this whole slice. The original SRS numbers and repair IDs are separate.
+
+- **Repair track.** At `c669420b` the Linux synthetic compressed baseline rebuilt successfully but 24 of 36 tests failed (10 desktop, 14 scanner). Compression lost verified links after restart. Keep the repair open. The test owner on `test-v33-collision-27` starts at `2e23c9db` and covers incompatible layouts and export contents. Next check missing regression coverage for file selection across lock, restore, deletion and workspace replacement. Do not duplicate existing work.
+- **Investigation track.** Astra Medium on `trace-design-delayed-27` at `2e23c9db` confirmed that v33 rejects existing and new Weather receipts on synthetic SQLite. Include both in migration coverage. Check warm cache, ownership and mixed damaged archives against `c669420b` and `84529c8a`. Defer other service behavior to 2.
+- **Review queue.** After Claude sign-in, prioritize #5 fixture correction and independent repair review, then #7, compressed and malformed scanner coverage, migration and restore safety. Preserve frozen boundaries, Rule 8 and publication holds. Finish available work in 1 even if an individual item is blocked. Check live status before each dispatch.
+- **Later slices.** 2 accounts, consent and sync → 3 usage and cost accuracy → 4 performance and release engineering → 5 Claude UI and final acceptance. Preserve pending tests and worktrees, including `725829bc` and `b54ae67a` for 4. No dispatch into later slices.
+
+### Earlier handoffs
+
+
 **27 Dec, 17:34 IST · Direct succession.** Workers start the next eligible assignment themselves under Rule 12. The hourly checks recover missed starts. The two earlier measurements finished. Grouped range coverage at `725829bc` has three passes and one expected failure pending independent review. Saved-project session queries grew with unrelated history on both SQLite engines.
 
 - Astra test owner on `test-saved-range-27`, base and initial head `2e23c9db`, covers the saved-project regression. Next verify the corrected compressed desktop suite at `c669420b` if still pending.

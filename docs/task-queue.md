@@ -1,8 +1,58 @@
 # Task queue
 
-Updated 24 December 2026 after the [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md). This file holds open work only. Finished rows and their commits are in Git at `3df4fd7`. What works today is in the [implementation status](implementation-status.md).
+The [five remaining slices](#five-remaining-slices) control dispatch from 27 December. The [live handoff](session-handoff.md#next-step) records active work. Original SRS slice numbers, repair numbers, audit IDs and acceptance cases stay unchanged for traceability. Retain accepted work and verify it again where integration changes its behavior. Earlier completion evidence remains in [implementation status](implementation-status.md) and Git.
 
-Finish one confirmed repair at a time while a separate worker investigates the next independent risk. Follow current main handoff for assignments. Follow the sequential order in Rule 12. Item 1, the green baseline, [closed on 22 December](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). [Item 2 closed on 23 December](implementation-status.md#december-23--codex-refresh-accepted-locally). [Item 3a-2, the CI repair, closed on 23 December](implementation-status.md#december-23--ci-repair-accepted-locally). [Item 4, Slice 5d, closed on 24 December](implementation-status.md#december-24--slice-5d-accepted-locally). [Item 5, Slice 7a, closed on 24 December](implementation-status.md#december-24--slice-7a-accepted-locally) (merged at ~17:45 IST, ~2h 45m late; later times shifted +3 hours below). [Item 6a, Slice 6a, closed on 24 December](implementation-status.md#december-24--slice-6a-accepted-locally) (merged at ~18:40 IST, ~6h 20m ahead of its Fri 25, 01:00 due time). [Item 8a, Slice 8a, closed on 24 December](implementation-status.md#december-24--slice-8a-accepted-locally) (~8 hours ahead of its Fri 25, 07:00 due time). Each feature has frozen tests first ([practices](engineering-practices.md)). Keep routine work inside the app, and ask a person for a decision only when they need to make one.
+## Five remaining slices
+
+**Order:** 1 → 2 → 3 → 4 → 5. Only one slice is active. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
+
+| Slice | State | Outcome required before advancing |
+|---|---|---|
+| 1. Local data and recovery | Active | Existing databases upgrade and restore safely. The scanner finds and reads the right sources without stale or lost records. |
+| 2. Accounts, consent and sync | Waiting for 1 | Only current, authorized accounts and sources affect local totals, alerts, uploads or shared data. |
+| 3. Usage and cost accuracy | Waiting for 2 | The scanner, storage, CLI and service agree on attribution, periods, tokens and estimates. |
+| 4. Performance and release engineering | Waiting for 3 | The integrated backend meets resource and reliability budgets and passes non-UI packaging and platform checks. |
+| 5. Claude UI and final acceptance | Waiting for 4 | The complete desktop and web experience passes visual, functional, accessibility, responsiveness and final release checks. |
+
+**Completion rule.** Check existing evidence before opening work. For each unresolved item retain the original acceptance ID, reproduce the problem, review and freeze tests, repair, independently recheck the whole change and verify integration on local main. Record base, head, environment, data, commands, results and omissions. Rerun affected cross-slice checks whenever a later change touches the same contract. A completed thread, expected failing baseline or approval of one delta cannot close a slice. Record acceptance in the handoff before advancing automatically. Keep release and publishing gates separate.
+
+### 1. Local data and recovery
+
+- Resolve v32 and competing v33 layouts across the index, estimates and Settings branches. Test every interim database and archive, including empty profiles, rollback, unsupported newer versions and export verifier counts. Preserve history, grants and existing indexes. Do not resume the held SC-071 estimate repair here.
+- Integrate #6 restore preview checks with Design's revision mechanism. Verify lock, cancellation, deletion, replacement, retained file choices, backup list truncation, delayed writes across restore and private credential-store readiness. Cover backup, recovery, import, CSV/JSON export and any retained MCP data path.
+- Finish #5 cache invalidation and #7 discovery. Include consent and restore invalidation, changed roots, unchanged-size edits, missing scanners, tampered pins, failures and cold/warm/restart behavior. Verify #5 fixture correction independently before refreeze.
+- Finish Codex compressed logs, session ownership, mixed damaged files, recovered days and missing counters. Correct Claude JSON whitespace and escaped-key undercount. Resolve the 17 upstream test initializers through SC-048. Check daily and session output against matching pinned scanners, then desktop ingestion.
+- **Proof:** migrate and restore each supported layout without loss. Replay the same synthetic sessions before and after compression, refresh, restart and damage. Verify exact records, ownership and incomplete flags. Recheck combined scanner and storage behavior.
+
+### 2. Accounts, consent and sync
+
+- Complete #1 cancellation, expiry, rollback and tool activation on connection. Verify isolated accounts, every retained provider route, CLI and device sign-in, quotas, renewal, reset evidence, removal, scheduled collection and late replies (#10).
+- Complete #2 consent withdrawal, saved subsets and Combined visibility, plus #4 queued upload retry after withdrawal. Exercise revocation during reads, regrant, unlink, stop sharing, deletion and multi-device sync. Confirm project permissions and private-data exclusions.
+- Verify backend Weather, leagues, rank retention, moderation, public profiles, device identity, upload limits, notification levels and snooze, offline operation and delayed replies. Test account and workspace changes during each request.
+- **Proof:** use isolated synthetic accounts and delayed responses. Show that canceled or unauthorized operations cannot change current state or disclose data. Check backend payloads and service limits. Reserve UI journeys for 5.
+
+### 3. Usage and cost accuracy
+
+- Complete #8 timezone history, same-source zone changes, DST, exact hours, day/week/month boundaries, unplaced events and repricing. Preserve unknown values and avoid counting an event twice.
+- Complete #3 exact cost conversion and #11 prices, cache reads and writes, savings, long-context tiers, unknown models, pricing provenance and unchanged-log refresh. Review the frozen property correction and scanner pricing separately. Verify old saved data, CLI, grouped scopes and model totals.
+- Verify account, project, agent and model attribution, reasoning, duplicates, pace, limits and comparisons. Keep SC-071 fast multiplier paused until owner direction under Rule 8. Do not infer missing values from other records.
+- **Proof:** reconcile synthetic and authorized offline usage-only evidence by saved day and model, including AT-114/115. Verify scanner, storage, CLI and service parity with missing and zero cases. Record any unresolved hold explicitly.
+
+### 4. Performance and release engineering
+
+- Review grouped differences (`725829bc`) and saved-project (`b54ae67a`) regressions. Bound work by selected range while preserving grants, ordering, nulls, provenance and full backup validation. Include the date index, scanner scheduling, cache reuse and allocation costs.
+- Measure release startup, cold and warm IPC, repeated navigation workloads, scan duration, idle CPU, process-tree PSS and disk retention. Apply OU-NFR-017/018 and AT-52 with ten cached profiles. Verify tray PSS ≤30 MiB with no web view, open idle PSS ≤200 MiB, idle CPU below 1% and installed files ≤48 MiB under the specified exclusions. Recheck the final UI build in 5.
+- Finish background service, launch at login, single instance, platform fallback, downloads, file reveal, updates, uninstall, CLI, packaging, WebAssembly toolchain, scanner pins, licenses, SBOM, privacy and security checks. Verify the actual Linux artifacts. Keep Windows and macOS previews until real-device qualification.
+- **Proof:** compare matched workloads before and after, include worst stalls, run full backend and distribution checks, and document platform gaps. No release or upload.
+
+### 5. Claude UI and final acceptance
+
+- Reconcile the existing Design branch and uncommitted CSS with the accepted backend. Use Prototype 4, Prototype 5 refinements and owner decisions. Cover all P4, SP, CB, Settings, interaction and renderer-contract findings, including SP-43, the rose window card and controls flagged by the crawl. Reproduce failures against a matched baseline.
+- Finish desktop, onboarding, accounts, usage, projects, details, charts, dates, rank, leagues, Weather, Share Story, settings, alerts, tray, widgets, Plasma, terminal surfaces and website. Include empty, error, offline, privacy, linked and unlinked states. Check every action against the real backend.
+- Compare cold and warm visible feedback, usable content, motion and frame stalls with the prototype. Check keyboard, focus, reduced motion, scaling, narrow layouts, phone browsers, assistive access and visual fidelity. Repeat memory and CPU checks on the final candidate.
+- **Proof:** independently review the integrated UI, run the complete acceptance suite, inspect real desktop and web journeys, and close remaining owner checks below including phones, seven-account hour, design and final approval. Keep hosting, domain, naming and publication decisions explicit. Passing this slice does not itself authorize deployment.
+
+**Coverage of older records.** The original SRS 3.5 table and all V, P, R, audit and release rows below remain the detailed checklist. Assign mixed requirements by layer. Local persistence and input belong to 1, authorization and service behavior to 2, numerical meaning to 3, runtime and distribution to 4, and every visible behavior to 5. Each partial result stays open until its last applicable check passes. Dated instructions below give evidence and dependencies only.
 
 ## Priority order
 
@@ -253,7 +303,7 @@ A slice is not accepted while a step of the CI list fails on `main`, also when t
 
 ## Slices for SRS 3.5
 
-"Slice N" means the rows below, for example Slice 2 means 2a, 2b and 2c. Each part freezes and passes on its own. Slices 2–9 finish all function and UX. Slice 10a brings the new design and runs after 7a (SC-061). Slice 10b is final polish and launch. For each slice: Claude writes the frozen tests, Astra reviews them, the owner's implementer changes product code, and the slice is done when every listed case passes on the built app with recorded commands. The test session maps every other active AT case to exactly one slice in the [traceability matrix](acceptance-traceability.md).
+Historical SRS references use the rows below. For example, original SRS Slice 2 means 2a, 2b and 2c. Each part freezes and passes on its own. Slices 2–9 finish all function and UX. Slice 10a brings the new design and runs after 7a (SC-061). Slice 10b is final polish and launch. For each slice: Claude writes the frozen tests, Astra reviews them, the owner's implementer changes product code, and the slice is done when every listed case passes on the built app with recorded commands. The test session maps every other active AT case to exactly one slice in the [traceability matrix](acceptance-traceability.md).
 
 | Slice | Outcome | Requirements | Cases |
 |---|---|---|---|
