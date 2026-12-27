@@ -107,7 +107,7 @@ impl Tool {
 
     pub(crate) fn session_root(&self, folder: &Path) -> Option<&str> {
         let paths = self.default_session_roots()?;
-        if crate::detect::matching_override(self, folder).is_some() {
+        if crate::detect::has_matching_override(self, folder, None) {
             return None;
         }
         let home = crate::detect::scan_home()?;
@@ -133,8 +133,7 @@ impl Tool {
             return self.session_marker(folder, self.session_root(folder));
         }
         if self.accepts_direct_marker()
-            && crate::detect::matching_override(self, folder)
-                .is_some_and(|path| path.ends_with(&root.marker))
+            && crate::detect::has_matching_override(self, folder, Some(&root.marker))
         {
             return folder.to_owned();
         }

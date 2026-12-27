@@ -17,7 +17,7 @@ For the process home, `detect` honors each tool's `folderVariable` and `rootMode
 
 OpenCode uses `OPENCODE_DATA_DIR` first, then `opencode` under an absolute `XDG_DATA_HOME`, then its catalog default. Copilot exporter files remain outside detection.
 
-Goose reads `data/sessions/sessions.db` under `GOOSE_PATH_ROOT`. Without that override it checks `sessions/sessions.db` under `.local/share/goose`, `Library/Application Support/goose` and `.local/share/Block/goose`. The original catalog layout under `.local/share/goose` remains supported and takes precedence there when both layouts exist. It can be scanned together with the other two defaults.
+Goose reads `data/sessions/sessions.db` under `GOOSE_PATH_ROOT`. Without that override it checks `sessions/sessions.db` under `.local/share/goose`, `Library/Application Support/goose` and `.local/share/Block/goose`. Under `.local/share/goose`, the scanner uses `data/sessions/sessions.db` only if `sessions/sessions.db` is missing or `GOOSE_PATH_ROOT` points to that folder. It can be scanned together with the other two defaults.
 
 ## The pin
 

@@ -73,12 +73,14 @@ pub(crate) fn scan_home() -> Option<PathBuf> {
         .filter(|home| home.is_absolute())
 }
 
-pub(crate) fn matching_override(tool: &Tool, folder: &Path) -> Option<PathBuf> {
-    if !honor_env_overrides(&scan_home()?) {
-        return None;
+pub(crate) fn has_matching_override(tool: &Tool, folder: &Path, marker: Option<&str>) -> bool {
+    if !scan_home().is_some_and(|home| honor_env_overrides(&home)) {
+        return false;
     }
-    override_folders(tool)?.into_iter().find(|path| {
-        path.is_absolute() && path.canonicalize().is_ok_and(|resolved| resolved == folder)
+    override_folders(tool).into_iter().flatten().any(|path| {
+        path.is_absolute()
+            && marker.is_none_or(|name| path.ends_with(name))
+            && path.canonicalize().is_ok_and(|resolved| resolved == folder)
     })
 }
 
