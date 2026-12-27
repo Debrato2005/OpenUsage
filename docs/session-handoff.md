@@ -4,6 +4,12 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 10:38 IST · #11 needs test corrections, #5 review launched.** This replaces the #11 and review order lines below.
+
+- **#11 Step 2: CHANGES_REQUIRED.** [Correction list](task-queue.md#current-model-prices). Astra Medium does Step 3 on `correct-prices-27` from `c7aa1bf5` when it returns at 12:21 IST, ahead of #7 and #8 because it is a launch fix. The same owner then prepares the separate SC-048 correction of `properties.rs:572-626`.
+- **#5 Step 5 review launched** on Opus 5.6 high, read-only, `6b7b9b36..84529c8a`, request ID `review-5-84529c8a-opus-20261227`. It moved ahead of the scanner prices because it is the only finished repair that can merge now; the merge with `main` is clean.
+- **Then:** scanner prices, compressed-log tests, #1 to #4.
+
 **27 Dec, 10:32 IST · Opus reviews resumed, Astra out until 12:21 IST.** Claude gate `0` (five-hour 0%, weekly 43%).
 
 - **#11 Step 2 review launched** on Opus 5.6 high, read-only, `2f24b08c..c7aa1bf5`, worktree branch `review-prices-c7aa1bf5`, request ID `review-11-c7aa1bf5-opus-20261227`. Do not launch it again. With Design it fills both Opus slots.
