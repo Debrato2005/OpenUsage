@@ -264,6 +264,37 @@ fn local_data_deletion_cleans_valid_mcp_grant_temps_and_rejects_invalid_names() 
     let _keyring_guard = ChildGuard(keyring);
 
     let wait_secret = Instant::now() + Duration::from_secs(10);
+    // ReadAlias can auto-start a different daemon before --unlock claims the name.
+    let expected_owner = format!("(uint32 {},)", _keyring_guard.0.id());
+    loop {
+        let owner = Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.DBus",
+                "--object-path",
+                "/org/freedesktop/DBus",
+                "--method",
+                "org.freedesktop.DBus.GetConnectionUnixProcessID",
+                "org.freedesktop.secrets",
+            ])
+            .env("DBUS_SESSION_BUS_ADDRESS", &bus_addr)
+            .output()
+            .expect("query private Secret Service owner");
+        if owner.status.success() {
+            assert_eq!(
+                String::from_utf8_lossy(&owner.stdout).trim(),
+                expected_owner
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < wait_secret,
+            "private keyring did not claim the Secret Service name in time"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     loop {
         let out = Command::new("gdbus")
             .args([
