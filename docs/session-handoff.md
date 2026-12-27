@@ -4,6 +4,27 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 07:10 IST · Planning handoff.** Sunday 17:00 IST remains the target. Verify live results before dispatch. #6 `ada64427` independent Opus review `mcp:f8af6553-a49f-4883-b2f1-94971df4894b` and compressed-log Astra review `mcp:2adc96fb-aa79-4d7f-8f33-a86fe09b10ff` dispatched. Next Opus review is #11 `c7aa1bf5` (17 expected failures, 3 passes in storage, missing desktop assets blocked the desktop run), then #1–4. Keep the active test owners, coordinators and Design available. No automatic use of `antigravity_3` or Neon.
+
+Completed thread records (short IDs). Closing a thread does not close the acceptance items below.
+
+| Thread | Evidence and remaining work |
+|---|---|
+| `e70b3e90` | `0b0f6de8` → Design `21c3ca5b`. See scanner requirements below. |
+| `e0e3e7b5` | `804620d8` review requires test corrections. Prove scanner actually runs, per-model amounts, unique rows, preserved observations, same-source zone changes and Windows compilation before freeze. |
+| `4d91270f` | Quota-stopped #6 stand-in. Same checkout taken over by Astra and committed at `ada64427`. No separate merge. |
+| `cac2796b` | Local cleanup recorded in `0b0e2deb`. Cache check passed. No clean-build proof from that check. |
+| `8c73c8b1` | Price gaps became launch item #11. Sessions per tool and daily average deferred, monthly projection excluded. |
+| `a2fee4b7` | `300b36f8` → Design `39452f2f`, renderer `6f6716f3`. Verify progress and cancellation through native UI, unknown length, packaged size and supported OS builds. |
+| `35e68d9b` | Pause/Resume late reply reachable by trace only. See queue #10. No confirmed cross-account publication. |
+| `edcef499` | `107e74f3` → Design `fcde15a7`, renderer `d5724197`. Linux probe passed. Verify file-manager behavior, native journeys, Windows and macOS. |
+| `e24c9ec5` | Discovery `81e303ac` review on hold. See #7 corrections in queue. |
+| `c507bf62` | Cache `274f0c28` review on hold. See #5 corrections. Preserve two pending files. |
+| `0c0f3203` | `1fa2f4a1..e8033abc` review on hold. Recheck seven validators on current Design, migration, chooser lock race and list cap. |
+| `d96da680` | All nine changes in `e8033abc` → Design `7a8efff2`. See Settings review hold and combined restore checks. |
+| `ce8e7cf7` | Upload tests `70fdbdce` are ancestors of `500f7674`. Review both together and resolve withdrawal cutoff. |
+| `df431302` | `1d3e9151` → Design `a8f5af59`. Not accepted. Account #1 `26a36f44` covers cancellation and rollback, in-flight expiry gap remains. |
+
 **27 Dec, 07:06 IST · Sunday 27 December, 17:00 IST replaces Monday.** [SC-072](srs-clarifications.md#sc-072-release-evidence-and-platforms) governs real-log checks and platform evidence. Local Linux release CLI and offline scanner agreed on five aggregate token measures per tool for unchanged private inputs. Pricing gaps remain. Sequential scans of active inputs differed, so isolate changing inputs before assigning a cause. Repeat on the integrated candidate including saved per-day/model rows (AT-114). The shared debug CLI rejected its adjacent scanner digest. Check matched build provenance before use. Windows and macOS hardware checks remain open. No publication authorized. #11 Step 1 is assigned to Astra Medium `mcp:b52cbbd7-bae4-4685-b7b9-7ad4753794ac` on `correct-prices-27` from `2f24b08c`. Do not duplicate. #6 `ada64427` passed 286 tests including 10 frozen regressions and awaits independent Opus review. #8 needs test corrections.
 
 **27 Dec, 06:59 IST · #6 integration check.** Linux Git merge simulation (`git merge-tree --write-tree --name-only`) of restore repair `ada64427` with local main `395e8019` was clean. With Design `5f2440ca` it conflicts in storage `checkpoint.rs`, `lib.rs`, `restore_state.rs` and `docs/srs-clarifications.md`. Reconcile one revision mechanism, preserving Design’s device-local exclusions and both sets of owner decisions. Recheck backup, genuine live writes, zero-row commits and restore on the combined tree. Frozen paths and diff whitespace passed against `7c518f9f`. These checks do not replace independent review.
