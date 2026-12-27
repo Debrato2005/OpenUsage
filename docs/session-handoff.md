@@ -4,6 +4,13 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 16:01 IST · Continue backend work while Claude sign-in is deferred.** Astra Medium owns both tracks. On completion, failure or blockage, dispatch the next eligible task immediately. Check the live threads first.
+
+- #8 Step 4, `build-timezones-27`, frozen `cbbcb10a`, current head `f3fb00cb`. Linux synthetic coverage improved from 7 to 11 passes out of 18. Continue the two same-source timezone cases. Three cases require scanner packaging and two depend on #11. Verify the combined result separately before independent review.
+- #5 independent diagnostic, `investigate-hygiene-27`, base and head `84529c8a`. Measure private Secret Service startup and readiness without changing the fixture. No product verdict.
+- Compressed account links at `0b0f6de8` confirmed by source inspection only. The corrected synthetic baseline at `c669420b` remains eligible for a separate verification run. Check warm cache, mixed archive damage and ownership changes with the test owner before freeze. Keep all Opus review and integration holds.
+
+
 **27 Dec, 14:13 IST · Both Astra Medium starts verified.** Replaces the assignments below.
 
 - Repair #8 Step 4 on `build-timezones-27`, base and initial head `cbbcb10a`. Reproduce and fix timezone, hour boundaries, missing values and repricing under frozen coverage. Keep #11 separate. Require Opus review and combined scanner, cache and pricing checks before acceptance.
