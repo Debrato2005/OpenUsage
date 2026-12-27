@@ -6,6 +6,18 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 ## Priority order
 
+<a id="current-model-prices"></a>**27 Dec, 06:50 IST · #11 Current model prices and cache savings. Launch fix (owner, 27 December). OU-COST-001, OU-LOG-026, SC-053, AT-115.** Due Monday 28 December, morning. Three threads: tests, review, build.
+
+- **Cause.** Both offline price sources predate the current models. The table in `usage_evidence.rs:760` has five models, and it alone feeds cache savings. The pinned scanner (`86d6ccf6`, LiteLLM `1046716b`, 2 November) feeds the estimated value.
+- **Evidence.** Pinned scanner on synthetic logs, Linux, 27 December, `daily --json --offline --by-agent`. `missingPricing`: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`. Priced: `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-sonnet-4-5-20250929`, `gpt-5.3-codex`. The savings result comes from reading the code and has not been run.
+- **Done when** each current Claude, Codex and Antigravity model with a published price shows its estimated value and cache savings. Saved days gain both. Take prices from the provider's own page and record source and date. A model without a verified price stays unpriced, never guessed.
+- **Partial savings.** One unpriced model or grouped tool now blanks the whole amount (`savings_invalid`, `include_grouped_cost`). Show the savings of the tokens whose input and cache read prices are both known, and mark the amount incomplete. With no such tokens it stays Unavailable, as the frozen `partial-price` case in `tests/native/cache-cost.mjs` expects. Never call it money saved or paid.
+- **One price source.** Prefer one table for the estimated value and the savings, so the next model needs one edit. A price change must refresh cached scans (`pricing.rs` `tool_table_revision`).
+- **Overlap.** `correct-timezones-27` found that one unpriced model clears the estimate of every model (`local_usage_read.rs:147-152`), and `correct-cost-27` covers exact conversion. Reuse those cases.
+- **Routing (owner: Astra).** Astra Medium writes the tests and, in a separate thread, the build. Opus 5.6 high reviews both read-only in the next free slot, ahead of the reviews of #1 to #4.
+
+**After release (owner, 27 December).** Number of sessions beside each tool. Average tokens per active day, as the context line of Active days. The monthly cost projection was discussed and is not planned.
+
 **27 Dec · #7 discovery Step 2 HOLD, `30e0611f..81e303ac`.** The original test owner must correct the following before freeze (V1/V2/V4/V31, OU-LOG-001/021, OU-DES-011, AT-111/112).
 
 - In `desktop/src-tauri/tests/tool_discovery.rs:55,245,503,558,585,629,822,860`, unset both scanner variables and all five cases can pass without running. A stale child `--exact` filter can also exit successfully with zero tests. Require the pinned scanner for acceptance and prove each child completed its intended case.
@@ -175,9 +187,9 @@ For reproduction, hold a scheduled synthetic OpenRouter response behind a loopba
 
 Audit Wave 2 (Non-UI `80e8c6d0` and UI `ed049476`) are both merged, verified on combined `main`, and pushed. Next automated gate is Slice 9 release qualification and the fresh independent CodexBar review (`Astra 6.3 medium`, read-only).
 
-**Launch target: Sunday 27 December, 22:00 IST** (owner, 24 December: launch by the weekend). "Due" is when a part is accepted and merged. The times allow about 7 hours for a normal part, as Slice 5c took, 12 for Slice 8 and 11 for Slice 9. They run day and night and hold no reserve.
+**Launch target: Monday 28 December, 17:00 IST** (owner, 27 December; replaces Sunday 27 December, 22:00). Agent work is due on Monday morning, so that the owner's trial fits before the launch. "Due" is when a part is accepted and merged. Earlier Sunday times below are superseded.
 
-**The owner is the first user, and nothing is published before their yes** (owner, 24 December). The finished app is ready on Sunday 27 December at 19:00. The owner then uses it for an hour on their own computer and connects three Codex, two Claude Code and two Antigravity accounts. Each account shows its own limits. A failure blocks the launch. An earlier try with the same seven accounts follows Slice 5d, because sign-in is already built and one evening is too short to repair it.
+**The owner is the first user, and nothing is published before their yes** (owner, 24 December). The finished app is ready on Monday 28 December at 14:00. The owner then uses it for an hour on their own computer and connects three Codex, two Claude Code and two Antigravity accounts. Each account shows its own limits. A failure blocks the launch. An earlier try with the same seven accounts follows Slice 5d, because sign-in is already built and one evening is too short to repair it.
 
 - A due time never shortens a test, a review or a feature. **Nothing is postponed (owner, 24 December):** full scope (including all of Slice 8) stays in. **Two lanes are approved (owner, 24 December):** Claude UI lane (`10a → 6b → 8 web → 10b`) runs alongside the Gemini non-UI lane (`8a → Rest of 7 → 6c → 8 backend`), sharing `.tools/heavy.lock`. When a part is late, finish it, move the later times in this table and name the delay first in the reply.
 - In Slice 10a the next part starts while the owner looks at the last one. Changes go into the next part or Slice 10b.
@@ -189,8 +201,8 @@ Audit Wave 2 (Non-UI `80e8c6d0` and UI `ed049476`) are both merged, verified on 
 | 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then export and conditional MCP (SC-056). **6a accepted (`7a149453`)**; 6b & 6c wait after 10a. | 6a Done (24 Dec, 18:40)<br>6b Sat 26, 09:00<br>6c Sat 26, 13:00 | Normal routing (temporary `antigravity_3` override) | AT-147 (bar part, done), AT-148 for retained scope, AT-151 | 6a closed non-UI bar/terminal surfaces early; 6b stays after 10a |
 | 7 | **Rest of Slice 7.** Verified Codex download, offline, expired sign-in, 10 accounts ([SC-062](srs-clarifications.md#sc-062-launch-is-tested-with-10-accounts)). | **Running now (non-UI lane):** Fri 25, 14:00 | Normal routing | The other Slice 7 cases pass | Non-UI reliability work that can close while 10a waits for `claudeAgent` |
 | 8 | **Slice 8.** Stop all sharing, public profile controls, multipart sync, web parity and Community Weather. | Sun 27, 06:00 (after 10a) | Normal routing | AT-133, AT-134, AT-138 | Hosting waits for the owner |
-| 9 | **Slice 9.** Release qualification with the owner's real accounts. | Sun 27, 17:00 (tight if 10a waits past Fri 25) | Fresh agent and the owner | See the slice row | |
-| 10 | **Slice 10b.** Final polish and launch. | Sun 27, 19:00. Launch by 22:00 | The owner judges the design | AT-85 | |
+| 9 | **Slice 9.** Release qualification with the owner's real accounts. | Mon 28, morning | Fresh agent and the owner | See the slice row | |
+| 10 | **Slice 10b.** Final polish and launch. | Mon 28, 14:00. Launch by 17:00 | The owner judges the design | AT-85 | |
 
 A slice is not accepted while a step of the CI list fails on `main`, also when the failure is older than the slice.
 
@@ -420,7 +432,7 @@ For the launch target, the owner's part is due before the work that needs it:
 | Thu 24 December, after Slice 5d | First try with the seven accounts (item 1) |
 | Sat 26 December, 15:00 | Item 3 below, and the domain and npm name of item 7 |
 | Sun 27 December, 06:00 | Item 6: the two phones |
-| Sun 27 December, 19:00 | One hour with the finished app and all seven accounts, then the approval to publish |
+| Mon 28 December, 14:00 | One hour with the finished app and all seven accounts, then the approval to publish |
 
 1. **Real accounts.** Three Codex, two Claude Code and two Antigravity accounts, first after Slice 5d and again before the launch (OU-AUD-006, OU-ACCT-005). Copilot needs one check too and can wait for Slice 9.
 2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041, SC-055, SC-056, SC-061 (Light and System in OU-UI-007), SC-062 (runs at 14, 50 and 100 accounts) and the page names in OU-UI-001.
