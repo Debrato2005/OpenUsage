@@ -4,6 +4,13 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 07:33 IST · #6 verified on `main`, Opus reviews on hold.** This replaces the #6 and dispatch status below.
+
+- **#6 passed at `efc1f88a`** (Linux, synthetic private homes). 14 test binaries: 331 passed, 1 ignored, 0 failed, including all 10 frozen restore cases. Later commits up to `1aac8ca2` change documents only. Logs: `/tmp/ou-verify6b.lv0aVj`. Not covered: the rest of the desktop suite, and the combined tree with Design, where the revision mechanism still conflicts.
+- **Shared build folder.** The first desktop check failed to compile because Cargo reused crates built from Design's branch. Before a check on another tree in `.tools/build-target`, touch the crate sources and `desktop/src-tauri/build.rs`, as `verify6b.sh` did.
+- **Claude gate exit `3`** (five-hour 91%, weekly 41%). No Opus review was launched. When the gate clears, the Astra fallback coordinator launches the #11 test review (`2f24b08c..c7aa1bf5`) first, then the separate scanner review (`21c3ca5b..7686a372`). The existing hourly runs are the wake.
+- **Until then** the Astra track continues with test corrections on Astra Medium. SC-071 and the compressed-log hold are unchanged. No push.
+
 **27 Dec, 07:28 IST · Pricing review queue.** Primary owns #6 merged verification at `efc1f88a`. Both Opus slots count while it waits alongside Design. On release, the primary hands off to Astra fallback for one gated Opus 5.6 high read-only #11 Step 2 review (`2f24b08c..c7aa1bf5`), ahead of #1–4. Review Astra's scanner separately (`p5-model-prices`, `21c3ca5b..7686a372`). Check model aliases, dates, tiers, unknowns and patch contents. No duplicate scanner build. See [pricing evidence](task-queue.md#current-model-prices). Neither review clears the compressed-log hold. SC-071 stays paused.
 
 **27 Dec, 07:25 IST · Owner routing update.** Only Opus 5.6 and Astra 6.3 Medium are available. All Antigravity accounts are exhausted. Astra Medium replaces Helium for all work, including the hourly backup. Both scheduled prompts now enforce this. Ignore older quota reset and resume instructions. Keep the [routing and independent review rules](engineering-practices.md#routing).
