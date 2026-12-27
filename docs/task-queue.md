@@ -6,7 +6,7 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 ## Priority order
 
-<a id="current-model-prices"></a>**27 Dec, 06:50 IST · #11 Current model prices and cache savings. Launch fix (owner, 27 December). OU-COST-001, OU-LOG-026, SC-053, AT-115.** Due Monday 28 December, morning. Three threads: tests, review, build.
+<a id="current-model-prices"></a>**27 Dec, 06:29 IST · #11 Current model prices and cache savings. Launch fix (owner, 27 December). OU-COST-001, OU-LOG-026, SC-053, AT-115.** Due Monday 28 December, morning. Three threads: tests, review, build.
 
 - **Cause.** Both offline price sources predate the current models. The table in `usage_evidence.rs:760` has five models, and it alone feeds cache savings. The pinned scanner (`86d6ccf6`, LiteLLM `1046716b`, 2 November) feeds the estimated value.
 - **Evidence.** Pinned scanner on synthetic logs, Linux, 27 December, `daily --json --offline --by-agent`. `missingPricing`: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`. Priced: `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-sonnet-4-5-20250929`, `gpt-5.3-codex`. The savings result comes from reading the code and has not been run.
