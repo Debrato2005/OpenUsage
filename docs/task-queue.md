@@ -46,6 +46,11 @@ Finish one confirmed repair at a time while a separate worker investigates the n
 
 Rerun in isolated synthetic homes with pinned input and execution evidence. Prior seven green and three red cases predate these corrections.
 
+**27 Dec · #5 Step 5 evidence pending independent verdict, `6b7b9b36..84529c8a`.** The Linux synthetic run finished after the reviewer lost authentication. Preserve the directory named by `/tmp/ou-rev5.path`. See `log/summary` and the individual run logs. Cache passed 20/20 on head and on the trial merge, where checkpoint passed 10/10. The private Secret Service timed out at `slice6c_hygiene.rs:312` on head and in two of three merged runs. The passing run does not clear this.
+
+- `repro_tail.rs:104–121` used only four gzip header bytes beside a valid Claude log. The baseline reused the scan and the trial merge rescanned with Incomplete. Check `local_logs.rs:562,942` against OU-LOG-024 and compare with a readable archive before classifying this as a regression.
+- `log/repro-merged.run` ended at the deletion probe (exit 124). The review hook waits indefinitely for a release file, and `delete_test.rs:30–36` performs deletion and waits for an event before releasing it. Bound the pause and ensure release on error before attributing the timeout to the app. Later probes did not run on the merged tree. The regrant failure in `log/repro-base.run` is baseline evidence only.
+
 **27 Dec · #5 scanner cache frozen at `6b7b9b36`.** Step 3 corrected `desktop/src-tauri/tests/scanner_cache.rs` and its path table for V16/18/19/32 (OU-LOG-005/011/024/028, SC-059). Keep #6 separate.
 
 - At 1804–1829 and 1921–1995, restore or a file edit can cause the rebuild. Compare a warm unchanged hit with withdrawal and same-ID regrant on unchanged logs, including project consent, without restore or forced scan. Separately restore different contents with equal scan timestamps.
