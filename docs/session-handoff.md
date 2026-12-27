@@ -4,6 +4,12 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 14:13 IST · Both Astra Medium starts verified.** Replaces the assignments below.
+
+- Repair #8 Step 4 on `build-timezones-27`, base and initial head `cbbcb10a`. Reproduce and fix timezone, hour boundaries, missing values and repricing under frozen coverage. Keep #11 separate. Require Opus review and combined scanner, cache and pricing checks before acceptance.
+- Independent read-only investigation on `investigate-compressed-links-27`, base and initial head `0b0f6de8`. Trace compressed session account links and Incomplete status. No Cargo or edits.
+- #7 build `54dfddcc..6331ad34` awaits Opus review. The #5 timeout occurred in fixture setup. See the [queue](task-queue.md#priority-order). Opus OAuth refresh failed at 14:11 IST despite cached quota clearance. Resume #5 review first when authenticated. Keep #11 SC-048 approval, scanner pricing review, Rule 8 and integration and publishing holds in force.
+
 **27 Dec, 13:14 IST · #7 build and independent timeout investigation.** These assignments replace the worker status below.
 
 - Astra Medium owns #7 Step 4 on `build-discovery-27`, base and initial head `54dfddcc`. Repair catalog registration, missing discovery layouts and grouped timestamps under frozen coverage. Check shared contracts with #5 and #11 before integration. Independent Opus review required.
