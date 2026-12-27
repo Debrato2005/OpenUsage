@@ -4,6 +4,21 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 06:17 IST · Both tracks restarted after the Astra limit.** Astra stopped at 05:49 (usage limit, back at 10:06 IST). This entry replaces the "running" status of #6 and #8 below.
+
+| Track | Thread | State |
+|---|---|---|
+| Repair #6, Step 4 | [Finish false stale restore previews](t3-thread://v2/2c5a3bae-5d9d-4e35-acba-41d243fb859a/mcp:launch:4d91270f39cc83a2d9b4bd6d2b0adbc530e62896f6b37d46e894b73f18990c90) | RUNNING, Helium `xhigh` on `antigravity_3`, same worktree `checkpoint-stale-preview-build`, base `7c518f9f` |
+| Investigation #10 | [Late scheduled reply across Pause and Resume](t3-thread://v2/2c5a3bae-5d9d-4e35-acba-41d243fb859a/mcp:launch:35e68d9b9f7c76dbd5befe78388d2a87f486ddcec728ed5927b3707a067b7298) | LAUNCHED, Helium `high` on `antigravity_3`, read-only, no Cargo |
+
+- **#6 evidence.** The first version passed 10 frozen cases and the storage suites (210 passed, 1 ignored, plus 10, 4 and 2). The desktop selection failed 1 of 33: `login_only_invalidates_restore_preview_after_changed_connection_commit` (`login_tests.rs:919`). Baseline comparison is pending. The current uncommitted version has no test result yet. Not a Rule 8 case.
+- **Next for #6.** On completion, start an independent Opus 5.6 high read-only Step 5 when one of the two Opus slots is free. Design and the Codex download hold both. The builder reports to `Chain check (hourly)`.
+- **#8 timezone Step 2 review** stopped before any finding. Resume `mcp:launch:e0e3e7b5095003da235cc4d4b5862926b92350a89ac1fc439f70073f78147f5d` on Astra Medium after 10:06 IST. The hourly run after 10:06 is the wake; no extra wake was created.
+- **#5 and #7 Step 3 corrections.** `antigravity_2` returns only about 06:00 IST on 2 January, so stop waiting for it. Use Helium on `antigravity` after about 19:35 IST on 27 December, in the same worktrees and with the queue's correction lists.
+- **#1 to #4 Step 2 reviews** remain queued for the next free Opus slot. Claude gate `0` (five-hour 34%, weekly 34%).
+- **Coordination.** This hourly run used Claude Opus 5.6 because both usual pools are capped. Rule 14 excludes Claude here, and it makes a third Opus thread while it runs. The backup run failed on `antigravity_2`.
+- No approved merges. `push-check` passed; push stays on hold. SC-071 stays paused with no new alert.
+
 **27 Dec, 05:48 IST · #7 Step 2 HOLD.** Astra reviewed both additions at `30e0611f..81e303ac`. Linux source and Git checks passed. No independent runtime run. [Step 3 corrections](task-queue.md#priority-order) require positive child execution, exact roots and ingestion, catalog coverage, scope, timestamps and asymmetric deduplication controls. Resume original test owner `mcp:e3fd5592-5720-4d68-aa7b-e8aa897ebbbc` on `correct-discovery-27` when `antigravity_2` quota returns. Require an isolated pinned rerun before freeze. No product dispatch or additional pre-freeze review.
 
 **#6 remains the active repair.** The builder owns Step 5 dispatch. Both Opus slots were occupied. [Timezone and repricing · Step 2 test review](t3-thread://v2/2c5a3bae-5d9d-4e35-acba-41d243fb859a/mcp:launch:e0e3e7b5095003da235cc4d4b5862926b92350a89ac1fc439f70073f78147f5d) verified running in the investigation slot on Astra Medium, isolated `review-timezones-804620d8`, reading Helium #8 tests `791cbba9..804620d8`. Preserve SC-071 and integration holds.
