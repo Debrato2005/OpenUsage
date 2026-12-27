@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detected {
     pub tool: &'static str,
-    /// The resolved folder. Links to one folder give one entry (OU-DUP-008).
+    /// The resolved folder. Links to one folder give one entry per tool (OU-DUP-008).
     pub folder: String,
 }
 
@@ -94,9 +94,9 @@ fn push_resolved(
 
 fn detect_tools(home: &Path, tools: impl Iterator<Item = &'static Tool>) -> Vec<Detected> {
     let use_env = honor_env_overrides(home);
-    let mut seen = BTreeSet::new();
     let mut detected = Vec::new();
     for tool in tools {
+        let mut seen = BTreeSet::new();
         let overrides = if use_env {
             override_folders(tool)
         } else {
