@@ -541,9 +541,7 @@ impl Storage {
                     }
                     _ => StorageError::SnapshotFailed,
                 })?;
-            transaction
-                .execute_batch("PRAGMA openusage_backup.secure_delete=ON; DELETE FROM openusage_backup.private_sync_parts; DELETE FROM openusage_backup.private_sync_state; DELETE FROM openusage_backup.sharing_receipts;")
-                .and_then(|()| projects::strip_copy(&transaction, "openusage_backup", names))
+            restore_state::strip_attached_copy(&self.revision_scope, &transaction, Some(names))
                 .map_err(|_| StorageError::SnapshotFailed)?;
             // sqlcipher_export does not copy user_version, so preserve it explicitly.
             transaction
