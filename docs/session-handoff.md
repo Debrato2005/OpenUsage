@@ -4,6 +4,8 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 07:25 IST · Owner routing update.** Only Opus 5.6 and Astra 6.3 Medium are available. All Antigravity accounts are exhausted. Astra Medium replaces Helium for all work, including the hourly backup. Both scheduled prompts now enforce this. Ignore older quota reset and resume instructions. Keep the [routing and independent review rules](engineering-practices.md#routing).
+
 **27 Dec, 07:10 IST · Planning handoff.** Sunday 17:00 IST remains the target. Verify live results before dispatch. #6 `ada64427` independent Opus review `mcp:f8af6553-a49f-4883-b2f1-94971df4894b` and compressed-log Astra review `mcp:2adc96fb-aa79-4d7f-8f33-a86fe09b10ff` dispatched. Next Opus review is #11 `c7aa1bf5` (17 expected failures, 3 passes in storage, missing desktop assets blocked the desktop run), then #1–4. Keep the active test owners, coordinators and Design available. No automatic use of `antigravity_3` or Neon.
 
 Completed thread records (short IDs). Closing a thread does not close the acceptance items below.
