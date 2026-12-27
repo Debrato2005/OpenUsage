@@ -4,7 +4,7 @@ The [five remaining slices](#five-remaining-slices) control dispatch from 27 Dec
 
 ## Codex quota follow-up
 
-Product dispatch remains on hold until explicit resume. The two hourly jobs now use the [shared recovery instructions](session-handoff.md#chain-check) in fresh sessions. Both remain paused along with the two pending reset jobs.
+Product dispatch remains on hold until explicit resume. Planning and worker [briefs](session-handoff.md#briefs) read the committed checkpoint from main. The two hourly jobs use the [shared recovery instructions](session-handoff.md#chain-check) in fresh sessions. Both remain paused along with the two pending reset jobs.
 
 - On release reconcile queued handoffs, interrupted assignments and current provider availability. Retain primary and backup recovery. Revalidate expired wakes before restoring any. Check one successor per transition across direct, hourly and reset paths.
 - Reuse warm work and checkpoint before cold continuation. Do not treat a reset time as proof of an account switch. Ownership checks are manual. Investigate stronger coordination only if duplicate starts are observed.

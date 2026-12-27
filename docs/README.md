@@ -22,7 +22,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | What proves a source matches the live provider? | [Provider evidence](provider-evidence.md) |
 | What works today? | [Implementation status](implementation-status.md) |
 | What is next, and what waits on the owner? | [Task queue](task-queue.md) |
-| Where do I resume? | [Next step](session-handoff.md#next-step) |
+| Where do I resume? | [Next step](session-handoff.md#next-step) · [Planning and worker briefs](session-handoff.md#briefs) via [brief.py](../tools/brief.py) |
 | What proves it? | [Acceptance traceability](acceptance-traceability.md) |
 | Which existing tests stay, merge or move? | [Test inventory](test-inventory.md) |
 | What does it cost in time and memory? | [Performance report](performance-report.md) |

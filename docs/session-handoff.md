@@ -6,6 +6,14 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 **Owner hold, 28 December.** Only Codex investigation and optimization may start. Both hourly checks and both pending Astra reset jobs are paused until the owner says resume. No product successors, recovery wakes or deadline dispatch. Preserve existing work. On release, reconcile live ownership and pending reviews before restoring automation. Revalidate expired reset jobs instead of replaying them. See [quota follow-up](task-queue.md#codex-quota-follow-up) and the [launch gate](#launch-gate).
 
+### Briefs
+
+Run `python3 tools/brief.py` from the main checkout with one mode below. In worktrees use the absolute path to main’s helper. If unavailable or incomplete, read the affected sections on local main. Output describes committed state only. A hold overrides all modes.
+
+- Planning uses `status` for the checkpoint, then `status --since SHA` with the last unfiltered result in the same conversation. For a live update compare current runs once and inspect only changed or unresolved results. Leave routine dispatch to the worker or Chain check. When taking over explicitly, identify the transition and reconcile existing ownership first.
+- Send workers the assignment, base..head, evidence, next action, fallback and one lookup such as `work SC-048 --topic 'Backup repair'`. Omit the topic for cross-cutting work. Batch IDs and related cases. Follow any lookup cuts or missing references to source. Read full requirements and diffs as needed.
+- Use `dispatch` immediately before launch or continuation for the checkpoint, gate and current routing in one read. Use `recovery` for the hourly check. Neither command checks live ownership or authorizes action.
+
 ### Launch gate
 
 Apply [Rule 12](engineering-practices.md#cost-and-size) at each handoff.
