@@ -18,6 +18,8 @@ The [five remaining slices](#five-remaining-slices) control dispatch from 27 Dec
 
 ### 1. Local data and recovery
 
+**28 Dec 02:07 IST.** #5 repair resumed from the refrozen fixture. #7 shared-root coverage and fix approved separately, original registration and timestamps require changes. Check the combined head before further repair. Chooser, v33 and restore need Step 3 corrections by their test owners. Backup list frozen at `361fd896` after private setup verification. Initializer review started. See the [active assignments](session-handoff.md#next-step).
+
 **27 Dec 22:24 IST · Linux synthetic evidence.** #7 discovery fix `6331ad34..9261c703` returned both tools once for shared roots. Separate test branch `6331ad34..ed02e509` reproduced both shared-root failures before and passed all three cases after. Independent reviews pending. #6 restore revisions `2e23c9db..64f14c48` reported 13 failures and one pass, including stale previews after cleanup. Chooser `25e14773` had 14 failures. Backup list `361fd896` returned 101 entries without truncation. Review before freeze. The pinned .3 Claude probe reproduced whitespace and escaped-key undercount. Keep compressed cache coverage and missing-counter investigation separate per the live handoff.
 
 - Resolve v32 and competing v33 layouts across the index, estimates and Settings branches. Test every interim database and archive, including empty profiles, rollback, unsupported newer versions and export verifier counts. Preserve history, grants and existing indexes. Do not resume the held SC-071 estimate repair here.
