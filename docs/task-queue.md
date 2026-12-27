@@ -2,6 +2,14 @@
 
 The [five remaining slices](#five-remaining-slices) control dispatch from 27 December. The [live handoff](session-handoff.md#next-step) records active work. Original SRS slice numbers, repair numbers, audit IDs and acceptance cases stay unchanged for traceability. Retain accepted work and verify it again where integration changes its behavior. Earlier completion evidence remains in [implementation status](implementation-status.md) and Git.
 
+## Codex quota follow-up
+
+Owner hold on product dispatch until explicit resume. Both hourly checks and both pending reset jobs are paused. The live handoff now excludes dated reports. Rule 12 assigns each transition once and groups related investigations.
+
+- Before restoring automation, reconcile active work, stale reset jobs and overlapping schedule prompts with the [launch gate](engineering-practices.md#cost-and-size). Preserve the primary and failover roles. Confirm one successor per transition across worker, hourly and reset paths.
+- The local Claude gate does not cover Codex. Live ownership checks are manual. Verify provider quota availability and whether concurrent launchers can reserve the same step atomically before claiming enforcement. Keep unknown readings unknown.
+- After authorized resumption compare similar repairs by quota change, cached and uncached input, output, interruptions, time and accepted integrated fixes. Keep reproduction, frozen checks, independent review and merged verification unchanged. Separate overlapping runs and report missing attribution. Do not publish personal usage.
+
 ## Five remaining slices
 
 **Order:** 1 → 2 → 3 → 4 → 5. Only one slice is active. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
