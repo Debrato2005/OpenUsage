@@ -6,6 +6,11 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 **Active slice: 1 of 5 — Local data and recovery.** [Scope, order and exit checks](task-queue.md#five-remaining-slices). This supersedes all older dispatch instructions. Only advance when the coordinator records independent acceptance and passing integrated checks for this whole slice. The original SRS numbers and repair IDs are separate.
 
+**28 Dec 02:42 IST · Two-hour target for Slice 1.** At 04:42 IST assess integrated fixes and remaining release blockers against the existing acceptance checks. Focus on closing confirmed defects. Avoid speculative probes, extra scope and duplicate test runs. Keep the five-slice order and all mandatory checks. The deadline cannot establish acceptance.
+
+- Astra Medium on `fix-backup-limit-28`, base and initial head `361fd896`, owns the combined backup list limit. Next repair is discovery #7, subject to live findings.
+- Helium High on `recheck-cache-28` at `97e71209` independently verifies the cache delta from `af1a4ea7`. Next review the backup fix once committed. Keep one successor per slot.
+
 **28 Dec 02:14 IST · Two worker limit.** One repair or test owner and one independent review or investigation. Prioritize repairs and review over new probes. Settle completed Slice 1 threads while retaining worktrees, evidence and outstanding issues. Reopen original test owners when needed. Confirm live status, including replacement checkouts, before recovering interrupted tasks.
 
 - **Cache #5.** `finish-cache-28` recovered the product edits from `repair-cache-review-27` at refrozen `af1a4ea7`. Committed at `97e71209`. Linux private synthetic checks passed (20 cache, 208 desktop, 2 hygiene, 209 storage, two ignored). Next independent Helium High recheck of `af1a4ea7..97e71209` before integration. Never restart the superseded checkout.
