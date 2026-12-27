@@ -14,6 +14,8 @@ Apply [Rule 12](engineering-practices.md#cost-and-size) at each handoff.
 - **One dispatch per transition.** The designated worker owns a direct handoff. For coordinator-only actions or blocked handoffs transfer ownership once to Chain check. Never both start a successor and request that start from a coordinator. Recovery checks fill only unowned gaps. Group related probes that share a setup in one investigation and report all paths together. Preserve separate test, build and independent review roles.
 - **Bound routine reads.** Read the current checkpoint and routing, then look up the assigned IDs, dependencies and exact evidence. Keep dated reports in the archive. Pass the head, verdict, blockers and next action at a boundary. Start fresh at a completed boundary when the coordinator history is large. Do not repeatedly reload old conversations or restart a focused step for each probe.
 
+**While paused.** The existing backup repair finished at `361fd896..5461da17`. Independent Astra Medium review and integration remain pending. Check for a queued handoff before dispatch on resume.
+
 ### Slice 1 checkpoint before the hold
 
 **Active slice: 1 of 5 — Local data and recovery.** [Scope, order and exit checks](task-queue.md#five-remaining-slices). This supersedes all older dispatch instructions. Only advance when the coordinator records independent acceptance and passing integrated checks for this whole slice. The original SRS numbers and repair IDs are separate.
