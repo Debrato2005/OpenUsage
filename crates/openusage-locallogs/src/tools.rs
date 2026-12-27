@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -90,6 +91,42 @@ pub struct Tool {
     pub session_shape: Option<SessionShape>,
     pub hours: bool,
     pub agent_report: Option<AgentReportPolicy>,
+}
+
+impl Tool {
+    pub(crate) fn default_session_roots(&self) -> Option<[&str; 3]> {
+        (self.folder_variable.as_deref() == Some("GOOSE_PATH_ROOT")).then(|| {
+            [
+                self.roots[0].path.as_str(),
+                "Library/Application Support/goose",
+                ".local/share/Block/goose",
+            ]
+        })
+    }
+
+    pub(crate) fn uses_default_sessions(&self, folder: &Path) -> bool {
+        self.default_session_roots().is_some()
+            && !folder.join(&self.roots[0].marker).is_file()
+            && folder.join("sessions/sessions.db").is_file()
+    }
+
+    pub fn scan_marker(&self, folder: &Path, root: &Root) -> PathBuf {
+        if self.uses_default_sessions(folder) {
+            return folder.join("sessions/sessions.db");
+        }
+        self.override_marker(folder, root)
+    }
+
+    pub(crate) fn override_marker(&self, folder: &Path, root: &Root) -> PathBuf {
+        if matches!(
+            self.folder_variable.as_deref(),
+            Some("ANTIGRAVITY_DATA_DIR" | "CODEBUFF_DATA_DIR")
+        ) && folder.ends_with(&root.marker)
+        {
+            return folder.to_owned();
+        }
+        folder.join(&root.marker)
+    }
 }
 
 pub fn tools() -> &'static [Tool] {

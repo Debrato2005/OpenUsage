@@ -367,7 +367,7 @@ fn tool_scan_paths(tool: &str, folder: &Path) -> Vec<PathBuf> {
         if root.marker == "." {
             return vec![folder.to_path_buf()];
         }
-        let candidate = folder.join(&root.marker);
+        let candidate = spec.scan_marker(folder, root);
         if candidate.exists() {
             push_unique(candidate.clone());
             if root.kind == locallogs::tools::MarkerKind::File {

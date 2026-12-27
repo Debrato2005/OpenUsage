@@ -417,10 +417,29 @@ pub(super) fn run_roots(
         .iter()
         .map(|folder| folder.to_str().ok_or(ScanError::InvalidRequest))
         .collect::<Result<_, _>>()?;
-    if definition.root_mode == crate::tools::RootMode::Single && roots.len() != 1 {
+    let defaults = definition.default_session_roots().and_then(|paths| {
+        if !cfg!(unix) || roots.len() > paths.len() {
+            return None;
+        }
+        let mut sessions = Vec::new();
+        let mut has_default = false;
+        for root in &roots {
+            let folder = Path::new(root);
+            let marker = definition.scan_marker(folder, &definition.roots[0]);
+            if !marker.is_file() {
+                return None;
+            }
+            has_default |= marker == folder.join("sessions/sessions.db");
+            sessions.push(marker.parent()?.to_owned());
+        }
+        has_default.then_some((paths, sessions))
+    });
+    if definition.root_mode == crate::tools::RootMode::Single
+        && roots.len() != 1
+        && defaults.is_none()
+    {
         return Err(ScanError::InvalidRequest);
     }
-    let roots = roots.into_iter().collect::<Vec<_>>().join(",");
     verify_binary_digest(request.binary, request.expected_sha256)?;
     check_cancelled(cancellation)?;
     let mut args = fixed.to_vec();
@@ -435,7 +454,6 @@ pub(super) fn run_roots(
         .args(&args)
         .env_clear()
         .env("HOME", request.empty_home)
-        .env(variable, roots)
         .env("NO_COLOR", "1")
         .env("TZ", "UTC")
         // Cap worker threads so scans stay light on both laptops and older PCs.
@@ -444,6 +462,26 @@ pub(super) fn run_roots(
         .current_dir(request.empty_home)
         .stdin(Stdio::null())
         .stderr(Stdio::null());
+    // Goose accepts only one override, with a different layout. Recreate
+    // its default search paths using only the granted sessions directories.
+    #[cfg(unix)]
+    if let Some((paths, sessions)) = defaults {
+        let home = request.empty_home.join("scan");
+        std::fs::create_dir(&home).map_err(|_| ScanError::Unavailable)?;
+        let result = (|| {
+            for (source, path) in sessions.iter().zip(paths) {
+                let target = home.join(path);
+                std::fs::create_dir_all(&target).map_err(|_| ScanError::Unavailable)?;
+                std::os::unix::fs::symlink(source, target.join("sessions"))
+                    .map_err(|_| ScanError::Unavailable)?;
+            }
+            command.env("HOME", &home);
+            capture(command, request, cancellation)
+        })();
+        std::fs::remove_dir_all(home).map_err(|_| ScanError::CleanupFailed)?;
+        return result;
+    }
+    command.env(variable, roots.into_iter().collect::<Vec<_>>().join(","));
     capture(command, request, cancellation)
 }
 

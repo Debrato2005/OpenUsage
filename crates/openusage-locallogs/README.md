@@ -2,7 +2,7 @@
 
 Reads local usage totals through OpenUsage's pinned build of `ccusage` (SRS Section 5C).
 
-The shared catalog in `sources/tools.json` defines each tool's name, order, color, enabled state, folder variable, root mode, known roots, and report capabilities. Rust embeds this file at compile time. The renderer imports it at build time. Neither reads a catalog from the user's disk. Detection, consent, process arguments, and report selection use its enabled entries. All 18 tools are enabled (SC-036). Known gaps stay open under AT-65. Goose detects only the override layout, `data/sessions/sessions.db` under its folder, because the pinned scanner reads that layout from its folder variable.
+The shared catalog in `sources/tools.json` defines each tool's name, order, color, enabled state, folder variable, root mode, known roots, and report capabilities. Rust embeds this file at compile time. The renderer imports it at build time. Neither reads a catalog from the user's disk. Detection, consent, process arguments, and report selection use its enabled entries. All 18 tools are enabled (SC-036). Known gaps stay open under AT-65. The capability record attaches one local adapter per enabled entry. Provider aliases and terms supply metadata independently of registration.
 
 ## Detection
 
@@ -13,9 +13,11 @@ For the process home, `detect` honors each tool's `folderVariable` and `rootMode
 - `comma_list` overrides split on commas, trim surrounding whitespace, skip empty entries, and treat non-UTF-8 values as a single candidate without splitting.
 - `single` overrides (`goose`, `copilot`, `grok`) do not split on commas and preserve non-empty, non-whitespace-only values literally.
 - Empty, whitespace-only, or comma-only values fall back to the tool's catalog default roots under `home`. Any non-empty override replaces the tool's default roots; relative paths and `~` are never expanded or resolved against the working directory.
-- Each override candidate must satisfy at least one marker layout defined for that tool in `sources/tools.json`.
+- Antigravity and Codebuff overrides may point directly to the `conversations` or `projects` directory respectively. Other overrides must contain a catalog marker. Desktop fingerprinting uses the same marker paths.
 
-No tool list exists outside the catalog, so scanner-specific exceptions not modeled in `sources/tools.json` (Goose default layouts, OpenCode `XDG_DATA_HOME`, Antigravity overrides naming a `conversations` folder directly, Copilot exporter files, or Codebuff `projects`-named overrides) remain outside current detection.
+OpenCode uses `OPENCODE_DATA_DIR` first, then `opencode` under an absolute `XDG_DATA_HOME`, then its catalog default. Copilot exporter files remain outside detection.
+
+Goose reads `data/sessions/sessions.db` under `GOOSE_PATH_ROOT`. Without that override it checks `sessions/sessions.db` under `.local/share/goose`, `Library/Application Support/goose` and `.local/share/Block/goose`. The original catalog layout under `.local/share/goose` remains supported and takes precedence there when both layouts exist. It can be scanned together with the other two defaults.
 
 ## The pin
 
@@ -110,11 +112,11 @@ The daily parser checks the redundant day and tool fields, strict calendar dates
 
 ## Grouped scans
 
-`scan_grouped_with_check` runs the sixteen additional tools. The desktop worker groups available, granted roots by tool. It checks consent and resolved paths before each report and before the save. It stores each complete group once, with its root membership. A changed selection, invalid root, failed report, or failed write preserves accepted data.
+`scan_grouped_with_check` runs the sixteen additional tools. The desktop worker groups available, granted roots by tool. It checks consent and resolved paths before each report and before the save. One transaction saves the group, its root membership and the same observation timestamp on every participating source. A changed selection, invalid root, failed report, or failed write preserves accepted data.
 
-The runner sorts roots and removes repeated paths. A `comma_list` adapter receives one bounded list of validated roots. The pinned [Goose](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/goose/src/paths.rs), [Copilot](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/copilot/src/paths.rs), and [Grok](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/grok/src/paths.rs) adapters accept one root. Their `single` mode rejects a request with more than one root. These capabilities do not prove duplicate handling.
+The runner sorts roots and removes repeated paths. A `comma_list` adapter receives one bounded list of validated roots. The pinned [Goose](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/goose/src/paths.rs), [Copilot](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/copilot/src/paths.rs), and [Grok](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/grok/src/paths.rs) adapters accept one override root. For Goose scans that include a default layout on Unix the runner instead links only the granted sessions directories into the scanner's three search locations in a private temporary home. It removes that tree after each report, including on failure. These capabilities do not prove duplicate handling.
 
-All sixteen tools require daily and session reports. Placeholder days become one unplaced record. The session report supplies separate session records. Session totals are never added to period totals. The group has one process lock, one deadline, and one combined output bound. Every process checks the binary digest and uses fixed offline arguments and an empty private home.
+All sixteen tools require daily and session reports. Placeholder days become one unplaced record. The session report supplies separate session records. Session totals are never added to period totals. The group has one process lock, one deadline, and one combined output bound. Every process checks the binary digest and uses fixed offline arguments and an isolated private home.
 
 Pi requires the local candidate's `pi snapshot --json --offline` command. It returns both reports from one captured entry set. `agent_snapshot.rs` checks the versioned envelope and passes each original JSON fragment to the strict parsers. This preserves duplicate-field detection. Empty reports must agree, and nonempty reports must have equal independent totals. Equal totals alone do not prove common input; the pinned candidate implementation supplies that guarantee. An unsupported command or invalid envelope fails without a fallback to separate scans. This path remains disabled in the public catalog.
 

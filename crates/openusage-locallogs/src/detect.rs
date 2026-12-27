@@ -65,8 +65,7 @@ fn override_folders(tool: &Tool) -> Option<Vec<PathBuf>> {
     }
 }
 
-fn marker_exists(folder: &Path, root: &Root) -> bool {
-    let marker = folder.join(&root.marker);
+fn marker_exists(marker: &Path, root: &Root) -> bool {
     match root.kind {
         MarkerKind::Directory => marker.is_dir(),
         MarkerKind::File => marker.is_file(),
@@ -103,19 +102,37 @@ fn detect_tools(home: &Path, tools: impl Iterator<Item = &'static Tool>) -> Vec<
         } else {
             None
         };
+        let overrides = overrides.or_else(|| {
+            if use_env && tool.folder_variable.as_deref() == Some("OPENCODE_DATA_DIR") {
+                let data = PathBuf::from(std::env::var_os("XDG_DATA_HOME")?);
+                return data.is_absolute().then(|| vec![data.join(&tool.id)]);
+            }
+            None
+        });
         if let Some(folders) = overrides {
             for folder in folders {
                 if folder.is_absolute()
-                    && tool.roots.iter().any(|root| marker_exists(&folder, root))
+                    && tool
+                        .roots
+                        .iter()
+                        .any(|root| marker_exists(&tool.override_marker(&folder, root), root))
                 {
                     push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
                 }
             }
             continue;
         }
+        if let Some(defaults) = tool.default_session_roots() {
+            for path in &defaults[1..] {
+                let folder = home.join(path);
+                if tool.uses_default_sessions(&folder) {
+                    push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
+                }
+            }
+        }
         for root in &tool.roots {
             let folder = home.join(&root.path);
-            if marker_exists(&folder, root) {
+            if marker_exists(&tool.scan_marker(&folder, root), root) {
                 push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
             }
         }

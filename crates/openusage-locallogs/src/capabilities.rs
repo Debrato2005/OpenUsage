@@ -230,15 +230,33 @@ fn apply_local_log_caps(
     }
 }
 
-fn local_only_provider(
-    provider_id: &str,
-    tool_id: &str,
-    name: &str,
-    terms: &'static str,
-) -> ProviderRecord {
-    let adapter = local_log_adapter(provider_id, tool_id);
-    let adapter_id = adapter.id.clone();
-    let mut caps = CapabilityMap {
+fn local_terms(provider: &str) -> &'static str {
+    match provider {
+        "Codex" => "https://openai.com/policies/terms-of-use/",
+        "Claude Code" => "https://www.anthropic.com/legal/consumer-terms",
+        "Gemini CLI" | "Antigravity" => "https://policies.google.com/terms",
+        "GitHub Copilot" => {
+            "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+        }
+        "OpenCode" => "https://opencode.ai/docs/",
+        "Grok" => "https://x.ai/legal/terms-of-service",
+        "Kimi" => "https://platform.kimi.ai/docs/api/balance",
+        "Qwen" => "https://www.alibabacloud.com/help/en/legal/",
+        "Droid" => "https://factory.ai/terms",
+        "Amp" => "https://ampcode.com/terms",
+        "Codebuff" => "https://codebuff.com/terms",
+        "Hermes" => "https://github.com/NousResearch/hermes-agent",
+        "Pi" => "https://github.com/badlogic/pi-mono",
+        "Goose" => "https://block.github.io/goose/",
+        "Kilo" => "https://kilocode.ai/terms",
+        "OpenClaw" => "https://github.com/openclaw/openclaw",
+        "ZCode" => "https://docs.z.ai/legal-agreement/terms-of-service",
+        _ => "https://github.com/ccusage/ccusage/blob/main/LICENSE",
+    }
+}
+
+fn local_only_provider(provider_id: &str, name: &str) -> ProviderRecord {
+    let caps = CapabilityMap {
         quota: no_quota(
             "no_documented_interface",
             "No permitted quota interface is configured for this local log source.",
@@ -257,13 +275,12 @@ fn local_only_provider(
             SC048_EVIDENCE,
         ),
     };
-    apply_local_log_caps(&mut caps, &adapter_id, terms, true);
     ProviderRecord {
         id: provider_id.to_owned(),
         name: name.to_owned(),
         quota_route: "none",
-        log_sources: vec![tool_id.to_owned()],
-        adapters: vec![adapter],
+        log_sources: vec![],
+        adapters: vec![],
         capabilities: caps,
     }
 }
@@ -396,8 +413,6 @@ pub fn capability_record() -> CapabilityRecord {
 
     // 1. Codex (official sign_in + local_log)
     {
-        let log = local_log_adapter("codex", "codex");
-        let log_id = log.id.clone();
         let app = official_adapter(
             "codex-app-server",
             "codex",
@@ -448,26 +463,18 @@ pub fn capability_record() -> CapabilityRecord {
             "real_account",
             None,
         );
-        apply_local_log_caps(
-            &mut caps,
-            &log_id,
-            "https://openai.com/policies/terms-of-use/",
-            false,
-        );
         providers.push(ProviderRecord {
             id: "codex".into(),
             name: "Codex".into(),
             quota_route: "sign_in",
-            log_sources: vec!["codex".into()],
-            adapters: vec![app, log],
+            log_sources: vec![],
+            adapters: vec![app],
             capabilities: caps,
         });
     }
 
     // 2. Claude Code (official passive status_line + local_log)
     {
-        let log = local_log_adapter("claude-code", "claude");
-        let log_id = log.id.clone();
         let hook = official_adapter(
             "claude-status-line",
             "claude-code",
@@ -482,7 +489,7 @@ pub fn capability_record() -> CapabilityRecord {
             None,
             "https://docs.anthropic.com/en/docs/claude-code/statusline",
         );
-        let mut caps = empty_caps(avail(
+        let caps = empty_caps(avail(
             "claude-status-line",
             "official",
             "Claude Code statusLine rate_limits capture",
@@ -494,51 +501,35 @@ pub fn capability_record() -> CapabilityRecord {
             "real_account",
             None,
         ));
-        apply_local_log_caps(
-            &mut caps,
-            &log_id,
-            "https://www.anthropic.com/legal/consumer-terms",
-            true,
-        );
         providers.push(ProviderRecord {
             id: "claude-code".into(),
             name: "Claude Code".into(),
             quota_route: "status_line",
-            log_sources: vec!["claude".into()],
-            adapters: vec![hook, log],
+            log_sources: vec![],
+            adapters: vec![hook],
             capabilities: caps,
         });
     }
 
     // 3. Gemini CLI (no permitted quota route: borrowed credentials; local_log available)
     {
-        let log = local_log_adapter("gemini-cli", "gemini");
-        let log_id = log.id.clone();
-        let mut caps = empty_caps(no_quota(
+        let caps = empty_caps(no_quota(
             "borrowed_credentials",
             "Gemini CLI quota requires borrowing saved CLI credentials, which is prohibited.",
             SC048_EVIDENCE,
         ));
-        apply_local_log_caps(
-            &mut caps,
-            &log_id,
-            "https://policies.google.com/terms",
-            true,
-        );
         providers.push(ProviderRecord {
             id: "gemini-cli".into(),
             name: "Gemini CLI".into(),
             quota_route: "none",
-            log_sources: vec!["gemini".into()],
-            adapters: vec![log],
+            log_sources: vec![],
+            adapters: vec![],
             capabilities: caps,
         });
     }
 
     // 4. Antigravity (unofficial manual provider_cli per SC-049 + local_log)
     {
-        let log = local_log_adapter("antigravity", "antigravity");
-        let log_id = log.id.clone();
         let cli = unofficial_adapter(
             "antigravity-cli",
             "antigravity",
@@ -553,7 +544,7 @@ pub fn capability_record() -> CapabilityRecord {
             Some(5),
             "https://policies.google.com/terms",
         );
-        let mut caps = empty_caps(avail(
+        let caps = empty_caps(avail(
             "antigravity-cli",
             "unofficial",
             "agy -p /usage --output-format json",
@@ -565,18 +556,12 @@ pub fn capability_record() -> CapabilityRecord {
             "fixture",
             Some("Unverified"),
         ));
-        apply_local_log_caps(
-            &mut caps,
-            &log_id,
-            "https://policies.google.com/terms",
-            true,
-        );
         providers.push(ProviderRecord {
             id: "antigravity".into(),
             name: "Antigravity".into(),
             quota_route: "provider_cli",
-            log_sources: vec!["antigravity".into()],
-            adapters: vec![cli, log],
+            log_sources: vec![],
+            adapters: vec![cli],
             capabilities: caps,
         });
     }
@@ -597,8 +582,6 @@ pub fn capability_record() -> CapabilityRecord {
 
     // 6. GitHub Copilot (unofficial device flow sign_in + local_log)
     {
-        let log = local_log_adapter("github-copilot", "copilot");
-        let log_id = log.id.clone();
         let device = unofficial_adapter(
             "github-copilot-device",
             "github-copilot",
@@ -637,42 +620,24 @@ pub fn capability_record() -> CapabilityRecord {
             "fixture",
             Some("Unverified"),
         );
-        apply_local_log_caps(
-            &mut caps,
-            &log_id,
-            "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
-            true,
-        );
         providers.push(ProviderRecord {
             id: "github-copilot".into(),
             name: "GitHub Copilot".into(),
             quota_route: "sign_in",
-            log_sources: vec!["copilot".into()],
-            adapters: vec![device, log],
+            log_sources: vec![],
+            adapters: vec![device],
             capabilities: caps,
         });
     }
 
     // 7. OpenCode (none permitted; local_log available)
-    providers.push(local_only_provider(
-        "opencode",
-        "opencode",
-        "OpenCode",
-        "https://opencode.ai/docs/",
-    ));
+    providers.push(local_only_provider("opencode", "OpenCode"));
 
     // 8. Grok (none permitted; local_log available)
-    providers.push(local_only_provider(
-        "grok",
-        "grok",
-        "Grok",
-        "https://x.ai/legal/terms-of-service",
-    ));
+    providers.push(local_only_provider("grok", "Grok"));
 
     // 9. Kimi (official user_key balance on api.moonshot.ai + local_log)
     {
-        let log = local_log_adapter("kimi", "kimi");
-        let log_id = log.id.clone();
         let api = official_adapter(
             "kimi-balance",
             "kimi",
@@ -704,18 +669,12 @@ pub fn capability_record() -> CapabilityRecord {
             "fixture",
             None,
         );
-        apply_local_log_caps(
-            &mut caps,
-            &log_id,
-            "https://platform.kimi.ai/docs/api/balance",
-            true,
-        );
         providers.push(ProviderRecord {
             id: "kimi".into(),
             name: "Kimi".into(),
             quota_route: "user_key",
-            log_sources: vec!["kimi".into()],
-            adapters: vec![api, log],
+            log_sources: vec![],
+            adapters: vec![api],
             capabilities: caps,
         });
     }
@@ -815,25 +774,17 @@ pub fn capability_record() -> CapabilityRecord {
 
     // 12. Qwen (SC-051: quota not_available, local_log retained)
     {
-        let log = local_log_adapter("qwen", "qwen");
-        let log_id = log.id.clone();
-        let mut caps = empty_caps(no_quota(
+        let caps = empty_caps(no_quota(
             "no_documented_interface",
             "No public interface reads the Alibaba Coding Plan quota with a user key.",
             SC051_EVIDENCE,
         ));
-        apply_local_log_caps(
-            &mut caps,
-            &log_id,
-            "https://www.alibabacloud.com/help/en/legal/",
-            true,
-        );
         providers.push(ProviderRecord {
             id: "qwen".into(),
             name: "Qwen".into(),
             quota_route: "none",
-            log_sources: vec!["qwen".into()],
-            adapters: vec![log],
+            log_sources: vec![],
+            adapters: vec![],
             capabilities: caps,
         });
     }
@@ -959,20 +910,17 @@ pub fn capability_record() -> CapabilityRecord {
 
     // 17. Droid (none permitted: cookie_only; local_log available)
     {
-        let log = local_log_adapter("droid", "droid");
-        let log_id = log.id.clone();
-        let mut caps = empty_caps(no_quota(
+        let caps = empty_caps(no_quota(
             "cookie_only",
             "Droid quota endpoints require browser cookies, which are prohibited.",
             SC048_EVIDENCE,
         ));
-        apply_local_log_caps(&mut caps, &log_id, "https://factory.ai/terms", true);
         providers.push(ProviderRecord {
             id: "droid".into(),
             name: "Droid".into(),
             quota_route: "none",
-            log_sources: vec!["droid".into()],
-            adapters: vec![log],
+            log_sources: vec![],
+            adapters: vec![],
             capabilities: caps,
         });
     }
@@ -1067,30 +1015,29 @@ pub fn capability_record() -> CapabilityRecord {
         });
     }
 
-    // Remaining bundled local log sources from tools.json (one provider row per source).
-    for (tool_id, name, terms) in [
-        ("amp", "Amp", "https://ampcode.com/terms"),
-        ("codebuff", "Codebuff", "https://codebuff.com/terms"),
-        (
-            "hermes",
-            "Hermes",
-            "https://github.com/NousResearch/hermes-agent",
-        ),
-        ("pi", "Pi", "https://github.com/badlogic/pi-mono"),
-        ("goose", "Goose", "https://block.github.io/goose/"),
-        ("kilo", "Kilo", "https://kilocode.ai/terms"),
-        (
-            "openclaw",
-            "OpenClaw",
-            "https://github.com/openclaw/openclaw",
-        ),
-        (
-            "zcode",
-            "ZCode",
-            "https://docs.z.ai/legal-agreement/terms-of-service",
-        ),
-    ] {
-        providers.push(local_only_provider(tool_id, tool_id, name, terms));
+    for tool in tools::enabled_tools() {
+        let provider_id = match tool.id.as_str() {
+            "claude" => "claude-code",
+            "gemini" => "gemini-cli",
+            "copilot" => "github-copilot",
+            id => id,
+        };
+        let provider = match providers.iter_mut().find(|p| p.id == provider_id) {
+            Some(provider) => provider,
+            None => {
+                providers.push(local_only_provider(provider_id, &tool.name));
+                providers.last_mut().unwrap()
+            }
+        };
+        let adapter = local_log_adapter(provider_id, &tool.id);
+        apply_local_log_caps(
+            &mut provider.capabilities,
+            &adapter.id,
+            local_terms(&provider.name),
+            provider_id != "codex",
+        );
+        provider.log_sources.push(tool.id.clone());
+        provider.adapters.push(adapter);
     }
 
     CapabilityRecord {
