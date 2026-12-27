@@ -4,6 +4,12 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec, 10:32 IST · Opus reviews resumed, Astra out until 12:21 IST.** Claude gate `0` (five-hour 0%, weekly 43%).
+
+- **#11 Step 2 review launched** on Opus 5.6 high, read-only, `2f24b08c..c7aa1bf5`, worktree branch `review-prices-c7aa1bf5`, request ID `review-11-c7aa1bf5-opus-20261227`. Do not launch it again. With Design it fills both Opus slots.
+- **Next Opus reviews, one at a time:** scanner prices (`21c3ca5b..7686a372`), #5 build (`6b7b9b36..84529c8a`), compressed-log tests (`0b0f6de8..c669420b`), then #1 to #4. Results go to `Chain check (hourly)` until Astra returns.
+- **#7 Step 3 stopped at 08:07** on the Astra limit with no edits (`correct-discovery-27` clean at `81e303ac`). The 12:35 IST recovery run restarts it on Astra Medium. #8 follows.
+
 **27 Dec, 08:07 IST · Compressed-log tests await Step 2.** Astra Medium finished four test files on `compressed-tests-27`, `0b0f6de8..c669420b`. Opus gate held at 100%. Keep the review order #11, scanner pricing, #5, then compressed logs. #7 corrections are running, with #8 next. SC-071/E stays paused.
 
 The first Linux synthetic run (5 passed, 31 failed) used whole-second timestamps that blocked session controls. Discard that baseline. The committed tests use milliseconds and distinct profile conflicts. Independent Opus 5.6 high must check the path table and SC-048 accounting for 17 upstream literals, then run the corrected target under one heavy lock. Refresh crate roots and `desktop/src-tauri/build.rs`, provision ignored `desktop/dist`, and set `OPENUSAGE_NATIVE_CCUSAGE` to the pinned Linux .3 binary from the `p5-codex-compressed` checkout. Run `timeout 600 cargo test --locked --offline -q -p openusage-desktop --features native-test --test codex_compressed -- --test-threads=1` in isolated synthetic homes. Verify healthy controls before interpreting failures. No freeze or repair until review.
