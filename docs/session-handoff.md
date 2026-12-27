@@ -4,6 +4,10 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
+**27 Dec · #5 frozen under Rule 13.** Astra Medium owns Step 4 on `build-cache-27`, base and initial head `6b7b9b369f711996e0ce60fb8f5a70b7fe4dc879`. Repair stale reuse and writes across edits, scanner failures, consent and restore. The corrected Linux synthetic baseline has 14 failures and six passes. Keep #6 separate and verify both on integration. Opus must review the build before merge. SC-071/E stays paused.
+
+**Investigation.** The compressed-log plan confirmed all five findings. Astra Medium owns external regression tests on `compressed-tests-27`, base and initial head `0b0f6de8`. Keep scanner and desktop product code unchanged. Review before repair. Give #5 priority for heavy checks. Opus reviews remain queued in order, #11 then scanner pricing.
+
 **27 Dec · Immediate dispatch.** On success, failure or blockage, send the evidence and exact next action to the Astra dispatch coordinator (`mcp:launch:c3fc337aa37b668e7aac76bf2d9968cf340f5c9f2c17b0c52f0e2bad34e4faa6`) with `t3_thread_send`, `mode: queue`, `freshContext: true`. Include “Execute the next eligible step now under main Rules 8 and 12–14, check both tracks, verify the start and pass this handoff instruction to each worker.” Verify delivery once. Hourly checks recover missed handoffs only. One-time recovery runs on 27 Dec at 10:31 IST (Opus reset reported for 10:30) 12:35 IST (five-hour backup) and 16:35 IST (nine-hour backup) check both pools. Recheck capacity and ownership before dispatch.
 
 **27 Dec, 07:35 IST · Both backend tracks running on Astra Medium.** Check these threads before any dispatch. Results go to `mcp:launch:c3fc337aa37b668e7aac76bf2d9968cf340f5c9f2c17b0c52f0e2bad34e4faa6`.
