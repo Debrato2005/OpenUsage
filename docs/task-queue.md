@@ -12,15 +12,15 @@ The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](sessi
 
 ## Five remaining slices
 
-**Order:** 1 → 2 → 3 → 4 → 5. Only one slice is active. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
+**Order:** 1 → 2 → 3 → 4 → 5. **Since 29 December the owner puts the design work of 5 first and holds 1 to 4** ([handoff](session-handoff.md#next-step)). Only one slice is active. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
 
 | Slice | State | Outcome required before advancing |
 |---|---|---|
-| 1. Local data and recovery | Active | Existing databases upgrade and restore safely. The scanner finds and reads the right sources without stale or lost records. |
+| 1. Local data and recovery | On hold until the owner discusses it | Existing databases upgrade and restore safely. The scanner finds and reads the right sources without stale or lost records. |
 | 2. Accounts, consent and sync | Waiting for 1 | Only current, authorized accounts and sources affect local totals, alerts, uploads or shared data. |
 | 3. Usage and cost accuracy | Waiting for 2 | The scanner, storage, CLI and service agree on attribution, periods, tokens and estimates. |
 | 4. Performance and release engineering | Waiting for 3 | The integrated backend meets resource and reliability budgets and passes non-UI packaging and platform checks. |
-| 5. Claude UI and final acceptance | Waiting for 4 | The complete desktop and web experience passes visual, functional, accessibility, responsiveness and final release checks. |
+| 5. Claude UI and final acceptance | Active: design work first | The complete desktop and web experience passes visual, functional, accessibility, responsiveness and final release checks. |
 
 **Completion rule.** Check existing evidence before opening work. For each unresolved item retain the original acceptance ID, reproduce the problem, review and freeze tests, repair, independently recheck the whole change and verify integration on local main. Record base, head, environment, data, commands, results and omissions. Rerun affected cross-slice checks whenever a later change touches the same contract. A completed thread, expected failing baseline or approval of one delta cannot close a slice. Record acceptance in the handoff before advancing automatically. Keep release and publishing gates separate.
 

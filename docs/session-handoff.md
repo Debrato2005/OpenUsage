@@ -4,7 +4,16 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**Owner resumed Slice 1, 28 December.** Run one assignment at a time with direct succession through the [steps](#steps-for-each-slice). Finish independent review and verified integration before advancing. If blocked, preserve the blocker and advance the next eligible Slice 1 item. Send approved work directly to Astra Low for routine integration or Astra Medium for conflicts, migrations and complex dependencies. Helium Medium handles hourly recovery only. Leave both superseded reset jobs paused. Apply the [launch gate](#launch-gate) and keep Rule 8 holds.
+**Owner hold, 29 December. Design comes first.** The design work of Slice 5 is the only active work, in the thread `Design Prototype to Real Second` on `design-p4-parity`. It starts from `docs/design-handoff.md` on that branch. Start nothing new in Slices 1 to 4 until the owner has discussed them, also not from the hourly check, a reset or a fallback. Local `main` takes no product change meanwhile, except through that thread's integration step. Merging Design into `main` is no longer tied to the end of Slice 4: the owner accepted an earlier merge, after the combined checks pass.
+
+Kept for when Slice 1 continues:
+
+- **Legacy Codex counters.** Tests at `62ff80fe` (`test-legacy-codex-presence-29`), not frozen. The review of `bfa66383` asked for changes. The owner answered both questions of the test owner with: follow the best practice of competitors. The read-only analysis (`mcp:launch:6f7ca1f1`) recommends to treat ambiguous old zeros as unknown without overwriting the stored rows, and to keep the separate input count when cache writes are missing.
+- **AT-50 write-ahead log and power loss.** Assessment on `assess-at50-evidence-29` stopped at the Codex limit, without a verdict.
+- **Counter presence on .9.** `pin-counter-cache-29` at `b52d9954`.
+- **AT-53 distinct observations.** This is more than a large test. Validation stops after 60 seconds (`backup_validation.rs:306`, `checkpoint.rs:890`), so a long history could be refused. Settle it before Slice 1 closes.
+
+**Before the hold (28 December).** Run one assignment at a time with direct succession through the [steps](#steps-for-each-slice). Finish independent review and verified integration before advancing. If blocked, preserve the blocker and advance the next eligible Slice 1 item. Send approved work directly to Astra Low for routine integration or Astra Medium for conflicts, migrations and complex dependencies. Helium Medium handles hourly recovery only. Leave both superseded reset jobs paused. Apply the [launch gate](#launch-gate) and keep Rule 8 holds.
 
 ### Briefs
 
