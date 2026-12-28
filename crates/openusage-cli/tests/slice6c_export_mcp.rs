@@ -59,7 +59,79 @@ fn create_key_file_workspace(home: &Path) -> (PathBuf, Storage) {
     (workspace, storage)
 }
 
+fn ensure_private_dir(path: &Path) {
+    use std::os::unix::fs::DirBuilderExt;
+    match fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => panic!("failed to create private test dir {path:?}: {error}"),
+    }
+    let meta = fs::symlink_metadata(path).unwrap();
+    assert!(
+        meta.is_dir() && !meta.file_type().is_symlink(),
+        "test dir must be a real directory: {path:?}"
+    );
+    assert_eq!(
+        meta.permissions().mode() & 0o7777,
+        0o700,
+        "test dir must have mode 0700: {path:?}"
+    );
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        path,
+        "test dir must be canonical: {path:?}"
+    );
+}
+
+fn isolated_child_bus(home: &Path) -> (PathBuf, PathBuf, PathBuf, String) {
+    assert!(home.is_absolute(), "test home must be absolute: {home:?}");
+    let home_meta = fs::symlink_metadata(home).unwrap();
+    assert!(
+        home_meta.is_dir() && !home_meta.file_type().is_symlink(),
+        "test home must be a real directory: {home:?}"
+    );
+    assert_eq!(
+        home.canonicalize().unwrap(),
+        home,
+        "test home must be canonical: {home:?}"
+    );
+    // `tempfile::tempdir()` honors umask (e.g. 0755 under umask 022); tighten owned home to 0700.
+    fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
+    let home_meta = fs::symlink_metadata(home).unwrap();
+    assert_eq!(
+        home_meta.permissions().mode() & 0o7777,
+        0o700,
+        "test home must have mode 0700: {home:?}"
+    );
+    let state = home.join("state");
+    let runtime = home.join("runtime");
+    let tmp = home.join("tmp");
+    for dir in [&state, &runtime, &tmp] {
+        ensure_private_dir(dir);
+        assert!(
+            dir.starts_with(home) && dir != home,
+            "isolated dir must stay inside test home: {dir:?}"
+        );
+    }
+    let no_bus = runtime.join("no-session-bus");
+    match fs::symlink_metadata(&no_bus) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        other => panic!("isolated session bus path must not exist ({no_bus:?}): {other:?}"),
+    }
+    let no_bus_text = no_bus
+        .to_str()
+        .expect("isolated session bus path must be valid UTF-8");
+    assert!(
+        no_bus_text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(&b)),
+        "isolated session bus path contains disallowed characters: {no_bus_text:?}"
+    );
+    (state, runtime, tmp, format!("unix:path={no_bus_text}"))
+}
+
 fn cli_command(home: &Path, clock: Option<&str>, args: &[&str]) -> Command {
+    let (state, runtime, tmp, bus_address) = isolated_child_bus(home);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_openusage"));
     cmd.env_clear()
         .current_dir(home)
@@ -70,6 +142,10 @@ fn cli_command(home: &Path, clock: Option<&str>, args: &[&str]) -> Command {
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_STATE_HOME", state)
+        .env("XDG_RUNTIME_DIR", runtime)
+        .env("TMPDIR", tmp)
+        .env("DBUS_SESSION_BUS_ADDRESS", bus_address)
         .args(args);
     if let Some(at) = clock {
         cmd.env("OPENUSAGE_NATIVE_CLOCK", at);
