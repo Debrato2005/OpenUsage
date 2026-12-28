@@ -318,6 +318,8 @@ pub(crate) fn publish<T: Send>(
     {
         return Err(CommandError::InsufficientSpace);
     }
+    #[cfg(target_os = "linux")]
+    let _signal = openusage_storage::ExportSignalGuard::acquire().map_err(io_error)?;
     let pending = tempfile::Builder::new()
         .prefix(prefix)
         .rand_bytes(16)

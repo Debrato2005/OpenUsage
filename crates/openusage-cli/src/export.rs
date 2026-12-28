@@ -461,6 +461,9 @@ fn write_and_persist(
         ));
     }
 
+    #[cfg(target_os = "linux")]
+    let _signal = openusage_storage::ExportSignalGuard::acquire()
+        .map_err(|_| read_failed("Could not protect the temporary export file."))?;
     let mut pending = tempfile::Builder::new()
         .prefix(".openusage-export-")
         .suffix(".tmp")

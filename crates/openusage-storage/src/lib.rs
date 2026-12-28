@@ -111,6 +111,10 @@ pub use projects::{
     ProjectDay, ProjectName, ProjectScan, SavedNames, SavedProject, SavedProjectDay,
     SavedProjectSession, SavedProjects, valid_project_alias,
 };
+#[cfg(target_os = "linux")]
+mod export_signal;
+#[cfg(target_os = "linux")]
+pub use export_signal::ExportSignalGuard;
 mod readings_export;
 pub use readings_export::{
     CombinedExport, ExportError, READINGS_COLUMNS, ReadingsExport, is_readings_csv_numeric_value,
