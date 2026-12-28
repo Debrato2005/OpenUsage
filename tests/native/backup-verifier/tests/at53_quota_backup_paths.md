@@ -17,7 +17,7 @@ The verifier workspace already depends on both storage and the archive codec.
 | Content validation | `exercise` requires restore preview, generic and native validation to agree on the authenticated snapshot. Includes quota_validation.rs 19–50, quota_resets.rs 193–224 and reading_evidence.rs 395–427. |
 | Archive apply, restore_apply.rs 135–277 | Restore to a separate live DB with an existing consent. Close and reopen. Check fresh home, historical identity, stopped monitoring, authentication required and no consents. |
 | Checkpoint create, verify, read and apply | Repeat against a separate target using the original mapping and checkpoint metadata. Require the same history and records. |
-| Fidelity | `signatures` streams every column in primary-key order through sha256sum with type tags, fixed-width integers and length-prefixed text. Counts include empty evidence and the partial final packet. `history` compares full returned readings before and after, and checks IDs, percentages, page lengths and cursors independently. |
+| Fidelity | `signatures` streams every column in primary-key order through sha256sum with type tags, fixed-width integers and length-prefixed text. Counts include empty evidence and, at full scale, the partial final packet. Both restore paths must leave the source signatures and consent count intact. `history` compares full returned readings before and after, and checks IDs, percentages, page lengths and cursors independently. |
 
 ## Linux synthetic pilot evidence on 3b92f457
 
@@ -31,8 +31,18 @@ OU_AT53_SCALE=limits-pilot timeout 300 cargo test -q --offline --locked \
   --test at53_quota_backup -- --nocapture --test-threads=1
 ```
 
+All modes require sha256sum on PATH and Unix checkpoint support. Storage
+returns Unavailable for checkpoint creation on non-Unix hosts. Full mode also
+requires Linux procfs and GNU df. The default limits pilot uses complete
+packets. Only full mode checks a partial final packet.
+
 The default is limits-pilot. For the second reproducer use snapshots-pilot.
-Measurements below are from the debug test executable with the same arguments.
+Measurements below are from the Step 1 debug executable at f7b575f4.
+After review, the harness releases archive memory after authenticated staging
+and before the second export. It releases decrypted input before checkpoint
+creation. Decrypt time now splits into prepare_restore and copy_payload.
+Checkpoint creation, verification, read, validation and apply each report
+elapsed time. The original measurements do not quantify those changes.
 Linux getrusage supplied maximum RSS because GNU time was absent. Disk figures
 are observed high water marks from inotify events and allocated blocks, counting
 open anonymous staging files once by inode. Short-lived peaks may be missed.
@@ -60,4 +70,5 @@ clears the arithmetic gate only. No full run was attempted. Recheck before
 a separately bounded full run. The full mode rounds the image up to 1.4 GB,
 requires at least three images plus 2 GiB disk and four plus 1 GiB RAM,
 and fails on insufficient capacity. These are test precautions, separate from
-the app's free-space checks. Linux full mode needs procfs and GNU df.
+the app's free-space checks. Source, checkpoint, target and WAL can coexist
+during recovery. Recheck actual space beyond the minimum before scaling.

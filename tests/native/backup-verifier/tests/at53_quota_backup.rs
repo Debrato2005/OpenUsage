@@ -27,7 +27,13 @@ fn run(n: usize) -> String {
 struct Private(PathBuf);
 impl Drop for Private {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        if let Err(error) = fs::remove_dir_all(&self.0) {
+            if std::thread::panicking() {
+                eprintln!("AT-53 cleanup failed: {error}");
+            } else {
+                panic!("AT-53 cleanup failed: {error}");
+            }
+        }
     }
 }
 fn database(path: &Path) -> Connection {
@@ -244,8 +250,6 @@ fn exercise(total: usize, width: usize) {
     assert!(size <= 5 << 30);
     let archive = encrypted(&snapshot.bytes);
     drop(snapshot);
-    let other = source.backup_snapshot().unwrap();
-    assert_eq!(other.schema_version, VERSION);
     let mut second = vec![];
     let tiny = Manifest {
         schema_version: VERSION,
@@ -271,8 +275,14 @@ fn exercise(total: usize, width: usize) {
         prepare_restore(&mut &archive[..], PASSWORD, &root.0, budget - 1),
         Err(BackupError::InsufficientSpace)
     ));
-    let bytes = timed("decrypt", || {
-        let mut verified = prepare_restore(&mut &archive[..], PASSWORD, &root.0, budget).unwrap();
+    let mut verified = timed("prepare_restore", || {
+        prepare_restore(&mut &archive[..], PASSWORD, &root.0, budget)
+    })
+    .unwrap();
+    drop(archive);
+    let other = source.backup_snapshot().unwrap();
+    assert_eq!(other.schema_version, VERSION);
+    let bytes = timed("copy_payload", || {
         assert_eq!(verified.manifest().schema_version, VERSION);
         assert_eq!(
             verified.manifest().entries,
@@ -285,7 +295,7 @@ fn exercise(total: usize, width: usize) {
         assert_eq!(verified.copy_payload(&mut *bytes).unwrap(), size);
         bytes
     });
-    drop(archive);
+    drop(verified);
     assert_eq!(bytes[60..64], VERSION.to_be_bytes());
     assert!(bytes[..] == other.bytes[..], "snapshot exports differ");
     drop(other);
@@ -302,34 +312,52 @@ fn exercise(total: usize, width: usize) {
         validate_native_restore_snapshot(&bytes, VERSION).unwrap(),
         preview.summary
     );
-    for checkpoint in [false, true] {
+    for archive_input in [Some(bytes), None] {
         let target = root.0.join("restored.db");
         let mut live = Storage::create(&target, &KEY).unwrap();
         live.grant_projects("codex", None, &|_| None, "2026-01-01T00:00:00.000Z")
             .unwrap();
         assert_eq!(live.project_consents().unwrap().len(), 1);
         let revision = live.restore_state().unwrap().revision;
-        let home = if checkpoint { id(2) } else { id(4) };
+        let home = if archive_input.is_some() {
+            id(4)
+        } else {
+            id(2)
+        };
         let homes = [RestoreHomeMapping {
             profile_id: id(1),
             managed_home_reference: home.clone(),
         }];
-        let summary = if checkpoint {
+        let summary = if let Some(bytes) = archive_input {
+            timed("replace_records_from_backup", || {
+                live.replace_records_from_backup(&bytes, VERSION, &revision, &homes)
+            })
+        } else {
             let file = root.0.join("checkpoint.db");
-            let meta = source.create_encrypted_checkpoint(&file).unwrap();
+            let meta = timed("create_encrypted_checkpoint", || {
+                source.create_encrypted_checkpoint(&file)
+            })
+            .unwrap();
             assert_eq!(meta.schema_version, VERSION);
-            let verified = source.verify_encrypted_checkpoint(&file).unwrap();
+            let verified = timed("verify_encrypted_checkpoint", || {
+                source.verify_encrypted_checkpoint(&file)
+            })
+            .unwrap();
             assert_eq!(verified.schema_version, VERSION);
             assert_eq!(verified.file_bytes, meta.file_bytes);
             assert_eq!(verified.summary, preview.summary);
-            let copy = source.read_encrypted_checkpoint(&file).unwrap();
+            let copy = timed("read_encrypted_checkpoint", || {
+                source.read_encrypted_checkpoint(&file)
+            })
+            .unwrap();
             assert_eq!(copy.schema_version, VERSION);
-            let input = validate_checkpoint_restore_input(&copy.bytes, VERSION).unwrap();
+            let input = timed("validate_checkpoint_restore_input", || {
+                validate_checkpoint_restore_input(&copy.bytes, VERSION)
+            })
+            .unwrap();
             assert_eq!(input.homes, homes);
-            live.replace_records_from_checkpoint(&copy.bytes, VERSION, &revision, &homes)
-        } else {
-            timed("replace_records_from_backup", || {
-                live.replace_records_from_backup(&bytes, VERSION, &revision, &homes)
+            timed("replace_records_from_checkpoint", || {
+                live.replace_records_from_checkpoint(&copy.bytes, VERSION, &revision, &homes)
             })
         }
         .unwrap();
@@ -353,6 +381,8 @@ fn exercise(total: usize, width: usize) {
         drop(reopened);
         fs::remove_file(target).unwrap();
     }
+    assert_eq!(signatures(&database(&src), total, width), expected);
+    assert_eq!(source.project_consents().unwrap().len(), 1);
 }
 
 fn require_full_capacity() {
