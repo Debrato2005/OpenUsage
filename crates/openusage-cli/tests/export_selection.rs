@@ -7,7 +7,7 @@ use openusage_storage::{
     QuotaLimit, QuotaReading, QuotaWindow, Storage,
 };
 use serde_json::Value;
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{collections::BTreeSet, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 mod evidence {
     use openusage_storage as storage;
     include!("../../../tests/support/reading_evidence.rs");
@@ -187,6 +187,12 @@ fn workspace(peer: bool) -> tempfile::TempDir {
 
 fn private(output: &str, allowed: Option<Account>) {
     for a in [CODEX, OTHER, CLAUDE] {
+        for offset in [1000, 2000, 10000] {
+            assert!(
+                !output.contains(&uuid(offset + a.n)),
+                "disclosed internal UUID"
+            );
+        }
         if Some(a) != allowed {
             for secret in [uuid(a.n), a.label.into(), a.email()] {
                 assert!(!output.contains(&secret), "disclosed {secret}");
@@ -241,18 +247,16 @@ impl Selection {
                 "{self:?}"
             );
         }
-        let allowed = self
-            .identifiers
-            .then_some(self.profile.or(self.provider))
-            .flatten();
-        private(&stdout, allowed);
-        private(&stderr, allowed);
         if !result.status.success() {
             assert!(
                 matches!((self.profile,self.provider),(Some(a),Some(b)) if a!=b),
                 "{self:?} {stdout} {stderr}"
             );
             assert_eq!(result.status.code(), Some(2), "{stdout} {stderr}");
+            private(&stdout, None);
+            let supplied_id = uuid(self.profile.unwrap().n);
+            assert!(!stderr.contains(&CLAUDE.email()));
+            private(&stderr.replace(&supplied_id, ""), None);
             if json {
                 assert_eq!(parse(&stdout)["error"]["code"], "usage");
             } else {
@@ -261,6 +265,11 @@ impl Selection {
             return None;
         }
         assert!(stderr.is_empty(), "{stderr}");
+        let allowed = self
+            .identifiers
+            .then_some(self.profile.or(self.provider))
+            .flatten();
+        private(&stdout, allowed);
         if preview {
             return Some(stdout);
         }
@@ -366,36 +375,49 @@ fn journey(home: &Path, choice: Selection) {
         choice.identifiers
     );
     assert_eq!(selection["identifiersIncluded"], choice.identifiers);
-    let provider = choice.provider.unwrap();
-    let account = choice.profile.unwrap_or(provider);
-    if account == provider {
+    let account = choice.profile.or(choice.provider).unwrap();
+    let conflict = choice.provider.is_some_and(|p| p != account);
+    if !conflict {
         assert!(!rows.is_empty() && !local.is_empty());
     }
+    let mut represented = BTreeSet::new();
     if !rows.is_empty() {
         assert_eq!(
             doc["readings"],
             control(home, account, choice.identifiers)["readings"]
         );
+        represented.insert(account.tool);
     }
     if !local.is_empty() {
-        assert_eq!(
-            doc["localUsage"],
-            control(home, provider, choice.identifiers)["localUsage"]
-        );
+        let mut checked = 0;
+        for a in ACCOUNTS {
+            if choice.provider.is_some_and(|p| p != a) {
+                continue;
+            }
+            let actual: Vec<_> = local
+                .iter()
+                .filter(|r| r["tool"] == a.tool)
+                .cloned()
+                .collect();
+            let expected = control(home, a, choice.identifiers);
+            assert_eq!(&actual, expected["localUsage"].as_array().unwrap());
+            checked += actual.len();
+            represented.insert(a.tool);
+        }
+        assert_eq!(checked, local.len(), "unexpected local provider");
     }
+    let providers = selection["providers"].as_array().unwrap();
+    let declared: BTreeSet<_> = providers.iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(declared, represented, "selection.providers for {choice:?}");
+    assert_eq!(providers.len(), declared.len());
     let mut summary = preview;
     summary.as_object_mut().unwrap().remove("destination");
-    let metadata = selection.to_string();
     let summary = summary.to_string();
     let text = text.replace(home.to_str().unwrap(), "");
     for a in ACCOUNTS {
-        let included = (!rows.is_empty() && a == account) || (!local.is_empty() && a == provider);
-        if included || account == provider {
-            for (route, body) in [
-                ("selection", &metadata),
-                ("JSON preview", &summary),
-                ("text preview", &text),
-            ] {
+        let included = represented.contains(a.tool);
+        if included || !conflict {
+            for (route, body) in [("JSON preview", &summary), ("text preview", &text)] {
                 assert_eq!(
                     mentions(body, a.tool),
                     included,
@@ -407,45 +429,58 @@ fn journey(home: &Path, choice: Selection) {
     }
 }
 
-macro_rules! mismatched {
-    ($name:ident,$profile:expr,$provider:expr,$ids:expr) => {
+macro_rules! scope_case {
+    ($name:ident, $profile:expr, $provider:expr, $ids:expr) => {
         #[test]
         fn $name() {
             let dir = workspace(false);
             journey(
                 dir.path(),
                 Selection {
-                    profile: Some($profile),
-                    provider: Some($provider),
+                    profile: $profile,
+                    provider: $provider,
                     identifiers: $ids,
                 },
             );
         }
     };
 }
-mismatched!(codex_profile_claude_provider, CODEX, CLAUDE, false);
-mismatched!(claude_profile_codex_provider, CLAUDE, CODEX, false);
-mismatched!(codex_profile_claude_provider_opt_in, CODEX, CLAUDE, true);
-mismatched!(claude_profile_codex_provider_opt_in, CLAUDE, CODEX, true);
-
-#[test]
-fn matching_and_provider_only_previews_describe_the_written_scope() {
-    let dir = workspace(false);
-    for a in ACCOUNTS {
-        for profile in [None, Some(a)] {
-            for identifiers in [false, true] {
-                journey(
-                    dir.path(),
-                    Selection {
-                        profile,
-                        provider: Some(a),
-                        identifiers,
-                    },
-                );
-            }
-        }
-    }
-}
+scope_case!(
+    codex_profile_claude_provider,
+    Some(CODEX),
+    Some(CLAUDE),
+    false
+);
+scope_case!(
+    codex_profile_claude_provider_opt_in,
+    Some(CODEX),
+    Some(CLAUDE),
+    true
+);
+scope_case!(codex_profile_only, Some(CODEX), None, false);
+scope_case!(codex_profile_only_opt_in, Some(CODEX), None, true);
+scope_case!(codex_provider_only, None, Some(CODEX), false);
+scope_case!(codex_provider_only_opt_in, None, Some(CODEX), true);
+scope_case!(codex_matching, Some(CODEX), Some(CODEX), false);
+scope_case!(codex_matching_opt_in, Some(CODEX), Some(CODEX), true);
+scope_case!(
+    claude_profile_codex_provider,
+    Some(CLAUDE),
+    Some(CODEX),
+    false
+);
+scope_case!(
+    claude_profile_codex_provider_opt_in,
+    Some(CLAUDE),
+    Some(CODEX),
+    true
+);
+scope_case!(claude_profile_only, Some(CLAUDE), None, false);
+scope_case!(claude_profile_only_opt_in, Some(CLAUDE), None, true);
+scope_case!(claude_provider_only, None, Some(CLAUDE), false);
+scope_case!(claude_provider_only_opt_in, None, Some(CLAUDE), true);
+scope_case!(claude_matching, Some(CLAUDE), Some(CLAUDE), false);
+scope_case!(claude_matching_opt_in, Some(CLAUDE), Some(CLAUDE), true);
 
 fn distinguish(json: bool, identifiers: bool) {
     let dir = workspace(true);
