@@ -30,7 +30,7 @@ What the owner asked for in the thread `Design Prototype to Real` (26 to 28 Dece
 | DR-24 | Implicit: whole journeys work, not only single buttons. First start to first number, add an account to its limits, a limit alert to its account, a tool off and on again, export, backup and restore, a share card saved as a picture, no network and back | Open |
 | DR-25 | Implicit: the same period shows the same number on Overview, account, tray, widget, share card and website | Open |
 | DR-26 | Implicit: long names, very large numbers and other time zones do not break a screen. The place in a list and the chosen view survive a visit to another page | Open |
-| DR-27 | No function is lost by the port ("zero functionality loss", 29 December). `main` has these and the design branch does not: **input cache hit rate** (OU-CACHE-002; Cache reads is a share of all tokens, which is another number), **cost details** with cache savings, reported balance, metered usage and the date of the prices (OU-COST-001, OU-LOG-026, AT-115), **average tokens per minute**, and **your own order of accounts and hiding one** (OU-FLEET-001, AT-135) | Open. Found on 29 December by comparing the calls and fields that each interface uses. Put the numbers in the details that open on a press, not in new boxes |
+| DR-27 | No function is lost by the port ("every old function must work in the new one", owner, 29 December) | Open. The first four are back since `2247623e`. The full check found more: [functions to bring back](#functions-to-bring-back) |
 | DR-28 | Number of sessions for each tool, and average tokens for each active day (from `T3 Code feature coverage`) | Open. Now before launch, because the app already reads both numbers. One line each in the details of a tool and of Active days |
 
 ## How a screen is judged
@@ -57,6 +57,25 @@ Decided on 29 December from the requirements, because the owner allows the missi
 | Rank: tool split and days of another person | Build for people who turned on their public profile, because OU-BOARD-012 allows these fields there. For everyone else the panel shows what it has, without empty boxes. Leagues keep to OU-LEAGUE-001 |
 | Rank: a Friends view | No separate key. A private league is the friends view (OU-LEAGUE-001) |
 | Weather: number of votes | Leave out. OU-INS-006 allows only a rounded share from at least 25 people, and a count would weaken that |
+
+## Functions to bring back
+
+Read from the code of `main` `f9371c2f` and `design-p4-parity` `2247623e` on 29 December, not from the running app. Numbers are those of the private report `.recovery/function-check-20261229.md`, which has file and line for each. All of them have their backend. A number or an action goes where a person looks for it, in the parts of Prototype 4, and no page gets fuller.
+
+| Part | What a person must be able to do again |
+|---|---|
+| Accounts | Read older limit and activity readings of an account, not only the newest (3, 4, 12). See when two entries are the same account, counted once (6). See that a spending limit is reached (11, OU-CREDIT-009). Switch between left and used, see when a limit runs out, and reset the layout (19, OU-FLEET-003) |
+| Plans | Choose once, or every N days, weeks, months or years, and enter a cancellation date (20, OU-BILL-002) |
+| Export and backup | Export the full history of limits and activity as CSV or JSON, also of an archived account (1, 2). See what an export leaves out (9). Look into a backup before restoring it (7) |
+| Rank | Find a person, see when they were last active, and see your own place before joining (15, 28). After a failed leave or upload, say so when the public result is unknown |
+| Overview | Sessions as a timeline and by tokens or duration, and Records on Days, which are built but have no key (17). Thinking tokens of one session (13). Delete a work block (14). What happens to coverage without one account (18). Accounts that need sign-in and the current streak (23). Cost details for each billing channel (30) |
+| Share | README badge and heatmap banner as SVG (21, OU-SHARE-001, OU-SHARE-006), next to the Rank card of DR-18 |
+| Consent | How long Weather votes are kept, before the person agrees (29) |
+| Version | The schema version, as one more line (22, OU-UI-035) |
+
+**Stay out of sight,** because the owner wants no internal details on screen: reading and connection references, format fingerprints, checkpoint IDs, file hashes and sizes (5, 8, 10, 25). Copy details keeps them.
+
+**Same function in another form,** so nothing to bring back: one Refresh in place of three keys (24), models over time on Map and Race (16), names hidden in presentation mode (26), the search that appears from 11 accounts (27), the pinned part shown in the frame (31), grouped export columns (32), sign-in when an account is added (33), one lane for usage without a project (34). The reviewer confirms each one before it gets a line in `scripts/removed-functions.txt`.
 
 ## First update after launch
 
