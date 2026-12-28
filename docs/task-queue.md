@@ -26,7 +26,7 @@ The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](sessi
 
 ### 1. Local data and recovery
 
-**OU-SEC-018 / AT-31.** Linux CLI CSV writes at `b1323115` left private partial files after SIGXFSZ in four of four cases, including after retry. Returned errors cleaned up and all destinations were protected. Next add independent regression coverage per the [handoff](session-handoff.md#slice-1-checkpoint).
+**OU-SEC-018 / AT-31.** Linux CLI CSV residue closed at `2d3921f4`. All eight file-limit cases passed with destination protection, cleanup and exact retries. See the [handoff](session-handoff.md#slice-1-checkpoint) for review, integrated checks and remaining scope.
 
 **28 Dec · OU-UI-011 / AT-31 and OU-CLI-006 / AT-148.** Merge `bf189265` corrected combined export metadata and previews. Merge `73ca37b6` isolated CLI children and silenced SQLCipher diagnostics. All 32 Linux synthetic CLI cases passed, including the workspace snapshot and mismatched vault key. Keep GUI and other platforms open. AT-53 merge `11e13b19` passed both current-schema encrypted pilots and the storage suite (210 passed, one ignored) on Linux. Full runs blocked. The limits workload clears capacity arithmetic only and needs peak memory, WAL and source timing evidence. Distinct observations exceed estimated host capacity and the validation deadline. The 2.1 million limit rows and distinct observation workloads remain unverified, as do desktop, UI, disk exhaustion and non-Linux behavior. See the [handoff](session-handoff.md#next-step).
 
