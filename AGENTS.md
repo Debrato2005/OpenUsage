@@ -6,11 +6,11 @@ A desktop app, command-line tool and website that show what people have used and
 
 - [docs/SRS.md](docs/SRS.md): requirements. Only the owner edits it. Log a conflict or an owner decision in [docs/srs-clarifications.md](docs/srs-clarifications.md), newest first.
 - [docs/session-handoff.md](docs/session-handoff.md#next-step): the live step. When the owner writes `next`, do that step. In a worktree, read it with `git show main:docs/session-handoff.md`.
-- [docs/engineering-practices.md](docs/engineering-practices.md): the owner's working rules, and [which model does what](docs/engineering-practices.md#routing). Read the routing on local `main` before you launch or continue a thread.
+- [docs/engineering-practices.md](docs/engineering-practices.md): the owner's working rules, and [which model does what](docs/engineering-practices.md#routing). Whoever launches a thread takes its model from the routing on local `main`.
 - [docs/task-queue.md](docs/task-queue.md): slices, order and open owner decisions. [docs/README.md](docs/README.md) lists the owner of every other document. Dated records are history.
 - [docs/engineering-workflow.md](docs/engineering-workflow.md): commands. `python3 scripts/engineering.py doctor` checks the setup and `verify` picks the checks for a change.
 
-Update the owning document in the same commit as the change. Put a new owner rule in the practices or clarifications file.
+Update the owning document in the same commit as the change. Put a new owner rule in the practices or clarifications file, and replace or shorten an old one instead of adding beside it. Write no Markdown file that nobody asked for.
 
 ## Product rules the code can't tell you
 
@@ -30,7 +30,7 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 ## Working here
 
 - Don't bury yourself in rules (owner, 29 December). They serve the result: read what the job needs, use your judgment and get it done. What the owner asks for directly comes before any limit on threads, models or order. Only publishing, privacy, frozen tests and steps that can't be undone always hold.
-- Usage limits are tight. Follow [Rule 12](docs/engineering-practices.md#cost-and-size): quality first, and run the launch gate before you start or continue a thread. Each slice or repair uses three threads: tests, review and build ([steps](docs/session-handoff.md#steps-for-each-slice)). Start each from a short brief. No subagents, parallel sessions or polling unless asked. Launching or continuing the next step's thread is the standing exception.
+- Usage limits are tight. Quality comes first, then tokens ([Rule 12](docs/engineering-practices.md#cost-and-size)): one thread for one outcome, started from a brief that carries the job. Each slice or repair uses three threads: tests, review and build ([steps](docs/session-handoff.md#steps-for-each-slice)). The thread that finishes a step starts the next one. Otherwise no subagents, parallel sessions or polling unless asked.
 - Find code, callers and references with `rg`, then read the line ranges you need.
 - Use one Cargo command at a time on the shared target, with deadlines and no automatic retries. Make at most one heavy-lock request per thread (chain commands inside it) and leave none queued when the turn ends.
 - Commit finished work locally without asking: on `main`, or on the build branch in a worktree. Stage exact paths, because other agents may edit this tree. Preserve secret checks, and never discard changes you didn't make.
