@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -80,6 +81,7 @@ pub struct Tool {
     #[serde(skip)]
     pub id: String,
     pub name: String,
+    pub local_terms: String,
     pub provider_connection: Option<ProviderConnection>,
     pub order: u8,
     pub tint: u8,
@@ -90,6 +92,67 @@ pub struct Tool {
     pub session_shape: Option<SessionShape>,
     pub hours: bool,
     pub agent_report: Option<AgentReportPolicy>,
+}
+
+impl Tool {
+    pub(crate) fn default_session_roots(&self) -> Option<[&str; 3]> {
+        (self.folder_variable.as_deref() == Some("GOOSE_PATH_ROOT")).then(|| {
+            [
+                self.roots[0].path.as_str(),
+                "Library/Application Support/goose",
+                ".local/share/Block/goose",
+            ]
+        })
+    }
+
+    pub(crate) fn session_root(&self, folder: &Path) -> Option<&str> {
+        let paths = self.default_session_roots()?;
+        if crate::detect::has_matching_override(self, folder, None) {
+            return None;
+        }
+        let home = crate::detect::scan_home()?;
+        paths.into_iter().find(|path| {
+            home.join(path)
+                .canonicalize()
+                .is_ok_and(|resolved| resolved == folder)
+        })
+    }
+
+    pub(crate) fn session_marker(&self, folder: &Path, default: Option<&str>) -> PathBuf {
+        if let Some(path) = default {
+            let db = folder.join("sessions/sessions.db");
+            if db.is_file() || path != self.roots[0].path {
+                return db;
+            }
+        }
+        folder.join(&self.roots[0].marker)
+    }
+
+    pub fn scan_marker(&self, folder: &Path, root: &Root) -> PathBuf {
+        if self.default_session_roots().is_some() {
+            return self.session_marker(folder, self.session_root(folder));
+        }
+        if self.accepts_direct_marker()
+            && crate::detect::has_matching_override(self, folder, Some(&root.marker))
+        {
+            return folder.to_owned();
+        }
+        self.override_marker(folder, root)
+    }
+
+    pub(crate) fn accepts_direct_marker(&self) -> bool {
+        matches!(
+            self.folder_variable.as_deref(),
+            Some("ANTIGRAVITY_DATA_DIR" | "CODEBUFF_DATA_DIR")
+        )
+    }
+
+    pub(crate) fn override_marker(&self, folder: &Path, root: &Root) -> PathBuf {
+        if self.accepts_direct_marker() && folder.ends_with(&root.marker) {
+            return folder.to_owned();
+        }
+        folder.join(&root.marker)
+    }
 }
 
 pub fn tools() -> &'static [Tool] {

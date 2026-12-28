@@ -1,5 +1,6 @@
 {
   "claude": {
+    "localTerms": "https://www.anthropic.com/legal/consumer-terms",
     "name": "Claude Code",
     "providerConnection": "claude",
     "order": 0,
@@ -24,6 +25,7 @@
     "rootMode": "comma_list"
   },
   "codex": {
+    "localTerms": "https://openai.com/policies/terms-of-use/",
     "name": "Codex",
     "providerConnection": "codex",
     "order": 1,
@@ -43,6 +45,7 @@
     "rootMode": "comma_list"
   },
   "opencode": {
+    "localTerms": "https://opencode.ai/docs/",
     "name": "OpenCode",
     "order": 2,
     "tint": 3,
@@ -65,6 +68,7 @@
     "rootMode": "comma_list"
   },
   "amp": {
+    "localTerms": "https://ampcode.com/terms",
     "name": "Amp",
     "order": 3,
     "tint": 4,
@@ -86,6 +90,7 @@
     "rootMode": "comma_list"
   },
   "droid": {
+    "localTerms": "https://factory.ai/terms",
     "name": "Droid",
     "order": 4,
     "tint": 5,
@@ -107,6 +112,7 @@
     "rootMode": "comma_list"
   },
   "codebuff": {
+    "localTerms": "https://codebuff.com/terms",
     "name": "Codebuff",
     "order": 5,
     "tint": 0,
@@ -130,6 +136,7 @@
     "rootMode": "comma_list"
   },
   "hermes": {
+    "localTerms": "https://github.com/NousResearch/hermes-agent",
     "name": "Hermes",
     "order": 6,
     "tint": 0,
@@ -151,6 +158,7 @@
     "rootMode": "comma_list"
   },
   "pi": {
+    "localTerms": "https://github.com/badlogic/pi-mono",
     "name": "Pi",
     "order": 7,
     "tint": 9,
@@ -170,6 +178,7 @@
     "rootMode": "comma_list"
   },
   "goose": {
+    "localTerms": "https://block.github.io/goose/",
     "name": "Goose",
     "order": 8,
     "tint": 3,
@@ -191,6 +200,7 @@
     "rootMode": "single"
   },
   "kilo": {
+    "localTerms": "https://kilocode.ai/terms",
     "name": "Kilo",
     "order": 9,
     "tint": 4,
@@ -212,6 +222,7 @@
     "rootMode": "comma_list"
   },
   "copilot": {
+    "localTerms": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
     "name": "GitHub Copilot",
     "order": 10,
     "tint": 5,
@@ -233,6 +244,7 @@
     "rootMode": "single"
   },
   "gemini": {
+    "localTerms": "https://policies.google.com/terms",
     "name": "Gemini CLI",
     "providerConnection": "gemini",
     "order": 11,
@@ -256,6 +268,7 @@
     "rootMode": "comma_list"
   },
   "antigravity": {
+    "localTerms": "https://policies.google.com/terms",
     "name": "Antigravity",
     "providerConnection": "antigravity",
     "order": 12,
@@ -284,6 +297,7 @@
     "rootMode": "comma_list"
   },
   "kimi": {
+    "localTerms": "https://platform.kimi.ai/docs/api/balance",
     "name": "Kimi",
     "order": 13,
     "tint": 8,
@@ -306,6 +320,7 @@
     "rootMode": "comma_list"
   },
   "qwen": {
+    "localTerms": "https://www.alibabacloud.com/help/en/legal/",
     "name": "Qwen Code",
     "order": 14,
     "tint": 3,
@@ -327,6 +342,7 @@
     "rootMode": "comma_list"
   },
   "openclaw": {
+    "localTerms": "https://github.com/openclaw/openclaw",
     "name": "OpenClaw",
     "order": 15,
     "tint": 4,
@@ -351,6 +367,7 @@
     "rootMode": "comma_list"
   },
   "grok": {
+    "localTerms": "https://x.ai/legal/terms-of-service",
     "name": "Grok",
     "order": 16,
     "tint": 5,
@@ -372,6 +389,7 @@
     "rootMode": "single"
   },
   "zcode": {
+    "localTerms": "https://docs.z.ai/legal-agreement/terms-of-service",
     "name": "ZCode",
     "order": 17,
     "tint": 0,

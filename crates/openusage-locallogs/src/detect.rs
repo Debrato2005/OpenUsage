@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detected {
     pub tool: &'static str,
-    /// The resolved folder. Links to one folder give one entry (OU-DUP-008).
+    /// The resolved folder. Links to one folder give one entry per tool (OU-DUP-008).
     pub folder: String,
 }
 
@@ -65,8 +65,26 @@ fn override_folders(tool: &Tool) -> Option<Vec<PathBuf>> {
     }
 }
 
-fn marker_exists(folder: &Path, root: &Root) -> bool {
-    let marker = folder.join(&root.marker);
+pub(crate) fn scan_home() -> Option<PathBuf> {
+    let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os("OPENUSAGE_NATIVE_LOG_HOME")
+        .or_else(|| std::env::var_os(key))
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+}
+
+pub(crate) fn has_matching_override(tool: &Tool, folder: &Path, marker: Option<&str>) -> bool {
+    if !scan_home().is_some_and(|home| honor_env_overrides(&home)) {
+        return false;
+    }
+    override_folders(tool).into_iter().flatten().any(|path| {
+        path.is_absolute()
+            && marker.is_none_or(|name| path.ends_with(name))
+            && path.canonicalize().is_ok_and(|resolved| resolved == folder)
+    })
+}
+
+fn marker_exists(marker: &Path, root: &Root) -> bool {
     match root.kind {
         MarkerKind::Directory => marker.is_dir(),
         MarkerKind::File => marker.is_file(),
@@ -95,19 +113,38 @@ fn push_resolved(
 
 fn detect_tools(home: &Path, tools: impl Iterator<Item = &'static Tool>) -> Vec<Detected> {
     let use_env = honor_env_overrides(home);
-    let mut seen = BTreeSet::new();
     let mut detected = Vec::new();
     for tool in tools {
+        let mut seen = BTreeSet::new();
         let overrides = if use_env {
             override_folders(tool)
         } else {
             None
         };
+        let overrides = overrides.or_else(|| {
+            if use_env && tool.folder_variable.as_deref() == Some("OPENCODE_DATA_DIR") {
+                let data = PathBuf::from(std::env::var_os("XDG_DATA_HOME")?);
+                return data.is_absolute().then(|| vec![data.join(&tool.id)]);
+            }
+            None
+        });
         if let Some(folders) = overrides {
             for folder in folders {
                 if folder.is_absolute()
-                    && tool.roots.iter().any(|root| marker_exists(&folder, root))
+                    && tool
+                        .roots
+                        .iter()
+                        .any(|root| marker_exists(&tool.override_marker(&folder, root), root))
                 {
+                    push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
+                }
+            }
+            continue;
+        }
+        if let Some(defaults) = tool.default_session_roots() {
+            for path in defaults {
+                let folder = home.join(path);
+                if tool.session_marker(&folder, Some(path)).is_file() {
                     push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
                 }
             }
@@ -115,7 +152,7 @@ fn detect_tools(home: &Path, tools: impl Iterator<Item = &'static Tool>) -> Vec<
         }
         for root in &tool.roots {
             let folder = home.join(&root.path);
-            if marker_exists(&folder, root) {
+            if marker_exists(&tool.override_marker(&folder, root), root) {
                 push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
             }
         }

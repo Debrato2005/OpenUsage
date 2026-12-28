@@ -417,10 +417,57 @@ pub(super) fn run_roots(
         .iter()
         .map(|folder| folder.to_str().ok_or(ScanError::InvalidRequest))
         .collect::<Result<_, _>>()?;
-    if definition.root_mode == crate::tools::RootMode::Single && roots.len() != 1 {
+    let home = request.empty_home.join("scan");
+    let mut links = std::collections::BTreeMap::new();
+    let mut overrides = Vec::new();
+    if definition.default_session_roots().is_some() {
+        for &root in &roots {
+            let folder = Path::new(root);
+            let default = definition.session_root(folder);
+            let db = definition.session_marker(folder, default);
+            if let Some(path) = default {
+                if !db.is_file() {
+                    return Err(ScanError::InvalidRequest);
+                }
+                let target = home.join(path).join("sessions");
+                links.insert(target, db.parent().unwrap().to_owned());
+            } else {
+                // An empty override is valid, but the default layout alone
+                // cannot be passed through GOOSE_PATH_ROOT.
+                if !db.is_file() && folder.join("sessions/sessions.db").is_file() {
+                    return Err(ScanError::InvalidRequest);
+                }
+                overrides.push(root.to_owned());
+            }
+        }
+    } else {
+        for (index, &root) in roots.iter().enumerate() {
+            let folder = Path::new(root);
+            let spec = &definition.roots[0];
+            if definition.accepts_direct_marker()
+                && !folder.ends_with(&spec.marker)
+                && definition.scan_marker(folder, spec) == folder
+            {
+                // The scanner recognizes a direct override by its basename. Keep
+                // the link pinned to the granted target even if the alias moves.
+                let target = home.join(index.to_string()).join(&spec.marker);
+                let value = target.to_str().ok_or(ScanError::InvalidRequest)?;
+                if value.contains(',') || value.trim() != value {
+                    return Err(ScanError::InvalidRequest);
+                }
+                overrides.push(value.to_owned());
+                links.insert(target, folder.to_owned());
+            } else {
+                overrides.push(root.to_owned());
+            }
+        }
+    }
+    if definition.root_mode == crate::tools::RootMode::Single
+        && roots.len() != 1
+        && !overrides.is_empty()
+    {
         return Err(ScanError::InvalidRequest);
     }
-    let roots = roots.into_iter().collect::<Vec<_>>().join(",");
     verify_binary_digest(request.binary, request.expected_sha256)?;
     check_cancelled(cancellation)?;
     let mut args = fixed.to_vec();
@@ -435,7 +482,6 @@ pub(super) fn run_roots(
         .args(&args)
         .env_clear()
         .env("HOME", request.empty_home)
-        .env(variable, roots)
         .env("NO_COLOR", "1")
         .env("TZ", "UTC")
         // Cap worker threads so scans stay light on both laptops and older PCs.
@@ -444,7 +490,31 @@ pub(super) fn run_roots(
         .current_dir(request.empty_home)
         .stdin(Stdio::null())
         .stderr(Stdio::null());
-    capture(command, request, cancellation)
+    if !overrides.is_empty() {
+        command.env(variable, overrides.join(","));
+    }
+    if links.is_empty() {
+        return capture(command, request, cancellation);
+    }
+    #[cfg(not(unix))]
+    return Err(ScanError::Unavailable);
+    #[cfg(unix)]
+    {
+        std::fs::create_dir(&home).map_err(|_| ScanError::Unavailable)?;
+        let result = (|| {
+            for (target, source) in links {
+                std::fs::create_dir_all(target.parent().unwrap())
+                    .map_err(|_| ScanError::Unavailable)?;
+                std::os::unix::fs::symlink(source, target).map_err(|_| ScanError::Unavailable)?;
+            }
+            command.env("HOME", &home);
+            capture(command, request, cancellation)
+        })();
+        let cleanup = std::fs::remove_dir_all(home);
+        let output = result?;
+        cleanup.map_err(|_| ScanError::CleanupFailed)?;
+        Ok(output)
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, std::hash::Hash)]

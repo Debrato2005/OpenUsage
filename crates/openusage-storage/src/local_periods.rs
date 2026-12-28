@@ -799,8 +799,14 @@ impl Storage {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| LocalLogError::WriteFailed)?;
         for source in scan.source_ids {
-            let allowed: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM log_sources WHERE id=?1 AND tool=?2 AND consent='granted')", params![source,scan.tool], |r| r.get(0)).map_err(|_| LocalLogError::WriteFailed)?;
-            if !allowed {
+            let updated = transaction
+                .execute(
+                    "UPDATE log_sources SET last_scan_at_utc=?3,updated_at_utc=?3
+                     WHERE id=?1 AND tool=?2 AND consent='granted'",
+                    params![source, scan.tool, scan.observed_at_utc],
+                )
+                .map_err(|_| LocalLogError::WriteFailed)?;
+            if updated != 1 {
                 return Err(LocalLogError::NotConsented);
             }
         }
