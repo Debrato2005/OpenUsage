@@ -4,11 +4,7 @@ The [five remaining slices](#five-remaining-slices) control dispatch from 27 Dec
 
 ## Codex quota follow-up
 
-The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](session-handoff.md#passing-work-on) and [shared recovery instructions](session-handoff.md#passing-work-on). Helium Medium handles hourly recovery. Leave the old Opus and Astra schedules disabled. Both reset jobs are superseded.
-
-- Before recovery reconcile queued handoffs, interrupted assignments and current provider availability. Check one successor per transition across direct, hourly and reset paths.
-- Reuse warm work and checkpoint before cold continuation. Do not treat a reset time as proof of an account switch. Ownership checks are manual. Investigate stronger coordination only if duplicate starts are observed.
-- After authorized resumption compare similar repairs by quota change, cached and uncached input, output, interruptions, time and accepted integrated fixes. Keep reproduction, frozen checks, independent review and merged verification unchanged. Separate overlapping runs and report missing attribution. Do not publish personal usage.
+After a few packages compare similar repairs by quota used, cached and uncached input, output, interruptions, time and accepted fixes. Reproduction, frozen checks, independent review and merged verification stay unchanged. Report missing attribution. Never publish personal usage.
 
 ## Five remaining slices
 
