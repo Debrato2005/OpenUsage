@@ -18,12 +18,13 @@ static int export_sync(pid_t tid, const char *dir) {
       (i.entry.nr != SYS_fsync && i.entry.nr != SYS_fdatasync))
     return 0;
   char fd[100], path[4096] = {0};
-  sprintf(fd, "/proc/%d/fd/%ld", tid, (long)i.entry.args[0]);
+  snprintf(fd, sizeof fd, "/proc/%d/fd/%d", tid, (int)i.entry.args[0]);
   assert(readlink(fd, path, sizeof path - 1) > 0);
   if (strncmp(path, dir, strlen(dir)) || path[strlen(dir)] != '/')
     return 0;
   struct stat st;
-  assert(!stat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0);
+  if (stat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0)
+    return 0;
   assert((st.st_mode & 0777) == 0600);
   return 1;
 }

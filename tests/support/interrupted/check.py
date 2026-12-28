@@ -1,4 +1,5 @@
 """Process-directed SIGXFSZ at export file sync, Linux x86_64."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -47,7 +48,16 @@ class Interrupted(driver.Export):
             self.assertEqual(after.get(name), entry)
         consent = self.named and self.dest.exists()
         if consent:
-            self.refused()
+            refused = self.invoke()
+            self.assertGreater(refused.returncode, 0, refused)
+            if driver.CLI:
+                self.assertEqual(json.loads(refused.stdout)["error"]["code"], "file_exists")
+            else:
+                self.assertEqual(driver.desktop_result(refused, "FAILURE "), "export_file_exists")
+            remaining = driver.snapshot(self.out)
+            self.assertLessEqual(remaining.keys(), after.keys())
+            for name, entry in expected.items():
+                self.assertEqual(remaining.get(name), entry)
         retry, raw = self.success(consent)
         self.assertEqual(raw, control)
         final = driver.snapshot(self.out)

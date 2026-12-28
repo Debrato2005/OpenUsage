@@ -34,9 +34,11 @@ Each case starts with a control, then places an unrelated private copy under a
 plausible temporary name. On return or termination, the destination must remain
 absent or unchanged unless a complete private export was published. Success
 requires publication. Named destinations must reject unconfirmed replacement.
-A fresh process must export successfully with the same data apart from JSON
-export time. By then only the intended exports and the unrelated copy may
-remain. Directory snapshots include hidden names, inode, mode, mtime and bytes.
+A refused attempt may remove residue but must preserve the destination and
+unrelated copy exactly and create no new entries. A fresh process must export
+successfully with the same data apart from JSON export time. By then only the
+intended exports and the unrelated copy may remain. Directory snapshots include
+hidden names, inode, mode, mtime and bytes.
 
 Run the two export_interrupted integration targets with locked offline Cargo,
 using native-test for desktop. Requires Python 3, cc, procfs and permission to
