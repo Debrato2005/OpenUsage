@@ -47,6 +47,8 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 **Owner override, 27 December 2026, until changed.** Use `codex` · `gpt-6.3-astra` with the effort settings above. Do not start or resume Neon for any role, including escalation and fallback. This overrides all Neon references in Rules 12–14 and older handoffs. Use Astra for non-UI work and independent Claude Opus 5.6 high, read-only, for Astra's tests and builds. Apply the bounded Helium exception above while signed out. Otherwise queue that review if Opus is busy or capped and advance independent work under Rule 12. Keep Opus on design and Astra 6.3 Medium on UI reviews. Astra Medium handles direct handoffs.
 
+**A direct request from the owner comes first (owner, 29 December 2026).** When the owner asks a thread for a job, do it, also when a limit in this file (number of threads, model, order) says to wait. Say in one line which limit it passes. The limits still hold for work that threads start by themselves. Publishing and anything that can't be undone need a clear yes for that step.
+
 **Opus 5.6 limit (owner, 27 December 2026).** At most two Opus 5.6 threads at a time across the project: `Design Prototype to Real` plus one other. Builds, reviews, subagents and threads waiting for a build or test all count. Before you start or resume one, list the running and waiting threads. If two exist, queue the work and start it when a slot is free. This applies to every thread that launches others, including Design and `Chain check`.
 
 14. **Which model does what** (owner, 26 December 2026). Read this rule on local `main` before every launch or continuation. Keep active steps on their current model unless it fails or reaches a limit.
