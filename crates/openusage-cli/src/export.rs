@@ -379,7 +379,63 @@ fn check_destination(path: &Path, overwrite: bool) -> Result<(), CliError> {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn block_file_size_signal() -> Result<(), CliError> {
+    use std::ffi::{c_int, c_ulong};
+
+    // Linux libc sigset_t is a 1024-bit array of unsigned longs.
+    type SigSet = [c_ulong; 1024 / c_ulong::BITS as usize];
+    unsafe extern "C" {
+        fn sigemptyset(set: *mut SigSet) -> c_int;
+        fn sigaddset(set: *mut SigSet, signal: c_int) -> c_int;
+        fn pthread_sigmask(how: c_int, set: *const SigSet, old: *mut SigSet) -> c_int;
+    }
+    const MIPS: bool = cfg!(any(
+        target_arch = "mips",
+        target_arch = "mips64",
+        target_arch = "mips32r6",
+        target_arch = "mips64r6"
+    ));
+    const SIGXFSZ: c_int = if MIPS { 31 } else { 25 };
+    const SIG_BLOCK: c_int =
+        (MIPS || cfg!(any(target_arch = "sparc", target_arch = "sparc64"))) as c_int;
+
+    let mut set: SigSet = [0; 1024 / c_ulong::BITS as usize];
+    // SAFETY: The set is aligned, writable and initialized before use. No old mask is requested.
+    unsafe {
+        if sigemptyset(&mut set) != 0
+            || sigaddset(&mut set, SIGXFSZ) != 0
+            || pthread_sigmask(SIG_BLOCK, &set, std::ptr::null_mut()) != 0
+        {
+            return Err(read_failed("Could not protect the temporary export file."));
+        }
+    }
+    Ok(())
+}
+
 fn write_atomic_private(
+    path: &Path,
+    overwrite: bool,
+    write_fn: impl FnOnce(&mut dyn Write) -> Result<(), CliError> + Send,
+) -> Result<(), CliError> {
+    // Linux directs SIGXFSZ to the writing thread. Let the write return EFBIG and
+    // the temporary file drop, then discard the pending signal with that thread.
+    #[cfg(target_os = "linux")]
+    return std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .spawn_scoped(scope, || {
+                block_file_size_signal()?;
+                write_and_persist(path, overwrite, write_fn)
+            })
+            .map_err(|_| read_failed("Could not start the export writer."))?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    });
+    #[cfg(not(target_os = "linux"))]
+    write_and_persist(path, overwrite, write_fn)
+}
+
+fn write_and_persist(
     path: &Path,
     overwrite: bool,
     write_fn: impl FnOnce(&mut dyn Write) -> Result<(), CliError>,
