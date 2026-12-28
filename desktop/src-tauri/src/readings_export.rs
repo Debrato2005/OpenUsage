@@ -113,34 +113,67 @@ impl Write for LimitedWriter<'_> {
     }
 }
 
-pub(crate) fn limited_write(
-    file: &mut fs::File,
-    limit: u64,
-    operation: impl FnOnce(&mut dyn Write) -> Result<(), CommandError>,
-) -> Result<u64, CommandError> {
-    let mut writer = LimitedWriter {
-        writer: file,
-        count: 0,
-        exceeded: false,
-        limit,
-        deadline: Instant::now() + Duration::from_secs(120),
-    };
-    let result = {
-        let mut buffered = io::BufWriter::with_capacity(64 * 1024, &mut writer);
-        let result = operation(&mut buffered);
-        match result {
-            Ok(()) => buffered.flush().map_err(io_error),
-            Err(error) => Err(error),
+#[cfg(target_os = "linux")]
+fn block_file_size_signal() -> Result<(), CommandError> {
+    let mut set = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+    // SAFETY: sigemptyset initializes the set before use. No old mask is requested.
+    unsafe {
+        if libc::sigemptyset(set.as_mut_ptr()) != 0
+            || libc::sigaddset(set.as_mut_ptr(), libc::SIGXFSZ) != 0
+            || libc::pthread_sigmask(libc::SIG_BLOCK, set.as_ptr(), std::ptr::null_mut()) != 0
+        {
+            return Err(CommandError::ExportUnavailable);
         }
-    };
-    if writer.exceeded {
-        return Err(CommandError::ExportTooLarge);
     }
-    result?;
-    writer
-        .flush()
-        .map_err(|_| CommandError::ExportUnavailable)?;
-    Ok(writer.count)
+    Ok(())
+}
+
+pub(crate) fn limited_write<T: Send>(
+    mut pending: tempfile::NamedTempFile,
+    limit: u64,
+    operation: impl FnOnce(&mut dyn Write) -> Result<T, CommandError> + Send,
+) -> Result<(tempfile::NamedTempFile, u64, T), CommandError> {
+    let write = move || {
+        #[cfg(target_os = "linux")]
+        block_file_size_signal()?;
+        let mut writer = LimitedWriter {
+            writer: pending.as_file_mut(),
+            count: 0,
+            exceeded: false,
+            limit,
+            deadline: Instant::now() + Duration::from_secs(120),
+        };
+        let result = {
+            let mut buffered = io::BufWriter::with_capacity(64 * 1024, &mut writer);
+            let result = operation(&mut buffered);
+            match result {
+                Ok(value) => buffered.flush().map(|()| value).map_err(io_error),
+                Err(error) => Err(error),
+            }
+        };
+        if writer.exceeded {
+            return Err(CommandError::ExportTooLarge);
+        }
+        let result = result?;
+        let byte_count = writer.count;
+        writer
+            .flush()
+            .map_err(|_| CommandError::ExportUnavailable)?;
+        Ok((pending, byte_count, result))
+    };
+
+    // Linux directs SIGXFSZ to the writing thread. Keep buffering and cleanup
+    // there so writes return EFBIG and the pending signal dies with the thread.
+    #[cfg(target_os = "linux")]
+    return std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .spawn_scoped(scope, write)
+            .map_err(|_| CommandError::ExportUnavailable)?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    });
+    #[cfg(not(target_os = "linux"))]
+    write()
 }
 
 pub(crate) fn unsafe_spreadsheet_text(value: &str) -> bool {
@@ -266,12 +299,12 @@ pub(crate) fn io_error(error: io::Error) -> CommandError {
     }
 }
 
-pub(crate) fn publish<T>(
+pub(crate) fn publish<T: Send>(
     directory: &Path,
     prefix: &str,
     extension: &str,
     limit: u64,
-    operation: impl FnOnce(&mut dyn Write) -> Result<T, CommandError>,
+    operation: impl FnOnce(&mut dyn Write) -> Result<T, CommandError> + Send,
 ) -> Result<(PublishedExport, T), CommandError> {
     prepare_directory(directory).map_err(|_| CommandError::ExportUnavailable)?;
     let directory_name = directory
@@ -287,7 +320,7 @@ pub(crate) fn publish<T>(
     {
         return Err(CommandError::InsufficientSpace);
     }
-    let mut pending = tempfile::Builder::new()
+    let pending = tempfile::Builder::new()
         .prefix(prefix)
         .rand_bytes(16)
         .suffix(&format!(".{extension}.pending"))
@@ -301,29 +334,7 @@ pub(crate) fn publish<T>(
         .ok_or(CommandError::ExportUnavailable)?
         .to_owned();
     let destination = directory.join(&file_name);
-    let mut writer = LimitedWriter {
-        writer: pending.as_file_mut(),
-        count: 0,
-        exceeded: false,
-        limit,
-        deadline: Instant::now() + Duration::from_secs(120),
-    };
-    let result = {
-        let mut buffered = io::BufWriter::with_capacity(64 * 1024, &mut writer);
-        let result = operation(&mut buffered);
-        match result {
-            Ok(value) => buffered.flush().map(|()| value).map_err(io_error),
-            Err(error) => Err(error),
-        }
-    };
-    if writer.exceeded {
-        return Err(CommandError::ExportTooLarge);
-    }
-    let result = result?;
-    let byte_count = writer.count;
-    writer
-        .flush()
-        .map_err(|_| CommandError::ExportUnavailable)?;
+    let (mut pending, byte_count, result) = limited_write(pending, limit, operation)?;
     pending
         .as_file()
         .sync_all()

@@ -147,7 +147,7 @@ fn publish_named(
     file_name: &str,
     overwrite: bool,
     limit: u64,
-    operation: impl FnOnce(&mut dyn Write) -> Result<(), CommandError>,
+    operation: impl FnOnce(&mut dyn Write) -> Result<(), CommandError> + Send,
 ) -> Result<PublishedExport, CommandError> {
     prepare_directory(directory).map_err(|_| CommandError::ExportUnavailable)?;
     let directory_name = directory
@@ -165,13 +165,13 @@ fn publish_named(
     {
         return Err(CommandError::InsufficientSpace);
     }
-    let mut pending = tempfile::Builder::new()
+    let pending = tempfile::Builder::new()
         .prefix(".openusage-local-usage-")
         .rand_bytes(16)
         .suffix(".pending")
         .tempfile_in(directory)
         .map_err(|_| CommandError::ExportUnavailable)?;
-    let byte_count = limited_write(pending.as_file_mut(), limit, operation)?;
+    let (mut pending, byte_count, ()) = limited_write(pending, limit, operation)?;
     pending
         .as_file()
         .sync_all()
