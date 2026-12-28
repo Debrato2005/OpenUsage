@@ -26,7 +26,9 @@ The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](sessi
 
 ### 1. Local data and recovery
 
-**Next assignment and fallback (owner, 28 Dec).** Finish the in-flight desktop CSV repair and independent checks. Then prioritize the confirmed blockers below over separate CLI JSON file-limit coverage. Take one at a time. Pass the next unresolved repair through each handoff. If integration is held, preserve the reviewed branch and advance the next independent repair.
+**Linux desktop CSV cleanup verified (OU-SEC-018, OU-UI-011, AT-31).** Helium High approved `59935f40..8c70dd16`. Local merge `4e734275` passed the frozen guard, whitespace check, Cargo formatting, 10/10 csv_residue cases and 6/6 readings_export unit tests (all exits 0). Private synthetic Linux x86_64 evidence in `/var/tmp/ou-desktop-integrated.ResaMOBM/`.
+
+**Next assignment and fallback (owner, 28 Dec).** Prioritize the confirmed blockers below over separate CLI JSON file-limit coverage. Take one at a time. Pass the next unresolved repair through each handoff. If integration is held, preserve the reviewed branch and advance the next independent repair.
 
 1. **v33 storage first.** Launch Astra Medium Step 4 in a clean checkout from frozen `70b319c0`. Reuse the verified 52-case Linux baseline in the handoff. Fix archive reads, wrong-index acceptance and Weather receipts across live open, read-only, backup and checkpoint paths. Preserve historical SQL, exact data and unsupported input refusal. Do not run an estimate migration or purge links. Recheck independently before considering integration.
 2. **Restore #6** at `31762562`, then **chooser authorization** at `ab654725`. Reconcile main and Design behavior before changing the shared Rust paths. Include the approved backup cap `5461da17` in combined verification when compatible. Keep the Design checkout and UI untouched.
