@@ -12,16 +12,17 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 | # | Package | Starts from |
 |---|---|---|
 | B1 | **Integration.** One branch `launch-integration-29` from local `main`, in its own worktree. Merge the committed head of `design-p4-parity`, then the approved repairs, then run the combined checks. Astra Medium | v33 `bb756413`, chooser `44144a15`, backup cap `5461da17`, restore `b67738f3`, compressed logs `a73ec5b2` with pin `b52d9954`. A trial merge of Design had conflicts in `report.rs`, `runner.rs`, `checkpoint.rs`, `lib.rs`, `restore_state.rs`, `desktop/src-tauri/src/local_logs.rs`, `packaging/ccusage-build.json` and two documents. Keep the repairs of `main` and its compressed reader |
-| B2 | **Sign-in.** A cancelled or expired Copilot sign-in still connects, and a failed save leaves its key | Review of `1d3e9151` |
-| B3 | **Consent.** Withdrawal, saved choices, upload retry after withdrawal | `9dbab3b9`, `500f7674` |
-| B4 | **Numbers.** Exact cost, time zones, prices, old Codex counters | `458e9a81`, `f3fb00cb`, `c31f2e8b`, `e1cde584`, `7686a372`, `62ff80fe` |
-| B5 | **Estimates by account and project.** Use the scanner's own result with its fast-mode price. Do not calculate it a second time | SC-071, `c22d4da3` |
-| B6 | **Speed and memory.** Grouped ranges, saved projects, and memory within OU-NFR-017 | `725829bc`, `b54ae67a`, DR-07 |
-| B7 | **Release checks.** Packages, uninstall, licences, privacy page and terms, power loss (AT-50) | Slice 4 list, R1 to R17 |
+| B2 | **Missing features.** What the design needs and the backend lacks, one thread for each | [Decisions](design-requirements.md#what-the-backend-lacked-and-the-decision). When Codex is at its limit, one Opus 5.6 high thread may build here, within the limit of two |
+| B3 | **Sign-in.** A cancelled or expired Copilot sign-in still connects, and a failed save leaves its key | Review of `1d3e9151` |
+| B4 | **Consent.** Withdrawal, saved choices, upload retry after withdrawal | `9dbab3b9`, `500f7674` |
+| B5 | **Numbers.** Exact cost, time zones, prices, old Codex counters | `458e9a81`, `f3fb00cb`, `c31f2e8b`, `e1cde584`, `7686a372`, `62ff80fe` |
+| B6 | **Estimates by account and project.** Use the scanner's own result with its fast-mode price. Do not calculate it a second time | SC-071, `c22d4da3` |
+| B7 | **Speed and memory.** Grouped ranges, saved projects, and memory within OU-NFR-017 | `725829bc`, `b54ae67a`, DR-07 |
+| B8 | **Release checks.** Packages, uninstall, licences, privacy page and terms, power loss (AT-50) | Slice 4 list, R1 to R17 |
 
 **Less process until the launch.** A package has one test owner, one builder and one independent review, not one set for each defect. Frozen tests, the independent review, secret checks and the merged checks stay. No optional probes. Report in the final message of the thread and change one line here, without separate status commits. A step that touches the design branch is agreed with the design thread first. Landing on `main` needs green combined checks. The push of `main` waits for the owner.
 
-Kept for B4: the owner answered both questions of the test owner of `62ff80fe` with "follow the best practice of competitors". The analysis (`mcp:launch:6f7ca1f1`) recommends to treat ambiguous old zeros as unknown without overwriting the stored rows, and to keep the separate input count when cache writes are missing.
+Kept for B5: the owner answered both questions of the test owner of `62ff80fe` with "follow the best practice of competitors". The analysis (`mcp:launch:6f7ca1f1`) recommends to treat ambiguous old zeros as unknown without overwriting the stored rows, and to keep the separate input count when cache writes are missing.
 
 **Before the hold (28 December).** Run one assignment at a time with direct succession through the [steps](#steps-for-each-slice). Finish independent review and verified integration before advancing. If blocked, preserve the blocker and advance the next eligible Slice 1 item. Send approved work directly to Astra Low for routine integration or Astra Medium for conflicts, migrations and complex dependencies. Helium Medium handles hourly recovery only. Leave both superseded reset jobs paused. Apply the [launch gate](#launch-gate) and keep Rule 8 holds.
 

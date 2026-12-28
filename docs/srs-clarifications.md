@@ -170,6 +170,8 @@ December 25, 2026. Reversible test-owner readings for [the web paths](acceptance
 
 ### Prototype 4 screen acceptance
 
+**Owner decision, 29 December 2026.** The owner does not approve each screen. The design thread judges it against Prototype 4 with the same real data, and uses its own taste where the prototype has nothing ([how](design-requirements.md#how-a-screen-is-judged)). This replaces every sentence below that waits for the owner's approval of a screen. Publishing still needs the owner.
+
 **Owner decision, 26 December 2026.** Port the implementation from private `.tools/machine-prototypes/source-4` using `machine-prototype-4.html` as the rendered reference. Reuse the CSS, board drawing, key scales, colours, labels, spacing and motion with real app integrations. Keep all original files, personal totals and captures out of Git and uploads. Never redraw from screenshots. This order supersedes earlier builder choices and the audit numbering.
 
 1. Settings opens on General. Switches apply immediately without Save buttons. Include low and very-low alert sliders and live tray, panel and widget previews.

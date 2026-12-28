@@ -12,7 +12,7 @@ The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](sessi
 
 ## Five remaining slices
 
-**Order:** 1 → 2 → 3 → 4 → 5. **Since 29 December the design work of 5 and the backend packages B1 to B7 run side by side for the launch** ([handoff](session-handoff.md#next-step)). The packages cover what is left of 1 to 4. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
+**Order:** 1 → 2 → 3 → 4 → 5. **Since 29 December the design work of 5 and the backend packages B1 to B8 run side by side for the launch** ([handoff](session-handoff.md#next-step)). The packages cover what is left of 1 to 4. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
 
 | Slice | State | Outcome required before advancing |
 |---|---|---|

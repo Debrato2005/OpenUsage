@@ -4,7 +4,7 @@ What the owner asked for in the thread `Design Prototype to Real` (26 to 28 Dece
 
 | ID | Requirement | State on 29 December |
 |---|---|---|
-| DR-01 | Every screen, button and small detail looks and behaves like Prototype 4, at every window size | Open. Main screens ported, no screen approved by the owner |
+| DR-01 | Every screen, button and small detail looks and behaves like Prototype 4, at every window size. No approval for each screen: the design thread judges it as [below](#how-a-screen-is-judged) | Open. Main screens ported |
 | DR-02 | Every page of the prototype was opened, every button pressed, and what appears was compared | Open. The full run in the real app was cut off by the restart |
 | DR-03 | Settings looks like Prototype 5. Every setting works. The owner gets a list of what does not | Open. The list is still owed |
 | DR-04 | Every control is connected to the backend and works from end to end. Nothing is a dead button | Open |
@@ -12,27 +12,46 @@ What the owner asked for in the thread `Design Prototype to Real` (26 to 28 Dece
 | DR-06 | The app reacts at once: a key lights 10 to 15 ms after the click, also on a slow processor | Met on 27 December (2 ms, and 15 ms at a quarter of the speed). Repeat on the final build |
 | DR-07 | It runs well on a low-end computer and uses very little memory | Open. On 27 December one run used 212 MB at the start and about 420 MB after all views, by proportional set size. OU-NFR-017 allows 200 MiB when open and idle. Measure as AT-125 says and fix it |
 | DR-08 | Motion and graphics are those of the prototype, without a loss of quality | Open. Compare with motion on |
-| DR-09 | The app never looks duller than the prototype: backgrounds, glow, texture, contrast and the strength of text (raised twice) | Partly. The phone background and one text style are fixed. Compare every page for it |
+| DR-09 | The app never looks duller than the prototype: backgrounds, glow, texture, contrast and the strength of text (raised twice) | Partly. The phone background and one text style are fixed. The owner's pictures of 27 December show more causes: the longest bar on Parts fills less than half of the board, the Sessions board is smaller than its frame, few keys reach full brightness, and Codex has no hours, so its colour is missing. Check each one |
 | DR-10 | Typography is right everywhere: family, size, weight, line and digit width | Partly. The digit 5 and the short `font:` rules are fixed. Compare every page for it |
 | DR-11 | No glitches: no broken rows, cut text, shifted boards or jumps | Open at 1280×800 and on phones |
 | DR-12 | The person is never buried in internal details or documentation, on any screen. Report where it was found | Open. The report is still owed |
 | DR-13 | Think and discuss before something is removed, because it may matter. Opus 5.5 may argue against a removal | Standing rule |
-| DR-14 | After parity, the rules of the video that the owner shared: no extra text, plain words, badges only for exceptions, no layout shift, the whole row reacts to a click, no dialog inside a dialog | Open. Includes two agreed differences from the prototype: no Offline badge on each account when the top bar says it, and model names without the date code |
+| DR-14 | The ten rules of the video that the owner shared: no coloured left borders, delete extra text, never a dialog inside a dialog, plain words, look again and delete more, badges only for exceptions, no layout shift, the whole row reacts to a click, study real apps, one skeleton for all pages | Open. Includes two agreed differences from the prototype: no Offline badge on each account when the top bar says it, and model names without the date code |
 | DR-15 | No "New screens" button. Its error and other states appear through their real causes | Button gone. The states are open |
 | DR-16 | Pages load when they are needed, and a part that fails does not take the rest down. It can be tried again | Partly. One broken page no longer stops the app. Share Story has no recovery from a slow first drawing |
-| DR-17 | The app is checked against real Codex logs, token counts only. The private copy is deleted afterwards | Open |
+| DR-17 | Use the real local logs wherever possible, not synthetic data, to judge and to test (owner, 29 December, [SC-072](srs-clarifications.md#sc-072-release-evidence-and-platforms)). Token counts, models and times only, never message text. Nothing of it goes into Git, reports or uploads. Frozen tests keep synthetic data | Open |
 | DR-18 | All 24 share cards | 22 of 24. The rose window card and the Rank card are open |
 | DR-19 | The desktop first, then the website, both from end to end | Website open |
 | DR-20 | Each backend change has its own thread, and design threads stay short | Standing rule |
 | DR-21 | Implicit: the entry in the application menu opens the current app | Open. It points to an old debug build |
 | DR-22 | Implicit: sign-out, tray, offline, empty and error states, keyboard, focus and reduced motion work | Open |
+| DR-23 | Implicit: a board looks alive for every person, not only for heavy use. Check a light user, one tool, many tools, one day of history and a full year | Open |
+| DR-24 | Implicit: whole journeys work, not only single buttons. First start to first number, add an account to its limits, a limit alert to its account, a tool off and on again, export, backup and restore, a share card saved as a picture, no network and back | Open |
+| DR-25 | Implicit: the same period shows the same number on Overview, account, tray, widget, share card and website | Open |
+| DR-26 | Implicit: long names, very large numbers and other time zones do not break a screen. The place in a list and the chosen view survive a visit to another page | Open |
 
-## What the backend lacks today
+## How a screen is judged
 
-The design leaves these out for now. The owner wants no loss of function for the launch, so each one is built, or the owner agrees that it stays out.
+**Owner decision, 29 December.** The owner does not approve each screen. They set the standard, and the design thread uses its own judgement and taste to meet it.
 
-- Rank: the tool split and daily amounts of other people. This is also a question of privacy.
-- Rank: a separate Friends view. OU-LEAGUE-001 covers friends through private leagues.
-- Rank share card: no saved standing reaches Share Story.
-- Overview: hours for each model, and projects and hours for Codex.
-- Weather: the number of votes.
+1. **The prototype has it.** Show the same real data in both, with motion on, at 1440, 1280×800 and 390 px. It is done when nobody could tell which one is the app. Compare what the eye notices first: how full the board is, how many keys glow, text size and weight, space, and the reaction to a press.
+2. **The prototype does not have it.** Build it from the prototype's parts, and make it at least as good. Be creative inside that language. A screen answers one question, shows one main thing and names each button by what it does for the person.
+3. **A stranger understands it.** Someone who has never heard of adapters, scanners, status lines or log sources knows what the screen says and what to do next. When a word explains how the app works and not what it does for the person, it goes.
+4. **Look again and delete.** After it works, remove what nobody would miss. When it could matter to someone, let Opus 5.5 argue for keeping it first.
+5. **Press everything** in the real app, with real logs.
+
+Astra still reviews each finished part. Publishing still needs the owner.
+
+## What the backend lacked, and the decision
+
+Decided on 29 December from the requirements, because the owner allows the missing parts to be built.
+
+| Missing | Decision |
+|---|---|
+| Hours for each model | Build. SC-061 item 7 asks for Models on Clock, Week and Year |
+| Hours and projects for Codex | Build. Without hours, its colour is missing on Table, Sessions and Clock. Project names keep the same consent as for Claude Code. Check SC-021 first |
+| Rank share card | Build. It uses the standing from the last time the person opened Rank, because OU-BOARD-001 allows no other read |
+| Rank: tool split and days of another person | Build for people who turned on their public profile, because OU-BOARD-012 allows these fields there. For everyone else the panel shows what it has, without empty boxes. Leagues keep to OU-LEAGUE-001 |
+| Rank: a Friends view | No separate key. A private league is the friends view (OU-LEAGUE-001) |
+| Weather: number of votes | Leave out. OU-INS-006 allows only a rounded share from at least 25 people, and a count would weaken that |
