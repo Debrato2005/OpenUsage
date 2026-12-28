@@ -1113,7 +1113,7 @@ fn scan_all_controlled_with_incomplete(
                 changed |= previous != cache.entries.len();
                 if complete && let Some(current) = fp {
                     let key = group_cache_key(&group, scanner, project_grant, &scanned_at, &pass);
-                    staged.push((key, current, group.sources, grouped, scanned_at.clone()));
+                    staged.push((key, current, group.sources, scanned_at.clone()));
                     changed = true;
                 }
                 at = Some(scanned_at);
@@ -1146,13 +1146,11 @@ fn scan_all_controlled_with_incomplete(
             .and_then(|storage| storage.granted_log_revisions().ok())
             .unwrap_or_default();
         checks.retain(|id, _| live.get(id) == pass.revisions.get(id));
-        for (key, fingerprint, sources, grouped, scan) in staged {
+        for (key, fingerprint, sources, scan) in staged {
             if sources.iter().all(|source| {
-                // Grouped reports update the tool scope, not the individual source timestamps.
-                let (grant, prior) = &pass.revisions[&source.id];
-                let expected = if grouped { prior.as_ref() } else { Some(&scan) };
+                let (grant, _) = &pass.revisions[&source.id];
                 live.get(&source.id)
-                    .is_some_and(|(current, at)| current == grant && at.as_ref() == expected)
+                    .is_some_and(|(current, at)| current == grant && at.as_ref() == Some(&scan))
             }) {
                 cache.entries.insert(key, fingerprint);
             }
