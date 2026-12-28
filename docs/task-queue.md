@@ -161,7 +161,7 @@ At #5 `84529c8a`, existing Linux synthetic evidence showed three fixture failure
 - **Overlap.** `correct-timezones-27` found that one unpriced model clears the estimate of every model (`local_usage_read.rs:147-152`), and `correct-cost-27` covers exact conversion. Reuse those cases.
 - **Routing (owner: Astra).** Astra Medium writes the tests and, in a separate thread, the build. Opus 5.6 high reviews both read-only in the next free slot, ahead of the reviews of #1 to #4.
 
-**After release (owner, 27 December).** Number of sessions beside each tool. Average tokens per active day, as the context line of Active days. The monthly cost projection was discussed and is not planned.
+**Sessions for each tool, average for each active day:** now DR-28 in [Design requirements](design-requirements.md), before launch. The monthly cost projection was discussed and is not planned.
 
 **27 Dec · #7 discovery Step 2 HOLD, `30e0611f..81e303ac`.** The original test owner must correct the following before freeze (V1/V2/V4/V31, OU-LOG-001/021, OU-DES-011, AT-111/112).
 

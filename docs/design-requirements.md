@@ -30,6 +30,8 @@ What the owner asked for in the thread `Design Prototype to Real` (26 to 28 Dece
 | DR-24 | Implicit: whole journeys work, not only single buttons. First start to first number, add an account to its limits, a limit alert to its account, a tool off and on again, export, backup and restore, a share card saved as a picture, no network and back | Open |
 | DR-25 | Implicit: the same period shows the same number on Overview, account, tray, widget, share card and website | Open |
 | DR-26 | Implicit: long names, very large numbers and other time zones do not break a screen. The place in a list and the chosen view survive a visit to another page | Open |
+| DR-27 | No function is lost by the port ("zero functionality loss", 29 December). `main` has these and the design branch does not: **input cache hit rate** (OU-CACHE-002; Cache reads is a share of all tokens, which is another number), **cost details** with cache savings, reported balance, metered usage and the date of the prices (OU-COST-001, OU-LOG-026, AT-115), **average tokens per minute**, and **your own order of accounts and hiding one** (OU-FLEET-001, AT-135) | Open. Found on 29 December by comparing the calls and fields that each interface uses. Put the numbers in the details that open on a press, not in new boxes |
+| DR-28 | Number of sessions for each tool, and average tokens for each active day (from `T3 Code feature coverage`) | Open. Now before launch, because the app already reads both numbers. One line each in the details of a tool and of Active days |
 
 ## How a screen is judged
 
@@ -51,7 +53,11 @@ Decided on 29 December from the requirements, because the owner allows the missi
 |---|---|
 | Hours for each model | Build. SC-061 item 7 asks for Models on Clock, Week and Year |
 | Hours and projects for Codex | Build. Without hours, its colour is missing on Table, Sessions and Clock. Project names keep the same consent as for Claude Code. Check SC-021 first |
-| Rank share card | Build. It uses the standing from the last time the person opened Rank, because OU-BOARD-001 allows no other read |
+| Rank share card | Build, in the design thread, because it needs no backend. It uses the standing from the last time the person opened Rank, because OU-BOARD-001 allows no other read |
 | Rank: tool split and days of another person | Build for people who turned on their public profile, because OU-BOARD-012 allows these fields there. For everyone else the panel shows what it has, without empty boxes. Leagues keep to OU-LEAGUE-001 |
 | Rank: a Friends view | No separate key. A private league is the friends view (OU-LEAGUE-001) |
 | Weather: number of votes | Leave out. OU-INS-006 allows only a rounded share from at least 25 people, and a count would weaken that |
+
+## First update after launch
+
+From the comparison with the Wrapped story of T3 Code (29 December). Not needed for launch: a Play key that turns any period into slides, a title such as "Night Shift", a Copy image key, and the most agents at work at the same time. Two items wait for the owner: a saved count of prompts, never their text (OU-ACT-011 does not allow it today), and a place among all users such as "Top 8%", which needs a published comparison table.
