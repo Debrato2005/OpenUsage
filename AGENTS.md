@@ -29,6 +29,7 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 
 ## Working here
 
+- Don't bury yourself in rules (owner, 29 December). They serve the result: read what the job needs, use your judgment and get it done. What the owner asks for directly comes before any limit on threads, models or order. Only publishing, privacy, frozen tests and steps that can't be undone always hold.
 - Usage limits are tight. Follow [Rule 12](docs/engineering-practices.md#cost-and-size): quality first, and run the launch gate before you start or continue a thread. Each slice or repair uses three threads: tests, review and build ([steps](docs/session-handoff.md#steps-for-each-slice)). Start each from a short brief. No subagents, parallel sessions or polling unless asked. Launching or continuing the next step's thread is the standing exception.
 - Find code, callers and references with `rg`, then read the line ranges you need.
 - Use one Cargo command at a time on the shared target, with deadlines and no automatic retries. Make at most one heavy-lock request per thread (chain commands inside it) and leave none queued when the turn ends.
