@@ -4,14 +4,24 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 
 ## Next step
 
-**Owner hold, 29 December. Design comes first.** The design work of Slice 5 is the only active work, in the thread `Design Prototype to Real Second` on `design-p4-parity`. It starts from `docs/design-handoff.md` on that branch. Start nothing new in Slices 1 to 4 until the owner has discussed them, also not from the hourly check, a reset or a fallback. Local `main` takes no product change meanwhile, except through that thread's integration step. Merging Design into `main` is no longer tied to the end of Slice 4: the owner accepted an earlier merge, after the combined checks pass.
+**Launch before 31 December (owner, 29 December, [SC-073](srs-clarifications.md#sc-073-launch-before-31-december-and-the-largest-history)).** No loss of quality or function. Two tracks run side by side, because one after the other does not fit the date:
 
-Kept for when Slice 1 continues:
+- **Design** (Slice 5, Opus): `Design Prototype to Real Second` on `design-p4-parity`. It starts from `docs/design-handoff.md` there and closes the rows of [Design requirements](design-requirements.md).
+- **Backend** (Astra, Codex limit resets at 04:54 IST on 29 December): the packages below, in this order, one at a time. The hourly check starts the first unowned one.
 
-- **Legacy Codex counters.** Tests at `62ff80fe` (`test-legacy-codex-presence-29`), not frozen. The review of `bfa66383` asked for changes. The owner answered both questions of the test owner with: follow the best practice of competitors. The read-only analysis (`mcp:launch:6f7ca1f1`) recommends to treat ambiguous old zeros as unknown without overwriting the stored rows, and to keep the separate input count when cache writes are missing.
-- **AT-50 write-ahead log and power loss.** Assessment on `assess-at50-evidence-29` stopped at the Codex limit, without a verdict.
-- **Counter presence on .9.** `pin-counter-cache-29` at `b52d9954`.
-- **AT-53 distinct observations.** This is more than a large test. Validation stops after 60 seconds (`backup_validation.rs:306`, `checkpoint.rs:890`), so a long history could be refused. Settle it before Slice 1 closes.
+| # | Package | Starts from |
+|---|---|---|
+| B1 | **Integration.** One branch `launch-integration-29` from local `main`, in its own worktree. Merge the committed head of `design-p4-parity`, then the approved repairs, then run the combined checks. Astra Medium | v33 `bb756413`, chooser `44144a15`, backup cap `5461da17`, restore `b67738f3`, compressed logs `a73ec5b2` with pin `b52d9954`. A trial merge of Design had conflicts in `report.rs`, `runner.rs`, `checkpoint.rs`, `lib.rs`, `restore_state.rs`, `desktop/src-tauri/src/local_logs.rs`, `packaging/ccusage-build.json` and two documents. Keep the repairs of `main` and its compressed reader |
+| B2 | **Sign-in.** A cancelled or expired Copilot sign-in still connects, and a failed save leaves its key | Review of `1d3e9151` |
+| B3 | **Consent.** Withdrawal, saved choices, upload retry after withdrawal | `9dbab3b9`, `500f7674` |
+| B4 | **Numbers.** Exact cost, time zones, prices, old Codex counters | `458e9a81`, `f3fb00cb`, `c31f2e8b`, `e1cde584`, `7686a372`, `62ff80fe` |
+| B5 | **Estimates by account and project.** Use the scanner's own result with its fast-mode price. Do not calculate it a second time | SC-071, `c22d4da3` |
+| B6 | **Speed and memory.** Grouped ranges, saved projects, and memory within OU-NFR-017 | `725829bc`, `b54ae67a`, DR-07 |
+| B7 | **Release checks.** Packages, uninstall, licences, privacy page and terms, power loss (AT-50) | Slice 4 list, R1 to R17 |
+
+**Less process until the launch.** A package has one test owner, one builder and one independent review, not one set for each defect. Frozen tests, the independent review, secret checks and the merged checks stay. No optional probes. Report in the final message of the thread and change one line here, without separate status commits. A step that touches the design branch is agreed with the design thread first. Landing on `main` needs green combined checks. The push of `main` waits for the owner.
+
+Kept for B4: the owner answered both questions of the test owner of `62ff80fe` with "follow the best practice of competitors". The analysis (`mcp:launch:6f7ca1f1`) recommends to treat ambiguous old zeros as unknown without overwriting the stored rows, and to keep the separate input count when cache writes are missing.
 
 **Before the hold (28 December).** Run one assignment at a time with direct succession through the [steps](#steps-for-each-slice). Finish independent review and verified integration before advancing. If blocked, preserve the blocker and advance the next eligible Slice 1 item. Send approved work directly to Astra Low for routine integration or Astra Medium for conflicts, migrations and complex dependencies. Helium Medium handles hourly recovery only. Leave both superseded reset jobs paused. Apply the [launch gate](#launch-gate) and keep Rule 8 holds.
 

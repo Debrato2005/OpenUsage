@@ -12,11 +12,11 @@ The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](sessi
 
 ## Five remaining slices
 
-**Order:** 1 → 2 → 3 → 4 → 5. **Since 29 December the owner puts the design work of 5 first and holds 1 to 4** ([handoff](session-handoff.md#next-step)). Only one slice is active. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
+**Order:** 1 → 2 → 3 → 4 → 5. **Since 29 December the design work of 5 and the backend packages B1 to B7 run side by side for the launch** ([handoff](session-handoff.md#next-step)). The packages cover what is left of 1 to 4. Astra Medium owns non-UI tests and builds in 1–4. Opus 5.6 high independently reviews Astra work. Opus owns all UI tests and implementation in 5, with Astra Medium reviewing. Preserve separate test, review and build owners. The numbering below groups outstanding work only.
 
 | Slice | State | Outcome required before advancing |
 |---|---|---|
-| 1. Local data and recovery | On hold until the owner discusses it | Existing databases upgrade and restore safely. The scanner finds and reads the right sources without stale or lost records. |
+| 1. Local data and recovery | Active: package B1 | Existing databases upgrade and restore safely. The scanner finds and reads the right sources without stale or lost records. |
 | 2. Accounts, consent and sync | Waiting for 1 | Only current, authorized accounts and sources affect local totals, alerts, uploads or shared data. |
 | 3. Usage and cost accuracy | Waiting for 2 | The scanner, storage, CLI and service agree on attribution, periods, tokens and estimates. |
 | 4. Performance and release engineering | Waiting for 3 | The integrated backend meets resource and reliability budgets and passes non-UI packaging and platform checks. |

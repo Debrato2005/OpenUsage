@@ -13,6 +13,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | Where are the original links, competitor findings and launch checks? | [Original links](requirements/monitoring-launch.md#original-links-in-submission-order), [47 competitors and license metadata](requirements/monitoring-launch.md#competitor-coverage-and-license-inventory), [launch decisions](requirements/monitoring-launch.md#launch-decisions) |
 | What must it do? | [SRS](SRS.md) |
 | What belongs in the combined workbench and website release? | [Workbench requirements](workbench-requirements.md) and [ten additions](workbench-requirements.md#playful-workbench) |
+| What did the owner ask of the design, and what is still open? | [Design requirements](design-requirements.md) |
 | What is the target design? | [SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design) |
 | How did the earlier design improve on the workbench? | [Design baseline and comparison](design/interactive-dashboard.md#workbench-design-baseline) |
 | How is it built? | [Architecture](architecture.md) |
