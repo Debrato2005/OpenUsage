@@ -8,7 +8,7 @@ use crate::{
         limited_write, unsafe_spreadsheet_text,
     },
     restore,
-    workspace::{CommandError, prepare_directory},
+    workspace::{CommandError, prepare_export_directory},
 };
 use openusage_storage::{LOCAL_USAGE_COLUMNS, LocalUsageExportFilter};
 use serde::{Deserialize, Serialize};
@@ -149,7 +149,7 @@ fn publish_named(
     limit: u64,
     operation: impl FnOnce(&mut dyn Write) -> Result<(), CommandError> + Send,
 ) -> Result<PublishedExport, CommandError> {
-    prepare_directory(directory).map_err(|_| CommandError::ExportUnavailable)?;
+    prepare_export_directory(directory)?;
     let directory_name = directory
         .to_str()
         .ok_or(CommandError::ExportUnavailable)?
@@ -170,14 +170,11 @@ fn publish_named(
         .rand_bytes(16)
         .suffix(".pending")
         .tempfile_in(directory)
-        .map_err(|_| CommandError::ExportUnavailable)?;
+        .map_err(io_error)?;
     let (mut pending, byte_count, ()) = limited_write(pending, limit, operation)?;
-    pending
-        .as_file()
-        .sync_all()
-        .map_err(|_| CommandError::ExportUnavailable)?;
+    pending.as_file().sync_all().map_err(io_error)?;
     backup::require_private_file(pending.as_file()).map_err(|_| CommandError::ExportUnavailable)?;
-    prepare_directory(directory).map_err(|_| CommandError::ExportUnavailable)?;
+    prepare_export_directory(directory)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -199,22 +196,22 @@ fn publish_named(
     if overwrite {
         pending
             .persist(&destination)
-            .map_err(|_| CommandError::ExportUnavailable)?;
-        backup::sync_directory(directory).map_err(|_| CommandError::ExportUnavailable)?;
+            .map_err(|error| io_error(error.error))?;
+        backup::sync_directory_io(directory).map_err(io_error)?;
     } else {
-        if backup::publish_noclobber(pending.path(), &destination).is_err() {
+        if let Err(error) = backup::publish_noclobber_io(pending.path(), &destination) {
             if fs::symlink_metadata(&destination)
                 .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
             {
                 return Err(CommandError::ExportFileExists);
             }
-            return Err(CommandError::ExportUnavailable);
+            return Err(io_error(error));
         }
         pending.disable_cleanup(true);
-        if backup::sync_directory(directory).is_err() {
+        if let Err(error) = backup::sync_directory_io(directory) {
             let _ = fs::remove_file(&destination);
             let _ = backup::sync_directory(directory);
-            return Err(CommandError::ExportUnavailable);
+            return Err(io_error(error));
         }
     }
     Ok(PublishedExport {
@@ -313,7 +310,7 @@ pub fn export_local_usage(
                         },
                     },
                 )
-                .map_err(io::Error::other),
+                .map_err(io::Error::from),
             }
             .map_err(io_error)
         },

@@ -1666,7 +1666,21 @@ fn secure_open(path: &Path, create: bool, exclusive: bool) -> Result<File, Comma
 }
 
 pub fn prepare_directory(path: &Path) -> Result<(), CommandError> {
-    check_directory(path, true).map(|_| ())
+    check_directory(path, true)
+        .map(|_| ())
+        .map_err(|error| match error {
+            CommandError::InsufficientSpace => CommandError::StorageUnavailable,
+            _ => error,
+        })
+}
+
+pub(crate) fn prepare_export_directory(path: &Path) -> Result<(), CommandError> {
+    check_directory(path, true)
+        .map(|_| ())
+        .map_err(|error| match error {
+            CommandError::InsufficientSpace => error,
+            _ => CommandError::ExportUnavailable,
+        })
 }
 
 pub(crate) fn existing_private_directory(path: &Path) -> Result<bool, CommandError> {
@@ -1696,7 +1710,10 @@ fn check_directory(path: &Path, create: bool) -> Result<bool, CommandError> {
                 }
                 builder
                     .create(ancestor)
-                    .map_err(|_| CommandError::StorageUnavailable)?;
+                    .map_err(|error| match error.kind() {
+                        std::io::ErrorKind::StorageFull => CommandError::InsufficientSpace,
+                        _ => CommandError::StorageUnavailable,
+                    })?;
                 fs::symlink_metadata(ancestor).map_err(|_| CommandError::StorageUnavailable)?
             }
             Err(_) => return Err(CommandError::StorageUnavailable),

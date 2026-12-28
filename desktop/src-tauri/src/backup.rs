@@ -185,13 +185,19 @@ pub(crate) fn available_space(directory: &Path) -> Result<u64, CommandError> {
     Ok(available)
 }
 
-#[cfg(unix)]
 pub(crate) fn publish_noclobber(source: &Path, destination: &Path) -> Result<(), CommandError> {
+    publish_noclobber_io(source, destination).map_err(|_| CommandError::BackupUnavailable)
+}
+
+pub(crate) fn sync_directory(directory: &Path) -> Result<(), CommandError> {
+    sync_directory_io(directory).map_err(|_| CommandError::BackupUnavailable)
+}
+
+#[cfg(unix)]
+pub(crate) fn publish_noclobber_io(source: &Path, destination: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    let source = std::ffi::CString::new(source.as_os_str().as_bytes())
-        .map_err(|_| CommandError::BackupUnavailable)?;
-    let destination = std::ffi::CString::new(destination.as_os_str().as_bytes())
-        .map_err(|_| CommandError::BackupUnavailable)?;
+    let source = std::ffi::CString::new(source.as_os_str().as_bytes())?;
+    let destination = std::ffi::CString::new(destination.as_os_str().as_bytes())?;
     #[cfg(target_os = "linux")]
     // Both paths remain valid; RENAME_NOREPLACE atomically refuses any existing destination.
     let result = unsafe {
@@ -208,13 +214,13 @@ pub(crate) fn publish_noclobber(source: &Path, destination: &Path) -> Result<(),
     let result =
         unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
     if result != 0 {
-        return Err(CommandError::BackupUnavailable);
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn publish_noclobber(source: &Path, destination: &Path) -> Result<(), CommandError> {
+pub(crate) fn publish_noclobber_io(source: &Path, destination: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_NORMAL, MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileAttributesW,
@@ -227,7 +233,7 @@ pub(crate) fn publish_noclobber(source: &Path, destination: &Path) -> Result<(),
         .collect();
     // Clear tempfile's temporary-file hint before publishing a durable archive.
     if unsafe { SetFileAttributesW(source.as_ptr(), FILE_ATTRIBUTE_NORMAL) } == 0 {
-        return Err(CommandError::BackupUnavailable);
+        return Err(std::io::Error::last_os_error());
     }
     // Both paths are NUL terminated. No replacement or cross-volume copy flag is enabled.
     if unsafe {
@@ -238,16 +244,14 @@ pub(crate) fn publish_noclobber(source: &Path, destination: &Path) -> Result<(),
         )
     } == 0
     {
-        return Err(CommandError::BackupUnavailable);
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
 
-pub(crate) fn sync_directory(directory: &Path) -> Result<(), CommandError> {
+pub(crate) fn sync_directory_io(directory: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
-    File::open(directory)
-        .and_then(|file| file.sync_all())
-        .map_err(|_| CommandError::BackupUnavailable)?;
+    File::open(directory).and_then(|file| file.sync_all())?;
     #[cfg(not(unix))]
     let _ = directory;
     Ok(())

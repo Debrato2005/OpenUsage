@@ -231,6 +231,14 @@ fn read_failed(message: impl Into<String>) -> CliError {
     }
 }
 
+fn export_io_error(error: io::Error, fallback: &'static str) -> CliError {
+    if error.kind() == io::ErrorKind::StorageFull {
+        read_failed("Not enough disk space. Free up space or choose another folder and retry.")
+    } else {
+        read_failed(fallback)
+    }
+}
+
 fn export_error(error: ExportError) -> CliError {
     match error {
         ExportError::InvalidSelection => CliError::usage(error.to_string()),
@@ -457,12 +465,13 @@ fn write_and_persist(
         .prefix(".openusage-export-")
         .suffix(".tmp")
         .tempfile_in(parent)
-        .map_err(|_| read_failed("Could not create a temporary export file."))?;
+        .map_err(|e| export_io_error(e, "Could not create a temporary export file."))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(pending.path(), fs::Permissions::from_mode(0o600))
-            .map_err(|_| read_failed("Could not restrict temporary export file permissions."))?;
+        fs::set_permissions(pending.path(), fs::Permissions::from_mode(0o600)).map_err(|e| {
+            export_io_error(e, "Could not restrict temporary export file permissions.")
+        })?;
     }
 
     let exceeded = {
@@ -477,7 +486,7 @@ fn write_and_persist(
             if res.is_ok() {
                 buffered
                     .flush()
-                    .map_err(|_| read_failed("Could not finish writing the export file."))?;
+                    .map_err(|e| export_io_error(e, "Could not finish writing the export file."))?;
             }
             res
         };
@@ -489,7 +498,7 @@ fn write_and_persist(
         }
         limited
             .flush()
-            .map_err(|_| read_failed("Could not finish writing the export file."))?;
+            .map_err(|e| export_io_error(e, "Could not finish writing the export file."))?;
         limited.exceeded
     };
     if exceeded {
@@ -499,11 +508,11 @@ fn write_and_persist(
     pending
         .as_file()
         .sync_all()
-        .map_err(|_| read_failed("Could not sync the export file."))?;
+        .map_err(|e| export_io_error(e, "Could not sync the export file."))?;
     let pending_meta = pending
         .as_file()
         .metadata()
-        .map_err(|_| read_failed("Could not verify temporary export file metadata."))?;
+        .map_err(|e| export_io_error(e, "Could not verify temporary export file metadata."))?;
     if !pending_meta.is_file() {
         return Err(read_failed(
             "Temporary export file failed privacy verification.",
@@ -533,20 +542,26 @@ fn write_and_persist(
     if overwrite {
         pending
             .persist(path)
-            .map_err(|_| read_failed("Could not replace the export file."))?;
+            .map_err(|e| export_io_error(e.error, "Could not replace the export file."))?;
     } else {
         pending.persist_noclobber(path).map_err(|error| {
             if error.error.kind() == io::ErrorKind::AlreadyExists {
                 file_exists_error()
             } else {
-                read_failed("Could not save the export file.")
+                export_io_error(error.error, "Could not save the export file.")
             }
         })?;
     }
 
     fs::File::open(parent)
         .and_then(|dir| dir.sync_all())
-        .map_err(|_| read_failed("Could not sync the export destination folder."))?;
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::StorageFull {
+                read_failed("The export file is visible, but the folder could not be synced because the disk is full. The file may be lost after a crash. Free up space and check the file before retrying with a new name.")
+            } else {
+                read_failed("Could not sync the export destination folder.")
+            }
+        })?;
     Ok(())
 }
 
@@ -830,7 +845,7 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                     },
                 },
             )
-            .map_err(io::Error::other),
+            .map_err(io::Error::from),
             (Scope::Local, Format::Json) => serde_json::to_writer(
                 &mut writer,
                 &LocalDocument {
@@ -849,7 +864,7 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                     },
                 },
             )
-            .map_err(io::Error::other),
+            .map_err(io::Error::from),
             (Scope::All, Format::Json) => serde_json::to_writer(
                 &mut writer,
                 &CombinedDocument {
@@ -881,10 +896,10 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                     },
                 },
             )
-            .map_err(io::Error::other),
+            .map_err(io::Error::from),
             (Scope::All, Format::Csv) => unreachable!("rejected during argument parsing"),
         };
-        result.map_err(|_| read_failed("Could not encode export output."))
+        result.map_err(|e| export_io_error(e, "Could not encode export output."))
     })?;
 
     if opts.json {

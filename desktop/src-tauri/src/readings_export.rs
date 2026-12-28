@@ -1,7 +1,7 @@
 //! Explicit, private exports of selected saved readings. No database image reaches disk or IPC.
 use crate::{
     backup,
-    workspace::{CommandError, prepare_directory},
+    workspace::{CommandError, prepare_export_directory},
 };
 use openusage_storage::ReadingsExport;
 use serde::{
@@ -156,9 +156,7 @@ pub(crate) fn limited_write<T: Send>(
         }
         let result = result?;
         let byte_count = writer.count;
-        writer
-            .flush()
-            .map_err(|_| CommandError::ExportUnavailable)?;
+        writer.flush().map_err(io_error)?;
         Ok((pending, byte_count, result))
     };
 
@@ -269,7 +267,7 @@ pub fn create(
                         },
                     },
                 )
-                .map_err(io::Error::other),
+                .map_err(io::Error::from),
             }
             .map_err(io_error)
         },
@@ -306,7 +304,7 @@ pub(crate) fn publish<T: Send>(
     limit: u64,
     operation: impl FnOnce(&mut dyn Write) -> Result<T, CommandError> + Send,
 ) -> Result<(PublishedExport, T), CommandError> {
-    prepare_directory(directory).map_err(|_| CommandError::ExportUnavailable)?;
+    prepare_export_directory(directory)?;
     let directory_name = directory
         .to_str()
         .ok_or(CommandError::ExportUnavailable)?
@@ -325,7 +323,7 @@ pub(crate) fn publish<T: Send>(
         .rand_bytes(16)
         .suffix(&format!(".{extension}.pending"))
         .tempfile_in(directory)
-        .map_err(|_| CommandError::ExportUnavailable)?;
+        .map_err(io_error)?;
     let file_name = pending
         .path()
         .file_name()
@@ -335,12 +333,9 @@ pub(crate) fn publish<T: Send>(
         .to_owned();
     let destination = directory.join(&file_name);
     let (mut pending, byte_count, result) = limited_write(pending, limit, operation)?;
-    pending
-        .as_file()
-        .sync_all()
-        .map_err(|_| CommandError::ExportUnavailable)?;
+    pending.as_file().sync_all().map_err(io_error)?;
     backup::require_private_file(pending.as_file()).map_err(|_| CommandError::ExportUnavailable)?;
-    prepare_directory(directory).map_err(|_| CommandError::ExportUnavailable)?;
+    prepare_export_directory(directory)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -358,13 +353,12 @@ pub(crate) fn publish<T: Send>(
     }
     #[cfg(not(unix))]
     let _ = &original_directory;
-    backup::publish_noclobber(pending.path(), &destination)
-        .map_err(|_| CommandError::ExportUnavailable)?;
+    backup::publish_noclobber_io(pending.path(), &destination).map_err(io_error)?;
     pending.disable_cleanup(true);
-    if backup::sync_directory(directory).is_err() {
+    if let Err(error) = backup::sync_directory_io(directory) {
         let _ = fs::remove_file(&destination);
         let _ = backup::sync_directory(directory);
-        return Err(CommandError::ExportUnavailable);
+        return Err(io_error(error));
     }
     Ok((
         PublishedExport {
