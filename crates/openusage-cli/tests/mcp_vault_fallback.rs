@@ -31,6 +31,7 @@ use std::{
     os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -220,10 +221,17 @@ impl PrivateFixture {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut bus = bus_cmd.spawn().expect("spawn private dbus-daemon");
+        let bus = bus_cmd.spawn().expect("spawn private dbus-daemon");
+        self.bus = Some(bus);
         let mut line = String::new();
         {
-            let stdout = bus.stdout.as_mut().expect("dbus-daemon stdout");
+            let stdout = self
+                .bus
+                .as_mut()
+                .expect("private dbus-daemon registered")
+                .stdout
+                .as_mut()
+                .expect("dbus-daemon stdout");
             BufReader::new(stdout).read_line(&mut line).unwrap();
         }
         let address = line.trim().to_owned();
@@ -234,7 +242,6 @@ impl PrivateFixture {
         assert_eq!(socket_meta.nlink(), 1);
         assert_eq!(socket.canonicalize().unwrap(), socket);
         self.bus_address = address;
-        self.bus = Some(bus);
 
         let mut daemon_cmd = Command::new("/usr/bin/gnome-keyring-daemon");
         self.apply_env(&mut daemon_cmd, "/usr/bin:/bin", &self.bus_address);
@@ -248,16 +255,22 @@ impl PrivateFixture {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let mut daemon = daemon_cmd
+        let daemon = daemon_cmd
             .spawn()
             .expect("spawn private gnome-keyring-daemon");
+        self.daemon = Some(daemon);
         {
-            let mut stdin = daemon.stdin.take().unwrap();
+            let mut stdin = self
+                .daemon
+                .as_mut()
+                .expect("private gnome-keyring-daemon registered")
+                .stdin
+                .take()
+                .unwrap();
             stdin
                 .write_all(b"OpenUsage synthetic MCP vault fixture passphrase")
                 .unwrap();
         }
-        self.daemon = Some(daemon);
 
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -469,11 +482,22 @@ impl PrivateFixture {
         let mut child = cmd.spawn().expect("spawn openusage mcp");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut stderr = child.stderr.take().unwrap();
         let mut client = McpClient {
             child,
             stdin: Some(stdin),
             stdout,
+            stderr_reader: None,
         };
+        let stderr_reader = std::thread::Builder::new()
+            .name("mcp-stderr-drain".into())
+            .spawn(move || -> std::io::Result<Vec<u8>> {
+                let mut bytes = Vec::new();
+                stderr.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            })
+            .expect("spawn stderr drain thread");
+        client.stderr_reader = Some(stderr_reader);
         let init = client.request(
             1,
             "initialize",
@@ -506,6 +530,7 @@ struct McpClient {
     child: Child,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
+    stderr_reader: Option<JoinHandle<std::io::Result<Vec<u8>>>>,
 }
 
 impl McpClient {
@@ -541,21 +566,28 @@ impl McpClient {
             .unwrap_or_else(|e| panic!("openusage mcp emitted non-JSON stdout ({e}): {resp:?}"))
     }
 
-    fn finish(mut self) -> (i32, String) {
+    fn finish(mut self) -> (i32, Vec<u8>) {
         drop(self.stdin.take());
         let status = self.child.wait().unwrap();
-        let mut stderr = String::new();
-        if let Some(mut err) = self.child.stderr.take() {
-            let _ = err.read_to_string(&mut stderr);
-        }
+        let stderr = self
+            .stderr_reader
+            .take()
+            .expect("openusage mcp stderr reader")
+            .join()
+            .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+            .expect("read openusage mcp stderr bytes");
         (status.code().unwrap_or(-1), stderr)
     }
 }
 
 impl Drop for McpClient {
     fn drop(&mut self) {
+        let _ = self.stdin.take();
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if let Some(reader) = self.stderr_reader.take() {
+            let _ = reader.join();
+        }
     }
 }
 
@@ -713,9 +745,10 @@ fn missing_key_file_with_mismatched_vault_key_returns_locked_quietly() {
         "openusage mcp must never write to DB, WAL, or workspace files"
     );
     assert_eq!(
-        (exit_code, stderr.as_str()),
-        (0, ""),
-        "mismatched valid synthetic vault key must return locked quietly without stderr diagnostics"
+        (exit_code, stderr.as_slice()),
+        (0, b"".as_slice()),
+        "mismatched valid synthetic vault key must return locked quietly without stderr diagnostics (lossy={:?})",
+        String::from_utf8_lossy(&stderr)
     );
 }
 
@@ -749,7 +782,12 @@ fn missing_key_file_with_matching_vault_key_succeeds_quietly() {
         ws_before,
         "openusage mcp must never write to DB, WAL, or workspace files"
     );
-    assert_eq!((exit_code, stderr.as_str()), (0, ""));
+    assert_eq!(
+        (exit_code, stderr.as_slice()),
+        (0, b"".as_slice()),
+        "unexpected stderr diagnostics (lossy={:?})",
+        String::from_utf8_lossy(&stderr)
+    );
 }
 
 #[test]
@@ -779,7 +817,12 @@ fn missing_key_file_with_empty_vault_returns_locked_quietly() {
         ws_before,
         "openusage mcp must never write to DB, WAL, or workspace files"
     );
-    assert_eq!((exit_code, stderr.as_str()), (0, ""));
+    assert_eq!(
+        (exit_code, stderr.as_slice()),
+        (0, b"".as_slice()),
+        "unexpected stderr diagnostics (lossy={:?})",
+        String::from_utf8_lossy(&stderr)
+    );
 }
 
 #[test]
@@ -808,5 +851,10 @@ fn missing_key_file_with_no_session_bus_fails_closed_quietly() {
         ws_before,
         "openusage mcp must never write to DB, WAL, or workspace files"
     );
-    assert_eq!((exit_code, stderr.as_str()), (0, ""));
+    assert_eq!(
+        (exit_code, stderr.as_slice()),
+        (0, b"".as_slice()),
+        "unexpected stderr diagnostics (lossy={:?})",
+        String::from_utf8_lossy(&stderr)
+    );
 }
