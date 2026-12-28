@@ -12,7 +12,7 @@ Live step and slice workflow. Archive (heavy checks, build rules, finished repai
 | # | Package | Starts from |
 |---|---|---|
 | B1 | **Integration.** One branch `launch-integration-29` from local `main`, in its own worktree. Merge the committed head of `design-p4-parity`, then the approved repairs, then run the combined checks. Astra Medium | v33 `bb756413`, chooser `44144a15`, backup cap `5461da17`, restore `b67738f3`, compressed logs `a73ec5b2` with pin `b52d9954`. A trial merge of Design had conflicts in `report.rs`, `runner.rs`, `checkpoint.rs`, `lib.rs`, `restore_state.rs`, `desktop/src-tauri/src/local_logs.rs`, `packaging/ccusage-build.json` and two documents. Keep the repairs of `main` and its compressed reader |
-| B2 | **Missing features.** What the design needs and the backend lacks, one thread for each | [Decisions](design-requirements.md#what-the-backend-lacked-and-the-decision). When Codex is at its limit, one Opus 5.6 high thread may build here, within the limit of two |
+| B2 | **Missing features.** What the design needs and the backend lacks, one thread for each | [Decisions](design-requirements.md#what-the-backend-lacked-and-the-decision). Files and data for each one: private `.recovery/missing-features-20261229.md`. When Codex is at its limit, one Opus 5.6 high thread may build here, within the limit of two |
 | B3 | **Sign-in.** A cancelled or expired Copilot sign-in still connects, and a failed save leaves its key | Review of `1d3e9151` |
 | B4 | **Consent.** Withdrawal, saved choices, upload retry after withdrawal | `9dbab3b9`, `500f7674` |
 | B5 | **Numbers.** Exact cost, time zones, prices, old Codex counters | `458e9a81`, `f3fb00cb`, `c31f2e8b`, `e1cde584`, `7686a372`, `62ff80fe` |
