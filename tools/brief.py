@@ -73,7 +73,7 @@ def main():
         print(current)
     if args.role == "dispatch":
         print(section(git("show", f"{head}:docs/engineering-practices.md"), "### Routing"))
-    if args.role == "work":
+    if args.role in ("work", "dispatch", "recovery"):
         print(section(git("show", f"{head}:docs/task-queue.md"), rf"### {number}\. .+"))
     if args.ids:
         if git("rev-parse", "HEAD") != head or git("status", "--porcelain", "--", "docs", "scripts/srs-lookup.py"):
