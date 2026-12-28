@@ -14,9 +14,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 int main(int argc, char **v) {
+  assert(argc >= 4);
   char *dir = v[1], *stage = v[2];
   int root = fork(), s, p, rc = 99, inject = 0, partial = 0, hit = 0;
-  assert(argc >= 4 && root >= 0);
+  assert(root >= 0);
+  int publishing = 0, published = 0;
   if (!root) {
     assert(ptrace(PTRACE_TRACEME, 0, 0, 0) == 0);
     raise(SIGSTOP);
@@ -40,6 +42,10 @@ int main(int argc, char **v) {
       struct ptrace_syscall_info i;
       assert(ptrace(PTRACE_GET_SYSCALL_INFO, p, sizeof i, &i) > 0);
       struct user_regs_struct r;
+      if (i.op == PTRACE_SYSCALL_INFO_EXIT && p == publishing) {
+        published = i.exit.rval == 0;
+        publishing = 0;
+      }
       if (i.op == PTRACE_SYSCALL_INFO_EXIT && p == partial) {
         assert(i.exit.rval > 0);
         partial = -1;
@@ -69,11 +75,11 @@ int main(int argc, char **v) {
         }
         if (addr) {
           struct iovec l = {path, 4095}, rem = {(void *)addr, 4095};
-          process_vm_readv(p, &l, 1, &rem, 1, 0);
+          assert(process_vm_readv(p, &l, 1, &rem, 1, 0) > 0);
         }
-        if (n == SYS_fsync || n == SYS_write) {
+        if (n == SYS_fsync || n == SYS_fdatasync || n == SYS_write) {
           sprintf(fd, "/proc/%d/fd/%ld", p, a);
-          readlink(fd, path, 4095);
+          assert(readlink(fd, path, 4095) > 0);
           kind = n == SYS_write       ? "write"
                  : !strcmp(path, dir) ? "dirsync"
                                       : "sync";
@@ -85,7 +91,10 @@ int main(int argc, char **v) {
             assert(!stat(fd, &st));
             assert((st.st_mode & 0777) == 0600);
           }
-          if (!hit && !strcmp(stage, kind)) {
+          if (!strcmp(kind, "publish"))
+            publishing = p;
+          if (!hit && !strcmp(stage, kind) &&
+              (strcmp(stage, "dirsync") || published)) {
             assert(!ptrace(PTRACE_GETREGS, p, 0, &r));
             if (n == SYS_write && !partial && r.rdx > 1) {
               r.rdx /= 2;

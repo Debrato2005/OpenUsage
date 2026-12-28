@@ -101,16 +101,17 @@ class Export(unittest.TestCase):
             self.assertTrue(body["error"]["code"])
             message = body["error"]["message"]
         else:
-            message = desktop_result(proc, "FAILURE ")
-            # The backend exposes a typed error. Renderer copy has separate ownership.
-            message = json.dumps(message).replace("_", " ")
+            # Publication is observable on disk. CommandError carries no prose or receipt.
+            self.assertEqual(desktop_result(proc, "FAILURE "), "insufficient_space")
+            return
         message = message.lower()
         self.assertRegex(message, r"\b(space|disk full|storage full|enospc)\b")
-        if CLI:
-            self.assertRegex(message, r"\bfree (?:up |some |more )*(?:disk |storage )?space|make room|"
-                             r"clear .*space|(?:another|different) (?:drive|folder|location|destination)")
+        self.assertRegex(message, r"\bfree (?:up |some |more )*(?:disk |storage )?space|make room|"
+                         r"clear .*space|(?:another|different) (?:drive|folder|location|destination)")
         visible = r"\b(?:published|saved|written|visible|replaced|exists|created)\b"
-        negative = r"\b(?:not|never|wasn't|isn't|couldn't) (?:be )?" + visible
+        negative = (r"\b(?:(?:not|never|wasn't|isn't|couldn't) (?:be )?|"
+                    r"(?:nothing|no (?:export file|export|file)) (?:was |has been |is )?|"
+                    r"without (?:being )?)" + visible)
         if published:
             self.assertNotRegex(message, negative)
             self.assertRegex(message, visible)
@@ -119,12 +120,11 @@ class Export(unittest.TestCase):
                              r"could not|cannot|couldn't|can't|not |unsynced|unverified")
         else:
             self.assertNotRegex(re.sub(negative, "", message), r"\b(?:published|saved|replaced|visible)\b")
-        if CLI:
-            self.assertRegex(message, r"retry|try again|check|verify|inspect|confirm|"
-                             r"(?:another|different) (?:drive|folder|location|destination)")
-            if published:
-                self.assertRegex(message, r"check|verify|inspect|confirm|overwrite|replace|"
-                                 r"new name|different name|another name|keep")
+        self.assertRegex(message, r"retry|try again|check|verify|inspect|confirm|"
+                         r"(?:another|different) (?:drive|folder|location|destination)")
+        if published:
+            self.assertRegex(message, r"check|verify|inspect|confirm|overwrite|replace|"
+                             r"new name|different name|another name|keep")
 
     def exercise(self, stage, overwrite, human, control):
         if overwrite:
