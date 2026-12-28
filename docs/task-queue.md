@@ -26,7 +26,7 @@ The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](sessi
 
 ### 1. Local data and recovery
 
-**28 Dec 02:15 IST.** Chooser and v33 Step 3 corrections at `ab654725` and `70b319c0` need runtime baselines. Restore Step 3 resumed. Independent review approved only initializer isolation evidence `bbbccc6a`. Compressed cache `64313994` and Claude scanner `8ac4357a` need test-owner corrections before freeze. Review of `0b0f6de8..c669420b` started.
+**28 Dec.** Restore #6 at `31762562` reproduced 17 failures in 18 Linux synthetic cases. Integration awaits Design authorization. The corrected v33 baseline at `70b319c0` is running. Chooser `ab654725` needs a fresh target after a build failure before test execution. See the [handoff](session-handoff.md#slice-1-checkpoint). Independent review approved only initializer isolation evidence `bbbccc6a`. Compressed cache `64313994` and Claude scanner `8ac4357a` need test-owner corrections before freeze. Review of `0b0f6de8..c669420b` started.
 
 The read-only Linux trace at `c669420b` found daily output and cache writes lack presence flags. Desktop constructs known values at `desktop/src-tauri/src/local_logs.rs:1701`. Session output loses presence before Rust ingestion. Check absent versus explicit zero through both routes under frozen coverage. No new runtime results. See the [handoff](session-handoff.md#next-step).
 
