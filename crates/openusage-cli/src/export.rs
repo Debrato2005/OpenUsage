@@ -533,6 +533,8 @@ struct PreviewOutput<'a> {
     format: Format,
     scope: Scope,
     period: PreviewPeriod<'a>,
+    accounts: Vec<String>,
+    local_tools: &'a [&'a str],
     fields: Vec<&'static str>,
     destination: Option<&'a str>,
     file_exists: bool,
@@ -598,7 +600,7 @@ struct CombinedSelection<'a> {
     project_names_included: bool,
     since: Option<&'a str>,
     until: Option<&'a str>,
-    providers: Vec<&'static str>,
+    providers: BTreeSet<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -654,7 +656,19 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
         Scope::All => readings.rows.len() + local.rows.len(),
     };
 
+    let local_tools: Vec<_> = local
+        .rows
+        .iter()
+        .filter_map(|row| row[0].as_deref())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     if opts.preview {
+        let accounts: Vec<_> = combined
+            .accounts
+            .iter()
+            .map(|(provider, number)| format!("{provider} account {number}"))
+            .collect();
         let destination = opts.output.as_deref().and_then(|p| p.to_str());
         let file_exists = opts
             .output
@@ -670,6 +684,8 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                     since: opts.since.as_deref(),
                     until: opts.until.as_deref(),
                 },
+                accounts,
+                local_tools: &local_tools,
                 fields: preview_fields(opts.scope),
                 destination,
                 file_exists,
@@ -690,8 +706,15 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
         let since = opts.since.as_deref().unwrap_or("all");
         let until = opts.until.as_deref().unwrap_or("all");
         let fields = preview_fields(opts.scope).join(", ");
+        let mut selection = String::new();
+        if !accounts.is_empty() {
+            selection.push_str(&format!(" — readings: {}", accounts.join(", ")));
+        }
+        if !local_tools.is_empty() {
+            selection.push_str(&format!(" — local tools: {}", local_tools.join(", ")));
+        }
         return Ok(format!(
-            "Preview: {row_count} rows across {profile_count} profiles -> {target} (unencrypted, fileExists={file_exists})\n\
+            "Preview: {row_count} rows across {profile_count} profiles -> {target} (unencrypted, fileExists={file_exists}){selection}\n\
              Period: {since}..{until}\n\
              Fields: {fields}\n\
              Redactions: identifiers_included={}, project_names_included=false, secrets_included=false\n",
@@ -719,7 +742,6 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
         }
     }
 
-    let providers: Vec<&'static str> = opts.providers.iter().copied().collect();
     write_atomic_private(output, opts.overwrite, |writer| {
         let mut writer = writer;
         let result = match (opts.scope, opts.format) {
@@ -762,7 +784,7 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                     selection: LocalSelection {
                         since: opts.since.as_deref(),
                         until: opts.until.as_deref(),
-                        providers: providers.clone(),
+                        providers: opts.providers.iter().copied().collect(),
                         project_names_included: false,
                     },
                     records: Table {
@@ -784,7 +806,14 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                         project_names_included: false,
                         since: opts.since.as_deref(),
                         until: opts.until.as_deref(),
-                        providers: providers.clone(),
+                        providers: combined
+                            .accounts
+                            .iter()
+                            .map(|(provider, _)| provider.as_str())
+                            .chain(local_tools.iter().map(|&tool| {
+                                status::parse_provider(tool).map_or(tool, |(provider, _)| provider)
+                            }))
+                            .collect(),
                     },
                     readings: Table {
                         columns: readings.columns,

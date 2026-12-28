@@ -254,6 +254,8 @@ fn context(
 }
 
 pub struct CombinedExport {
+    /// Provider and one-based active account number, in reading selection order.
+    pub accounts: Vec<(String, usize)>,
     pub readings: ReadingsExport,
     pub local_usage: crate::LocalUsageExport,
 }
@@ -451,26 +453,32 @@ impl Storage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(read_error)?;
+        let mut accounts = Vec::new();
         let readings = if include_readings {
-            let selected_ids = if !explicit_profiles.is_empty() {
-                explicit_profiles.to_vec()
-            } else {
-                let mut stmt = tx
-                    .prepare(
-                        "SELECT id, provider FROM profiles WHERE archived = 0 ORDER BY created_at, id",
-                    )
-                    .map_err(read_error)?;
-                let mut query = stmt.query([]).map_err(read_error)?;
-                let mut ids = Vec::new();
-                while let Some(row) = query.next().map_err(read_error)? {
-                    let id: String = row.get(0).map_err(read_error)?;
-                    let provider: String = row.get(1).map_err(read_error)?;
-                    if providers.is_empty() || providers.contains(provider.as_str()) {
-                        ids.push(id);
-                    }
+            // Number before filtering so the same account has the same preview alias
+            // across selections. Each selected profile emits at least a quota summary.
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, provider FROM profiles WHERE archived = 0 ORDER BY created_at, id",
+                )
+                .map_err(read_error)?;
+            let mut query = stmt.query([]).map_err(read_error)?;
+            let mut selected_ids = explicit_profiles.to_vec();
+            let mut active = BTreeMap::new();
+            while let Some(row) = query.next().map_err(read_error)? {
+                let id: String = row.get(0).map_err(read_error)?;
+                let provider: String = row.get(1).map_err(read_error)?;
+                if explicit_profiles.is_empty()
+                    && (providers.is_empty() || providers.contains(provider.as_str()))
+                {
+                    selected_ids.push(id.clone());
                 }
-                ids
-            };
+                let number = active.len() + 1;
+                active.insert(id, (provider, number));
+            }
+            for id in &selected_ids {
+                accounts.push(active.remove(id).ok_or(ExportError::InvalidSelection)?);
+            }
             if selected_ids.is_empty() && allow_empty_readings {
                 ReadingsExport {
                     columns: READINGS_COLUMNS,
@@ -496,6 +504,7 @@ impl Storage {
         };
         tx.commit().map_err(read_error)?;
         Ok(CombinedExport {
+            accounts,
             readings,
             local_usage,
         })
