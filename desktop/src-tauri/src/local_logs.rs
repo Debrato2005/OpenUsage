@@ -629,6 +629,14 @@ enum MetaRead {
     Aborted,
 }
 
+fn codex_line(bytes: &[u8], first: bool) -> &[u8] {
+    if first {
+        bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)
+    } else {
+        bytes
+    }
+}
+
 fn read_codex_session_meta(
     path: &Path,
     check: &mut impl FnMut() -> bool,
@@ -645,7 +653,7 @@ fn read_codex_session_meta(
     };
     let mut reader = BufReader::new(file);
     let mut buf = Vec::new();
-    for _ in 0..MAX_LINES {
+    for index in 0..MAX_LINES {
         if is_cancelled() {
             return MetaRead::Aborted;
         }
@@ -662,10 +670,11 @@ fn read_codex_session_meta(
         if buf.len() > MAX_LINE_BYTES {
             return MetaRead::Missing;
         }
-        if buf.iter().all(u8::is_ascii_whitespace) {
+        let line = codex_line(&buf, index == 0);
+        if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let Ok(record) = serde_json::from_slice::<CodexRecord>(&buf) else {
+        let Ok(record) = serde_json::from_slice::<CodexRecord>(line) else {
             return MetaRead::Missing;
         };
         if record.kind != "session_meta" {
@@ -1089,7 +1098,11 @@ fn scan_all_controlled_with_incomplete(
             continue;
         }
         let result = if grouped {
-            scan_group(workspace, &pass, scanner, &group, cancellation).map(|at| (at, true))
+            scan_group(workspace, &pass, scanner, &group, cancellation).map(|at| ScanSave {
+                at,
+                projects_complete: true,
+                skipped_invalid_utf8: false,
+            })
         } else {
             scan_source(
                 workspace,
@@ -1101,7 +1114,11 @@ fn scan_all_controlled_with_incomplete(
             )
         };
         match result {
-            Some((scanned_at, complete)) => {
+            Some(ScanSave {
+                at: scanned_at,
+                projects_complete,
+                skipped_invalid_utf8,
+            }) => {
                 // A later observation supersedes every earlier key for these sources.
                 let tool = &group.sources[0].tool;
                 let previous = cache.entries.len();
@@ -1111,7 +1128,13 @@ fn scan_all_controlled_with_incomplete(
                         || !fields.any(|field| group.sources.iter().any(|s| s.folder == field))
                 });
                 changed |= previous != cache.entries.len();
-                if complete && let Some(current) = fp {
+                if skipped_invalid_utf8 && !incomplete_tools.contains(tool) {
+                    incomplete_tools.push(tool.clone());
+                }
+                if projects_complete
+                    && !skipped_invalid_utf8
+                    && let Some(current) = fp
+                {
                     let key = group_cache_key(&group, scanner, project_grant, &scanned_at, &pass);
                     staged.push((key, current, group.sources, scanned_at.clone()));
                     changed = true;
@@ -1270,8 +1293,14 @@ fn sources_consented(
         .unwrap_or(false)
 }
 
+struct ScanSave {
+    at: String,
+    projects_complete: bool,
+    skipped_invalid_utf8: bool,
+}
+
 /// Read all required reports before the single save. A failed report cannot publish part of a scan.
-/// Only the project fields can be missing, and the result then says false (OU-PROJ-001).
+/// Track missing project fields separately from unreadable records (OU-PROJ-001).
 fn scan_source(
     workspace: &Mutex<Option<Workspace>>,
     pass: &ScanPass,
@@ -1279,7 +1308,7 @@ fn scan_source(
     source: &LogSource,
     zone: &str,
     cancellation: &locallogs::ScanCancellation,
-) -> Option<(String, bool)> {
+) -> Option<ScanSave> {
     let scanner = scanner.for_tool(&source.tool)?;
     let empty_home = empty_scan_home().ok()?;
     let request = locallogs::ScanRequest {
@@ -1320,12 +1349,19 @@ fn scan_source(
     if !check() {
         return None;
     }
-    let rows = if let Some(ev) = evidence.as_ref().filter(|ev| !ev.gaps.is_empty()) {
-        if !ev.complete {
-            return None;
-        }
-        let rows =
-            locallogs::scan_codex_with_missing_input(&request, cancellation, &ev.gaps).ok()?;
+    let missing = evidence.as_ref().filter(|ev| !ev.gaps.is_empty());
+    if missing.is_some_and(|ev| !ev.complete) {
+        return None;
+    }
+    let empty = Default::default();
+    let report = locallogs::runner::scan_daily_report(
+        &request,
+        cancellation,
+        missing.map_or(&empty, |ev| &ev.gaps),
+    )
+    .ok()?;
+    let rows = report.rows;
+    if let Some(ev) = missing {
         let observations = build_codex_observations(&rows, &[], zone, ev);
         if !check() {
             return None;
@@ -1336,10 +1372,12 @@ fn scan_source(
         workspace
             .mark_log_source_scanned_with_observations(source, zone, &scanned_at, &observations)
             .ok()?;
-        return Some((scanned_at, true));
-    } else {
-        locallogs::scan_with_cancellation(&request, cancellation).ok()?
-    };
+        return Some(ScanSave {
+            at: scanned_at,
+            projects_complete: true,
+            skipped_invalid_utf8: report.skipped_invalid_utf8,
+        });
+    }
     if !check() {
         return None;
     }
@@ -1424,7 +1462,11 @@ fn scan_source(
             )
             .ok()?;
     }
-    Some((scanned_at, complete))
+    Some(ScanSave {
+        at: scanned_at,
+        projects_complete: complete,
+        skipped_invalid_utf8: report.skipped_invalid_utf8,
+    })
 }
 
 #[derive(Default)]
@@ -1607,10 +1649,13 @@ fn inspect_codex_usage_evidence_inner(
                         out.complete = false;
                         break;
                     }
-                    if buf.iter().all(u8::is_ascii_whitespace) {
+                    let line = codex_line(&buf, lines == 1);
+                    if std::str::from_utf8(line).is_err()
+                        || line.iter().all(u8::is_ascii_whitespace)
+                    {
                         continue;
                     }
-                    let Ok(record) = serde_json::from_slice::<CodexRecord>(&buf) else {
+                    let Ok(record) = serde_json::from_slice::<CodexRecord>(line) else {
                         out.complete = false;
                         break;
                     };

@@ -159,3 +159,17 @@ uses the candidate's production changes. Each loader checks for a JSON object
 at the usage path selected by the typed parser. Only daily reports also
 accept nested agent progress. Whitespace and escaped keys preserve counts,
 and unrelated metadata cannot make a positional array count as usage.
+
+## Plain Claude and Codex JSONL
+
+The [plain JSONL patch](20.0.48-release-plain-jsonl.patch) strips one UTF-8
+BOM at byte zero of each plain file. It checks the entire line for valid
+UTF-8 before parsing so ignored fields cannot change which records count
+between daily and session reports. A damaged line is skipped without
+rewriting the source or dropping the surrounding records.
+
+When a worker skips invalid UTF-8, the scanner adds `"skippedInvalidUtf8": true`
+to the daily report with `--by-agent`. OpenUsage runs one consented tool per
+process, so the desktop marks that tool Incomplete and leaves the scan out
+of the unchanged-file cache. A fresh process reads repaired files without
+carrying over the mark. See the [plain JSONL checks](../../desktop/src-tauri/tests/plain_jsonl_paths.md).

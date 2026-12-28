@@ -5,7 +5,7 @@
 
 use crate::hours::{HourRow, parse_hours};
 use crate::projects::{ProjectDayRow, SessionEntry, parse_project_days, parse_session_entries};
-use crate::report::{ReportError, UsageRow, parse_daily_with_gaps};
+use crate::report::{DailyScan, ReportError, UsageRow, parse_daily_with_gaps};
 use crate::session::{SessionRow, parse_sessions, valid_key};
 use crate::tools::tool;
 use sha2::{Digest, Sha256};
@@ -29,7 +29,7 @@ pub const CCUSAGE_VERSION: &str = "20.0.48";
 pub fn pinned_sha256(target: &str) -> Option<&'static str> {
     match target {
         "x86_64-unknown-linux-gnu" => {
-            Some("607e76a23a7f3ec59f0b7962bdce57689c3678bf8e171b7486b2fd5fdedf294c")
+            Some("63c501a7d5dc029581d2c52aa25483ec59c36693d5ad7396bdc3be48e289314d")
         }
         _ => None,
     }
@@ -187,12 +187,18 @@ pub fn scan_with_cancellation(
     request: &ScanRequest<'_>,
     cancellation: &ScanCancellation,
 ) -> Result<Vec<UsageRow>, ScanError> {
-    scan_daily_roots_controlled(
-        request,
-        &[request.folder],
-        Some(cancellation),
-        &Default::default(),
-    )
+    scan_daily_report(request, cancellation, &Default::default()).map(|report| report.rows)
+}
+
+pub fn scan_daily_report(
+    request: &ScanRequest<'_>,
+    cancellation: &ScanCancellation,
+    gaps: &std::collections::BTreeMap<(String, String), u64>,
+) -> Result<DailyScan, ScanError> {
+    if !gaps.is_empty() && request.tool != "codex" {
+        return Err(ScanError::InvalidRequest);
+    }
+    scan_daily_roots_controlled(request, &[request.folder], Some(cancellation), gaps)
 }
 
 /// One complete daily report for all consented roots of an enabled legacy tool.
@@ -202,6 +208,7 @@ pub fn scan_daily_roots(
     folders: &[&Path],
 ) -> Result<Vec<UsageRow>, ScanError> {
     scan_daily_roots_controlled(request, folders, None, &Default::default())
+        .map(|report| report.rows)
 }
 
 pub fn scan_codex_with_missing_input(
@@ -212,7 +219,7 @@ pub fn scan_codex_with_missing_input(
     if request.tool != "codex" {
         return Err(ScanError::InvalidRequest);
     }
-    scan_daily_roots_controlled(request, &[request.folder], Some(cancellation), gaps)
+    scan_daily_report(request, cancellation, gaps).map(|report| report.rows)
 }
 
 fn scan_daily_roots_controlled(
@@ -220,7 +227,7 @@ fn scan_daily_roots_controlled(
     folders: &[&Path],
     cancellation: Option<&ScanCancellation>,
     gaps: &std::collections::BTreeMap<(String, String), u64>,
-) -> Result<Vec<UsageRow>, ScanError> {
+) -> Result<DailyScan, ScanError> {
     check_cancelled(cancellation)?;
     let _one = ONE_RUN.try_lock().map_err(|_| ScanError::Busy)?;
     tool(request.tool)
@@ -238,15 +245,15 @@ fn scan_daily_roots_controlled(
         folders,
         cancellation,
     )?;
-    let rows = parse_daily_with_gaps(&output, gaps).map_err(ScanError::Report)?;
+    let report = parse_daily_with_gaps(&output, gaps).map_err(ScanError::Report)?;
     // A row of another tool means that ccusage read a folder that it was not given.
-    if rows.iter().any(|row| row.tool != request.tool) {
+    if report.rows.iter().any(|row| row.tool != request.tool) {
         return Err(ScanError::Report(ReportError::Shape(
             "a tool that the run did not ask for".into(),
         )));
     }
     check_cancelled(cancellation)?;
-    Ok(rows)
+    Ok(report)
 }
 
 /// The session report of the granted tool (OU-LOG-017, SC-021).

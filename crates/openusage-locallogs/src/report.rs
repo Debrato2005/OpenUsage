@@ -34,6 +34,8 @@ pub enum ReportError {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Report {
+    #[serde(default)]
+    skipped_invalid_utf8: bool,
     pub(crate) daily: Vec<Day>,
     pub(crate) totals: Counts,
 }
@@ -188,7 +190,12 @@ pub(crate) fn micros(cost: f64) -> Result<u64, ReportError> {
 }
 
 pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> {
-    parse_daily_with_gaps(bytes, &Default::default())
+    parse_daily_with_gaps(bytes, &Default::default()).map(|report| report.rows)
+}
+
+pub struct DailyScan {
+    pub rows: Vec<UsageRow>,
+    pub skipped_invalid_utf8: bool,
 }
 
 /// Only a separately measured missing-input delta can explain a Codex total
@@ -196,7 +203,7 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
 pub(crate) fn parse_daily_with_gaps(
     bytes: &[u8],
     gaps: &std::collections::BTreeMap<(String, String), u64>,
-) -> Result<Vec<UsageRow>, ReportError> {
+) -> Result<DailyScan, ReportError> {
     let mut remaining = gaps.clone();
     let mut grand_gap = 0u64;
     let report: Report =
@@ -324,7 +331,10 @@ pub(crate) fn parse_daily_with_gaps(
     {
         return Err(ReportError::Inconsistent("report totals".into()));
     }
-    Ok(rows)
+    Ok(DailyScan {
+        rows,
+        skipped_invalid_utf8: report.skipped_invalid_utf8,
+    })
 }
 
 #[cfg(test)]
