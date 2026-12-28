@@ -37,7 +37,8 @@ The owner resumed sequential Slice 1 work on 28 December. Use the [briefs](sessi
 5. **CLI JSON file limits passed (OU-SEC-018 / AT-31).** At `21f3448e` all 12 Linux synthetic failures protected the destination and removed temporary files. All 12 retries matched. Retain [probe evidence](session-handoff.md#slice-1-checkpoint) alongside frozen shared-writer CSV tests. No repair indicated.
 6. **Linux export ENOSPC backend closed (OU-REL-005 / OU-SEC-018 / OU-UI-011 / AT-31).** Integrated `b87a54fe` for CLI, desktop readings and local usage. See [verification and deferred scope](session-handoff.md#slice-1-checkpoint).
 7. **Interrupted Linux exports closed and verified (OU-SEC-018).** Helium High approved the build integrated on local main in `9ed7f93b..3ca05162`. All 21 synthetic SIGXFSZ cases and 51 regression tests passed on Linux x86_64. See [merged evidence and deferred scope](session-handoff.md#slice-1-checkpoint).
-8. **Next · Optional project and share-image exports.** Assess Linux backend disk-full and interruption coverage for `export_projects` and `save_share_image`. Reuse item 5 for the CLI JSON fallback.
+8. **Optional Linux project and image exports assessed.** At `bd69eadd` all 20 injected disk-full failures, four process-directed SIGXFSZ saves and 24 fresh saves passed. See the [checkpoint](session-handoff.md#slice-1-checkpoint) for scope and evidence.
+9. **Next · Missing counter coverage.** Compare frozen daily and session coverage with the approved isolated .9 results for missing versus explicit zero output and cache writes, including persistence and restart. Keep compressed integration and acceptance held.
 
 **Scope.** Isolated backend repairs and independent rechecks may proceed. Integration holds remain on incompatible histories. Never merge Design wholesale, touch its uncommitted edits, change the owner SRS, retry SC-071 or bypass Rule 8. Follow the [handoff](session-handoff.md#launch-gate) for direct succession.
 
