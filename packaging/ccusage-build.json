@@ -1,5 +1,5 @@
 {
-  "version": "20.0.48-openusage.2",
+  "version": "20.0.48-openusage.8",
   "repository": "https://github.com/ryoppippi/ccusage.git",
   "commit": "8995f3b7fd7110b8f37564f7d0468acc7a7d6b20",
   "tree": "12144e94bbec835d8bb272ecb5410adf984651b9",
@@ -21,12 +21,16 @@
     {
       "path": "patches/ccusage/20.0.48-release-antigravity-logged-names.patch",
       "sha256": "46aedd8df369786b598d3494648d558748ddf1b840639c97d4de58a817a0dab7"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-release-claude-json.patch",
+      "sha256": "7f8b437464ef167494c34ab6d85c730cceb26f4cd3e76bc1a1d8e03d9ece2f08"
     }
   ],
   "executables": {
     "x86_64-unknown-linux-gnu": {
-      "sha256": "86d6ccf645bb1d058a4066ba74d0df94890a18502012790cd518cc0797f326dc",
-      "bytes": 5050600
+      "sha256": "607e76a23a7f3ec59f0b7962bdce57689c3678bf8e171b7486b2fd5fdedf294c",
+      "bytes": 5051560
     }
   }
 }

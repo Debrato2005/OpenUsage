@@ -144,3 +144,18 @@ owns the patch order and build inputs. Its version is `20.0.48-openusage.7`. The
 Ordinary reports count equal usage once per recorded thread. Files without a proven
 thread keep the parent content rule. Session keys stay path-based. The production pin
 is unchanged.
+
+## Claude JSON release checks
+
+Build the Linux x86_64 scanner with `scripts/build-ccusage.py` and the
+[release pin](../../packaging/ccusage-build.json). Set `OPENUSAGE_NATIVE_CCUSAGE`
+to the absolute path of that executable and run
+`python3 -B tests/tools/claude_json_release.py -v` separately from engineering
+verification. The suite checks the size, digest and version before comparing
+daily, session and block reports from synthetic transcripts.
+
+The [release patch](20.0.48-release-claude-json.patch)
+uses the candidate's production changes. Each loader checks for a JSON object
+at the usage path selected by the typed parser. Only daily reports also
+accept nested agent progress. Whitespace and escaped keys preserve counts,
+and unrelated metadata cannot make a positional array count as usage.
