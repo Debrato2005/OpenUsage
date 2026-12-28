@@ -1,0 +1,178 @@
+diff --git a/rust/adapters/claude/src/daily.rs b/rust/adapters/claude/src/daily.rs
+index a01f529..ab3c40d 100644
+--- a/rust/adapters/claude/src/daily.rs
++++ b/rust/adapters/claude/src/daily.rs
+@@ -349,3 +349,6 @@ fn read_daily_usage_file(
+
+-    for line in byte_lines(&content) {
++    for (index, bytes) in byte_lines(&content).enumerate() {
++        let Some(line) = ccusage_core::fast::plain_jsonl_line(bytes, index == 0) else {
++            continue;
++        };
+         let Some(data) = deserialize_usage_line::<DailyUsageLine>(line) else {
+diff --git a/rust/adapters/claude/src/lib.rs b/rust/adapters/claude/src/lib.rs
+index cf1d571..f922389 100644
+--- a/rust/adapters/claude/src/lib.rs
++++ b/rust/adapters/claude/src/lib.rs
+@@ -636,3 +636,6 @@ fn read_usage_file(
+
+-    for line in byte_lines(&content) {
++    for (index, bytes) in byte_lines(&content).enumerate() {
++        let Some(line) = ccusage_core::fast::plain_jsonl_line(bytes, index == 0) else {
++            continue;
++        };
+         let Some(data) = deserialize_usage_line::<UsageEntry>(line) else {
+diff --git a/rust/adapters/claude/src/paths.rs b/rust/adapters/claude/src/paths.rs
+index ebf8989..d2189ca 100644
+--- a/rust/adapters/claude/src/paths.rs
++++ b/rust/adapters/claude/src/paths.rs
+@@ -218,2 +218,3 @@ fn recorded_session_id(path: &Path) -> Option<String> {
+     let mut line = Vec::new();
++    let mut first = true;
+     loop {
+@@ -223,3 +224,8 @@ fn recorded_session_id(path: &Path) -> Option<String> {
+         }
+-        if memmem::find(&line, b"\"sessionId\"").is_none() {
++        let record = ccusage_core::fast::plain_jsonl_line(&line, first);
++        first = false;
++        let Some(line) = record else {
++            continue;
++        };
++        if memmem::find(line, b"\"sessionId\"").is_none() {
+             continue;
+@@ -228,3 +234,3 @@ fn recorded_session_id(path: &Path) -> Option<String> {
+             session_id: Some(session_id),
+-        }) = serde_json::from_slice(&line)
++        }) = serde_json::from_slice(line)
+         {
+diff --git a/rust/adapters/codex/src/parser.rs b/rust/adapters/codex/src/parser.rs
+index c63f94c..3754426 100644
+--- a/rust/adapters/codex/src/parser.rs
++++ b/rust/adapters/codex/src/parser.rs
+@@ -131,2 +131,10 @@ const CODEX_REWRITTEN_BURST_PAUSE_MS: i64 = 1_000;
+
++fn rollout_line<'a>(bytes: &'a [u8], plain: bool, first: &mut bool) -> Option<&'a [u8]> {
++    if plain {
++        ccusage_core::fast::plain_jsonl_line(bytes, std::mem::take(first))
++    } else {
++        Some(bytes)
++    }
++}
++
+ /// Start of the burst of replayed usage at the head of `path`, if it has one.
+@@ -137,5 +145,7 @@ const CODEX_REWRITTEN_BURST_PAUSE_MS: i64 = 1_000;
+ fn detect_rewritten_burst(path: &Path) -> Option<TimestampMs> {
+-    let Ok((mut reader, _)) = open_rollout_reader(path) else {
++    let Ok((mut reader, opened_path)) = open_rollout_reader(path) else {
+         return None;
+     };
++    let plain = opened_path.extension().is_some_and(|ext| ext == "jsonl");
++    let mut first_line = true;
+     let mut line = Vec::new();
+@@ -152,4 +162,7 @@ fn detect_rewritten_burst(path: &Path) -> Option<TimestampMs> {
+         }
+-        if memchr::memmem::find(&line, b"session_meta").is_some()
+-            && let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(&line)
++        let Some(line) = rollout_line(&line, plain, &mut first_line) else {
++            continue;
++        };
++        if memchr::memmem::find(line, b"session_meta").is_some()
++            && let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(line)
+             && value.entry_type.as_deref() == Some("session_meta")
+@@ -162,6 +175,6 @@ fn detect_rewritten_burst(path: &Path) -> Option<TimestampMs> {
+         }
+-        let Some(CodexLineKind::Session) = codex_line_usage_kind(&line) else {
++        let Some(CodexLineKind::Session) = codex_line_usage_kind(line) else {
+             continue;
+         };
+-        let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(&line) else {
++        let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(line) else {
+             continue;
+@@ -239,2 +252,4 @@ pub(super) fn visit_codex_session_file_with_compaction_history(
+     };
++    let plain = opened_path.extension().is_some_and(|ext| ext == "jsonl");
++    let mut first_line = true;
+     let mut line = Vec::new();
+@@ -304,3 +319,6 @@ pub(super) fn visit_codex_session_file_with_compaction_history(
+         }
+-        let Some(line_kind) = codex_line_usage_kind(&line) else {
++        let Some(line) = rollout_line(&line, plain, &mut first_line) else {
++            continue;
++        };
++        let Some(line_kind) = codex_line_usage_kind(line) else {
+             continue;
+@@ -309,3 +327,3 @@ pub(super) fn visit_codex_session_file_with_compaction_history(
+             CodexLineKind::Session => {
+-                let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(&line) else {
++                let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(line) else {
+                     continue;
+@@ -315,3 +333,3 @@ pub(super) fn visit_codex_session_file_with_compaction_history(
+             CodexLineKind::Headless => {
+-                if let Ok(value) = serde_json::from_slice::<CodexLogEntry<'_>>(&line) {
++                if let Ok(value) = serde_json::from_slice::<CodexLogEntry<'_>>(line) {
+                     add_codex_exec_event(
+@@ -327,3 +345,3 @@ pub(super) fn visit_codex_session_file_with_compaction_history(
+                         &session_id,
+-                        &line,
++                        line,
+                         &fallback_timestamp,
+diff --git a/rust/adapters/codex/src/replay.rs b/rust/adapters/codex/src/replay.rs
+index 5241e91..591d745 100644
+--- a/rust/adapters/codex/src/replay.rs
++++ b/rust/adapters/codex/src/replay.rs
+@@ -429,3 +429,3 @@ fn read_codex_session_metadata(path: &Path) -> CodexSessionMetadata {
+     observe_metadata_probe(path);
+-    let Ok((mut reader, _)) = open_rollout_reader(path) else {
++    let Ok((mut reader, opened_path)) = open_rollout_reader(path) else {
+         return CodexSessionMetadata::default();
+@@ -439,3 +439,8 @@ fn read_codex_session_metadata(path: &Path) -> CodexSessionMetadata {
+     }
+-    let Ok(value) = serde_json::from_str::<Value>(&line) else {
++    let line = if opened_path.extension().is_some_and(|ext| ext == "jsonl") {
++        line.strip_prefix('\u{feff}').unwrap_or(&line)
++    } else {
++        &line
++    };
++    let Ok(value) = serde_json::from_str::<Value>(line) else {
+         return CodexSessionMetadata::default();
+diff --git a/rust/crates/ccusage-adapter-all/src/lib.rs b/rust/crates/ccusage-adapter-all/src/lib.rs
+index 5733668..a908947 100644
+--- a/rust/crates/ccusage-adapter-all/src/lib.rs
++++ b/rust/crates/ccusage-adapter-all/src/lib.rs
+@@ -71,3 +71,6 @@ pub fn run(args: AgentCommandArgs) -> Result<()> {
+     if wants_json(&shared) {
+-        let output = report::report_json_with_agents(&result.rows, kind, include_agents);
++        let mut output = report::report_json_with_agents(&result.rows, kind, include_agents);
++        if include_agents && matches!(kind, AgentReportKind::Daily) && fast::skipped_invalid_utf8() {
++            output["skippedInvalidUtf8"] = true.into();
++        }
+         return print_json_or_jq(output, shared.jq.as_deref(), shared.no_cost);
+diff --git a/rust/crates/ccusage-core/src/fast.rs b/rust/crates/ccusage-core/src/fast.rs
+index 5426b9d..4a7caa3 100644
+--- a/rust/crates/ccusage-core/src/fast.rs
++++ b/rust/crates/ccusage-core/src/fast.rs
+@@ -2,3 +2,24 @@ use memchr::{memchr, memmem::Finder};
+ use smallvec::SmallVec;
++use std::sync::atomic::{AtomicBool, Ordering};
++
++// One report per process. Workers can encounter damage in different files.
++static INVALID_UTF8: AtomicBool = AtomicBool::new(false);
++
++pub fn plain_jsonl_line(bytes: &[u8], first: bool) -> Option<&[u8]> {
++    let line = if first {
++        bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)
++    } else {
++        bytes
++    };
++    if std::str::from_utf8(line).is_err() {
++        INVALID_UTF8.store(true, Ordering::Relaxed);
++        return None;
++    }
++    Some(line)
++}
++
++pub fn skipped_invalid_utf8() -> bool {
++    INVALID_UTF8.load(Ordering::Relaxed)
++}
+
+ pub type FxHashMap<K, V> = rustc_hash::FxHashMap<K, V>;
