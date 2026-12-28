@@ -69,7 +69,7 @@ Read from the code of `main` `f9371c2f` and `design-p4-parity` `2247623e` on 29 
 | Export and backup | Export the full history of limits and activity as CSV or JSON, also of an archived account (1, 2). See what an export leaves out (9). Look into a backup before restoring it (7) |
 | Rank | Find a person, see when they were last active, and see your own place before joining (15, 28). After a failed leave or upload, say so when the public result is unknown |
 | Overview | Sessions as a timeline and by tokens or duration, and Records on Days, which are built but have no key (17). Thinking tokens of one session (13). Delete a work block (14). What happens to coverage without one account (18). Accounts that need sign-in and the current streak (23). Cost details for each billing channel (30) |
-| Share | README badge and heatmap banner as SVG (21, OU-SHARE-001, OU-SHARE-006), next to the Rank card of DR-18 |
+| Share | README badge and heatmap banner as SVG (21, OU-SHARE-001, OU-SHARE-006), next to the Rank card of DR-18. **The story that plays by itself.** `main` had it on 14 December, five slides with Play, Pause, arrow keys and a jump to the card. `93e8f300` deleted it as unused 26 minutes after its key was gone. Take the function from `git show 93e8f300^:desktop/src/report/story.tsx`, the look from Prototype 4 and its share cards. Last in the order |
 | Consent | How long Weather votes are kept, before the person agrees (29) |
 | Version | The schema version, as one more line (22, OU-UI-035) |
 
@@ -79,4 +79,4 @@ Read from the code of `main` `f9371c2f` and `design-p4-parity` `2247623e` on 29 
 
 ## First update after launch
 
-From the comparison with the Wrapped story of T3 Code (29 December). Not needed for launch: a Play key that turns any period into slides, a title such as "Night Shift", a Copy image key, and the most agents at work at the same time. Two items wait for the owner: a saved count of prompts, never their text (OU-ACT-011 does not allow it today), and a place among all users such as "Top 8%", which needs a published comparison table.
+From the comparison with the Wrapped story of T3 Code (29 December). The slides moved up to [Functions to bring back](#functions-to-bring-back). Not needed for launch: a title such as "Night Shift", a Copy image key, and the most agents at work at the same time. Two items wait for the owner: a saved count of prompts, never their text (OU-ACT-011 does not allow it today), and a place among all users such as "Top 8%", which needs a published comparison table.
