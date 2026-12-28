@@ -5,7 +5,7 @@ use crate::backup_validation::{
 };
 use rusqlite::Connection;
 type Result<T> = std::result::Result<T, BackupValidationError>;
-pub(crate) fn validate_quota(connection: &Connection, schema: &str) -> Result<()> {
+pub(crate) fn validate_quota(connection: &Connection, schema: &str, version: u32) -> Result<()> {
     let mut statement=connection.prepare(&format!("SELECT profile_id,binding_id,created_at_utc,updated_at_utc FROM {schema}.profile_bindings")).map_err(sql_error)?;
     let mut rows = statement.query([]).map_err(sql_error)?;
     while let Some(row) = rows.next().map_err(sql_error)? {
@@ -16,13 +16,18 @@ pub(crate) fn validate_quota(connection: &Connection, schema: &str) -> Result<()
                 && activity_utc_timestamp(text(row, 3)?),
         )?;
     }
-    let mut statement = connection
-        .prepare(&format!("SELECT id FROM {schema}.quota_snapshots"))
-        .map_err(sql_error)?;
-    let mut rows = statement.query([]).map_err(sql_error)?;
-    while let Some(row) = rows.next().map_err(sql_error)? {
-        crate::quota::load_snapshot_packet(connection, schema, text(row, 0)?)
+    if version >= 4 {
+        crate::quota_resets::validate(connection, schema)
             .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    } else {
+        let mut statement = connection
+            .prepare(&format!("SELECT id FROM {schema}.quota_snapshots"))
+            .map_err(sql_error)?;
+        let mut rows = statement.query([]).map_err(sql_error)?;
+        while let Some(row) = rows.next().map_err(sql_error)? {
+            crate::quota::load_snapshot_packet(connection, schema, text(row, 0)?)
+                .map_err(|_| BackupValidationError::InvalidDatabase)?;
+        }
     }
     for table in ["current_quota_readings", "current_quota"] {
         let mut statement = connection
