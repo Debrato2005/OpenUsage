@@ -364,11 +364,7 @@ pub(crate) fn validate_schema_connection(
     if manifest_version >= 2 {
         validate_activity(connection, schema, manifest_version)?;
         if manifest_version >= 3 {
-            crate::quota_validation::validate_quota(connection, schema)?;
-            if manifest_version >= 4 {
-                crate::quota_resets::validate(connection, schema)
-                    .map_err(|_| BackupValidationError::InvalidDatabase)?;
-            }
+            crate::quota_validation::validate_quota(connection, schema, manifest_version)?;
             if manifest_version >= 5 {
                 crate::alerts::validate(connection, schema, manifest_version)?;
             }

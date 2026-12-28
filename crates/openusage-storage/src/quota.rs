@@ -756,13 +756,13 @@ pub(crate) fn load_snapshot_packet(
     run: &str,
 ) -> Result<StoredQuota> {
     require(matches!(schema, "main" | "openusage_checkpoint"))?;
-    let (profile,binding,home,observed,version,source,count,state):(String,String,String,String,String,String,Option<String>,String)=connection.query_row(&format!("SELECT q.profile_id,q.binding_id,e.home_reference,r.observed_at_utc,r.provider_version,r.source_kind,q.available_reset_credits,q.credit_details_state FROM {schema}.quota_snapshots q JOIN {schema}.collection_runs r ON r.id=q.id AND r.profile_id=q.profile_id AND r.binding_id=q.binding_id JOIN {schema}.profile_identity_events e ON e.id=q.binding_id AND e.profile_id=q.profile_id WHERE q.id=?1"),[run],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(read_error)?;
+    let (profile,binding,home,observed,version,source,count,state):(String,String,String,String,String,String,Option<String>,String)=connection.prepare_cached(&format!("SELECT q.profile_id,q.binding_id,e.home_reference,r.observed_at_utc,r.provider_version,r.source_kind,q.available_reset_credits,q.credit_details_state FROM {schema}.quota_snapshots q JOIN {schema}.collection_runs r ON r.id=q.id AND r.profile_id=q.profile_id AND r.binding_id=q.binding_id JOIN {schema}.profile_identity_events e ON e.id=q.binding_id AND e.profile_id=q.profile_id WHERE q.id=?1")).map_err(read_error)?.query_row([run],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(read_error)?;
     let source_kind = match source.as_str() {
         "official_artifact" => ActivitySourceKind::OfficialArtifact,
         "test_fixture" => ActivitySourceKind::TestFixture,
         _ => return Err(ActivityError::ReadFailed),
     };
-    let mut statement=connection.prepare(&format!("SELECT limit_id,limit_name,reached_type,monthly_credit_limit,spend_control_reached,primary_used_percent,primary_duration_mins,primary_resets_at_utc,secondary_used_percent,secondary_duration_mins,secondary_resets_at_utc FROM {schema}.quota_limits WHERE collection_run_id=?1 ORDER BY limit_id LIMIT 65")).map_err(read_error)?;
+    let mut statement=connection.prepare_cached(&format!("SELECT limit_id,limit_name,reached_type,monthly_credit_limit,spend_control_reached,primary_used_percent,primary_duration_mins,primary_resets_at_utc,secondary_used_percent,secondary_duration_mins,secondary_resets_at_utc FROM {schema}.quota_limits WHERE collection_run_id=?1 ORDER BY limit_id LIMIT 65")).map_err(read_error)?;
     let limits = statement
         .query_map([run], |r| {
             let window = |offset| -> rusqlite::Result<Option<QuotaWindow>> {
@@ -807,7 +807,7 @@ pub(crate) fn load_snapshot_packet(
         .map_err(read_error)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(read_error)?;
-    let mut statement=connection.prepare(&format!("SELECT ordinal,title,status,granted_at_unix,expires_at_unix FROM {schema}.credit_snapshots WHERE collection_run_id=?1 ORDER BY ordinal LIMIT 33")).map_err(read_error)?;
+    let mut statement=connection.prepare_cached(&format!("SELECT ordinal,title,status,granted_at_unix,expires_at_unix FROM {schema}.credit_snapshots WHERE collection_run_id=?1 ORDER BY ordinal LIMIT 33")).map_err(read_error)?;
     let mut rows = statement.query([run]).map_err(read_error)?;
     let mut details = Vec::new();
     while let Some(row) = rows.next().map_err(read_error)? {

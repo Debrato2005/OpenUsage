@@ -1,6 +1,6 @@
 //! Reset proof belongs to an accepted full packet, never to a clock update.
 use crate::activity::{read_error, require, require_uuid, write_error};
-use crate::quota::{load_snapshot_packet, unix_to_utc, utc_to_unix};
+use crate::quota::{load_snapshot, unix_to_utc, utc_to_unix};
 use crate::{ActivityError, QuotaWindow, StoredQuota};
 use rusqlite::{Connection, params};
 use std::fmt;
@@ -159,7 +159,7 @@ pub(crate) fn load(
     run: &str,
 ) -> Result<Vec<QuotaResetAssessment>> {
     require(matches!(schema, "main" | "openusage_checkpoint"))?;
-    let mut statement = connection.prepare(&format!("SELECT limit_id,window_role,state,pending_reset_at_utc,generation_run_id FROM {schema}.quota_reset_assessments WHERE collection_run_id=?1 ORDER BY limit_id,window_role LIMIT 129")).map_err(read_error)?;
+    let mut statement = connection.prepare_cached(&format!("SELECT limit_id,window_role,state,pending_reset_at_utc,generation_run_id FROM {schema}.quota_reset_assessments WHERE collection_run_id=?1 ORDER BY limit_id,window_role LIMIT 129")).map_err(read_error)?;
     let mut rows = statement.query([run]).map_err(read_error)?;
     let mut assessments = Vec::new();
     while let Some(row) = rows.next().map_err(read_error)? {
@@ -192,33 +192,66 @@ pub(crate) fn load(
 
 pub(crate) fn validate(connection: &Connection, schema: &str) -> Result<()> {
     require(matches!(schema, "main" | "openusage_checkpoint"))?;
-    // One successor per predecessor comes from the unique index. Require roots and ordered links.
-    let invalid: bool = connection.query_row(&format!("WITH RECURSIVE rooted(id) AS (
-        SELECT id FROM {schema}.quota_snapshots WHERE previous_quota_run_id IS NULL
-        UNION SELECT q.id FROM {schema}.quota_snapshots q JOIN rooted p ON q.previous_quota_run_id=p.id
-    ) SELECT EXISTS(SELECT 1 FROM {schema}.quota_snapshots q WHERE NOT EXISTS(SELECT 1 FROM rooted r WHERE r.id=q.id))
-    OR EXISTS(SELECT 1 FROM {schema}.quota_snapshots q JOIN {schema}.quota_snapshots p ON p.id=q.previous_quota_run_id JOIN {schema}.collection_runs n ON n.id=q.id JOIN {schema}.collection_runs o ON o.id=p.id WHERE q.profile_id!=p.profile_id OR q.binding_id!=p.binding_id OR n.observed_at_utc<o.observed_at_utc
-        OR EXISTS(SELECT 1 FROM {schema}.quota_snapshots skipped JOIN {schema}.collection_runs s ON s.id=skipped.id WHERE skipped.profile_id=q.profile_id AND skipped.binding_id=q.binding_id AND s.observed_at_utc>o.observed_at_utc AND s.observed_at_utc<n.observed_at_utc))
-    OR EXISTS(SELECT 1 FROM {schema}.current_quota_readings c JOIN {schema}.quota_snapshots n ON n.previous_quota_run_id=c.collection_run_id)"), [], |row| row.get(0)).map_err(read_error)?;
+    // Only a strictly intermediate observation invalidates a link. Peers at either end are legal.
+    let invalid: bool = connection
+        .query_row(
+            &format!(
+                "WITH history AS (
+            SELECT q.profile_id,q.binding_id,q.previous_quota_run_id, r.observed_at_utc,
+                last_value(r.observed_at_utc) OVER (
+                    PARTITION BY q.profile_id,q.binding_id ORDER BY r.observed_at_utc
+                    GROUPS BETWEEN 1 PRECEDING AND 1 PRECEDING
+                ) AS prior_time
+            FROM {schema}.quota_snapshots q JOIN {schema}.collection_runs r ON r.id=q.id
+        )
+        SELECT EXISTS(
+            SELECT 1 FROM history n
+            JOIN {schema}.quota_snapshots p ON p.id=n.previous_quota_run_id
+            JOIN {schema}.collection_runs o ON o.id=p.id
+            WHERE n.profile_id!=p.profile_id OR n.binding_id!=p.binding_id
+               OR n.observed_at_utc<o.observed_at_utc OR n.prior_time>o.observed_at_utc
+        ) OR EXISTS(
+            SELECT 1 FROM {schema}.current_quota_readings c
+            JOIN {schema}.quota_snapshots n ON n.previous_quota_run_id=c.collection_run_id
+        )"
+            ),
+            [],
+            |row| row.get(0),
+        )
+        .map_err(read_error)?;
     require(!invalid)?;
+
+    // Each row has one predecessor at most, and the unique index permits one successor.
+    // Walk chains in order so only one packet is retained. Unreachable rows imply a cycle.
+    let total: i64 = connection
+        .query_row(
+            &format!("SELECT count(*) FROM {schema}.quota_snapshots"),
+            [],
+            |row| row.get(0),
+        )
+        .map_err(read_error)?;
     let mut statement = connection
         .prepare(&format!(
-            "SELECT id,previous_quota_run_id FROM {schema}.quota_snapshots"
+            "WITH RECURSIVE rooted(id,root,depth) AS (
+            SELECT id,id,0 FROM {schema}.quota_snapshots WHERE previous_quota_run_id IS NULL
+            UNION ALL
+            SELECT q.id,p.root,p.depth+1 FROM rooted p
+            JOIN {schema}.quota_snapshots q ON q.previous_quota_run_id=p.id
+        ) SELECT id,depth FROM rooted ORDER BY root,depth"
         ))
         .map_err(read_error)?;
     let mut rows = statement.query([]).map_err(read_error)?;
+    let mut previous = None;
+    let mut visited = 0;
     while let Some(row) = rows.next().map_err(read_error)? {
         let run: String = row.get(0).map_err(read_error)?;
-        let prior: Option<String> = row.get(1).map_err(read_error)?;
-        let current = load_snapshot_packet(connection, schema, &run)?;
-        let previous = prior
-            .map(|run| -> Result<StoredQuota> {
-                let mut packet = load_snapshot_packet(connection, schema, &run)?;
-                packet.reset_assessments = load(connection, schema, &run)?;
-                Ok(packet)
-            })
-            .transpose()?;
-        require(derive(&current, previous.as_ref())? == load(connection, schema, &run)?)?;
+        if row.get::<_, i64>(1).map_err(read_error)? == 0 {
+            previous = None;
+        }
+        let current = load_snapshot(connection, schema, &run)?;
+        require(derive(&current, previous.as_ref())? == current.reset_assessments)?;
+        previous = Some(current);
+        visited += 1;
     }
-    Ok(())
+    require(visited == total)
 }
