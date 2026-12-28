@@ -1,0 +1,104 @@
+diff --git a/rust/adapters/claude/src/daily.rs b/rust/adapters/claude/src/daily.rs
+index 01bf1a2..a01f529 100644
+--- a/rust/adapters/claude/src/daily.rs
++++ b/rust/adapters/claude/src/daily.rs
+@@ -9,3 +9,2 @@ use std::{
+ use jiff::tz::TimeZone as JiffTimeZone;
+-use memchr::memmem;
+ use serde::Deserialize;
+@@ -28,2 +27,3 @@ use super::{
+     sidechain_entry_replay_dedupe_hash, sidechain_replay_dedupe_hash, usage_dedupe_hash,
++    usage_is_object,
+ };
+@@ -349,7 +349,3 @@ fn read_daily_usage_file(
+
+-    let usage_marker = memmem::Finder::new(br#""usage":{"#);
+     for line in byte_lines(&content) {
+-        if usage_marker.find(line).is_none() {
+-            continue;
+-        }
+         let Some(data) = deserialize_usage_line::<DailyUsageLine>(line) else {
+@@ -357,2 +353,9 @@ fn read_daily_usage_file(
+         };
++        let usage_path: &[&str] = match &data {
++            DailyUsageLine::Direct(_) => &["message", "usage"],
++            DailyUsageLine::AgentProgress(_) => &["data", "message", "message", "usage"],
++        };
++        if !usage_is_object(line, usage_path) {
++            continue;
++        }
+         let data = data.into_entry();
+diff --git a/rust/adapters/claude/src/lib.rs b/rust/adapters/claude/src/lib.rs
+index 8f9d4ea..cf1d571 100644
+--- a/rust/adapters/claude/src/lib.rs
++++ b/rust/adapters/claude/src/lib.rs
+@@ -19,3 +19,5 @@ use serde::{
+     Deserialize,
+-    de::{DeserializeOwned, Error as _, MapAccess, SeqAccess, Visitor},
++    de::{
++        DeserializeOwned, DeserializeSeed, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor,
++    },
+ };
+@@ -634,7 +636,3 @@ fn read_usage_file(
+
+-    let usage_marker = memmem::Finder::new(br#""usage":{"#);
+     for line in byte_lines(&content) {
+-        if usage_marker.find(line).is_none() {
+-            continue;
+-        }
+         let Some(data) = deserialize_usage_line::<UsageEntry>(line) else {
+@@ -642,2 +640,5 @@ fn read_usage_file(
+         };
++        if !usage_is_object(line, &["message", "usage"]) {
++            continue;
++        }
+         let Some(timestamp) = parse_ts_timestamp(&data.timestamp) else {
+@@ -866,2 +867,48 @@ pub(crate) fn deserialize_usage_line<T: DeserializeOwned>(line: &[u8]) -> Option
+
++// Serde structs also accept positional arrays. Usage must remain a JSON object
++// at the path that the typed parser selected.
++fn usage_is_object(line: &[u8], path: &[&str]) -> bool {
++    UsageObjectPath(path)
++        .deserialize(&mut serde_json::Deserializer::from_slice(line))
++        .unwrap_or(false)
++}
++
++struct UsageObjectPath<'a>(&'a [&'a str]);
++
++impl<'de> DeserializeSeed<'de> for UsageObjectPath<'_> {
++    type Value = bool;
++
++    fn deserialize<D>(self, deserializer: D) -> std::result::Result<Self::Value, D::Error>
++    where
++        D: serde::Deserializer<'de>,
++    {
++        deserializer.deserialize_map(self)
++    }
++}
++
++impl<'de> Visitor<'de> for UsageObjectPath<'_> {
++    type Value = bool;
++
++    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        formatter.write_str("a JSON object at the selected usage path")
++    }
++
++    fn visit_map<A>(self, mut object: A) -> std::result::Result<Self::Value, A::Error>
++    where
++        A: MapAccess<'de>,
++    {
++        let mut found = self.0.is_empty();
++        while let Some(field) = object.next_key::<String>()? {
++            if let Some((next, rest)) = self.0.split_first()
++                && field == *next
++            {
++                found = object.next_value_seed(UsageObjectPath(rest))?;
++            } else {
++                object.next_value::<IgnoredAny>()?;
++            }
++        }
++        Ok(found)
++    }
++}
++
+ /// A JSON value parser that preserves typed Serde's rejection of duplicate members.
