@@ -414,12 +414,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev \
             xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
       - name: Download common native Linux binaries
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7; official ref verified
         with:
           name: native-linux-common
           path: ${{ runner.temp }}/native-common
       - name: Download production native journey binaries
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7; official ref verified
         with:
           name: native-linux-prod
           path: ${{ github.workspace }}/target/debug
@@ -534,12 +534,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev \
             xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
       - name: Download common native Linux binaries
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7; official ref verified
         with:
           name: native-linux-common
           path: ${{ runner.temp }}/native-common
       - name: Download production native journey binaries
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7; official ref verified
         with:
           name: native-linux-prod
           path: ${{ github.workspace }}/target/debug
@@ -620,12 +620,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev \
             xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
       - name: Download common native Linux binaries
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7; official ref verified
         with:
           name: native-linux-common
           path: ${{ runner.temp }}/native-common
       - name: Download slice native journey binaries
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7; official ref verified
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v7; official ref verified
         with:
           name: native-linux-slices
           path: ${{ github.workspace }}/target/debug
